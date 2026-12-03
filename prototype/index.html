@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NOMOS — Workflow Governance Prototype</title>
+  <meta name="description" content="Executable high-fidelity prototype for NOMOS workflow governance." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell" data-theme="dark">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">N</div>
+        <div>
+          <div class="brand-name">NOMOS</div>
+          <div class="brand-subtitle">Normative Orchestration &amp; Methodology Organization System</div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <label class="field-inline">
+          <span>Project</span>
+          <select id="projectSelect">
+            <option value="nomos">NOMOS</option>
+            <option value="rag">RAG MCP</option>
+            <option value="reach">REACH MCP</option>
+          </select>
+        </label>
+        <label class="field-inline">
+          <span>Fixture</span>
+          <select id="fixtureSelect">
+            <option value="gpt">GPT-only</option>
+            <option value="gpt-claude">GPT + Claude</option>
+          </select>
+        </label>
+        <label class="field-inline">
+          <span>UI state</span>
+          <select id="uiStateSelect">
+            <option value="normal">Normal</option>
+            <option value="loading">Loading</option>
+            <option value="empty">Empty</option>
+            <option value="error">Error</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="version-chip"><span class="dot dot-success"></span>Draft v4</div>
+        <button class="btn btn-ghost" id="simulateTopBtn">Simulate</button>
+        <button class="btn btn-primary" id="activateBtn">Activate version</button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <button class="nav-item active" data-view="workflow"><span>◈</span>Workflow</button>
+        <button class="nav-item" data-view="connectors"><span>⌘</span>Connectors</button>
+        <button class="nav-item" data-view="versions"><span>◷</span>Versions</button>
+        <button class="nav-item" data-view="audit"><span>≋</span>Audit</button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="section-heading">Toolbox</div>
+        <div class="toolbox-group">
+          <div class="toolbox-label">States</div>
+          <button class="tool-pill draggable" draggable="true" data-tool="state" data-state="Ready"><span class="tool-icon state-icon"></span>State</button>
+        </div>
+        <div class="toolbox-group">
+          <div class="toolbox-label">Guards</div>
+          <button class="tool-pill draggable" draggable="true" data-tool="guard" data-guard="RequireOwner"><span class="tool-icon guard-icon">◇</span>Require Owner</button>
+          <button class="tool-pill draggable" draggable="true" data-tool="guard" data-guard="RequireCIPass"><span class="tool-icon guard-icon">◇</span>CI Pass</button>
+          <button class="tool-pill draggable" draggable="true" data-tool="guard" data-guard="RequireArtifact"><span class="tool-icon guard-icon">◇</span>Artifact</button>
+        </div>
+        <div class="toolbox-group">
+          <div class="toolbox-label">Effects</div>
+          <button class="tool-pill draggable" draggable="true" data-tool="effect" data-effect="AssignRole"><span class="tool-icon effect-icon">◆</span>Assign Role</button>
+          <button class="tool-pill draggable" draggable="true" data-tool="effect" data-effect="NotifyActor"><span class="tool-icon effect-icon">◆</span>Notify Actor</button>
+          <button class="tool-pill draggable" draggable="true" data-tool="effect" data-effect="AddComment"><span class="tool-icon effect-icon">◆</span>Add Comment</button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="connector-card compact">
+          <div class="connector-icon">T</div>
+          <div>
+            <div class="connector-name">Taiga</div>
+            <div class="connector-status"><span class="dot dot-success"></span>Connected</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="workflowView">
+      <section class="workspace-header">
+        <div>
+          <div class="eyebrow">Workflow editor</div>
+          <h1>Engineering Delivery</h1>
+          <p>Visualize what may happen. Taiga remains authoritative for what is happening.</p>
+        </div>
+        <div class="workspace-meta">
+          <div><span class="meta-label">Connector</span><strong>Taiga</strong></div>
+          <div><span class="meta-label">Selection</span><strong>FIRST / FIRST</strong></div>
+          <div><span class="meta-label">Max active</span><strong>1 Task</strong></div>
+        </div>
+      </section>
+
+      <section class="canvas-card">
+        <div class="canvas-toolbar">
+          <div class="toolbar-group">
+            <button class="icon-btn" id="zoomOut" aria-label="Zoom out">−</button>
+            <span id="zoomLabel">100%</span>
+            <button class="icon-btn" id="zoomIn" aria-label="Zoom in">+</button>
+            <button class="icon-btn" id="fitBtn" aria-label="Fit graph">⌗</button>
+          </div>
+          <div class="toolbar-group muted">
+            <span><span class="dot dot-success"></span>Mapped</span>
+            <span>4 states</span>
+            <span>4 transitions</span>
+          </div>
+        </div>
+
+        <div class="graph-stage" id="graphStage" tabindex="0" aria-label="Workflow graph canvas">
+          <div class="grid-backdrop"></div>
+          <svg class="graph-lines" id="graphLines" aria-hidden="true"></svg>
+          <div class="graph-viewport" id="graphViewport">
+            <button class="state-node selected" data-node="todo" style="left:8%;top:40%">
+              <span class="node-kicker">INITIAL</span>
+              <span class="node-title">To Do</span>
+              <span class="node-map">Taiga · To Do</span>
+              <span class="node-port right"></span>
+            </button>
+
+            <button class="state-node" data-node="progress" style="left:34%;top:24%">
+              <span class="node-kicker">ACTIVE</span>
+              <span class="node-title">In Progress</span>
+              <span class="node-map">Taiga · In Progress</span>
+              <span class="node-port left"></span><span class="node-port right"></span>
+            </button>
+
+            <button class="state-node" data-node="validation" style="left:61%;top:24%">
+              <span class="node-kicker">ACTIVE</span>
+              <span class="node-title">Validation</span>
+              <span class="node-map">Taiga · GPT Validation</span>
+              <span class="node-port left"></span><span class="node-port right"></span>
+            </button>
+
+            <button class="state-node success" data-node="done" style="left:84%;top:40%">
+              <span class="node-kicker">TERMINAL</span>
+              <span class="node-title">Done</span>
+              <span class="node-map">Taiga · Done</span>
+              <span class="node-port left"></span>
+            </button>
+
+            <button class="state-node danger" data-node="blocked" style="left:47%;top:67%">
+              <span class="node-kicker">ESCAPE</span>
+              <span class="node-title">Blocked</span>
+              <span class="node-map">Taiga · Human Decision</span>
+              <span class="node-port top"></span>
+            </button>
+          </div>
+
+          <div class="canvas-hint" id="canvasHint">Drop a State here to extend this workflow</div>
+          <div class="stage-state" id="stageState" hidden>
+            <div class="stage-state-icon">◈</div>
+            <strong id="stageStateTitle">Loading workflow</strong>
+            <span id="stageStateCopy">Reading current workflow configuration…</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="simulation-drawer" id="simulationDrawer">
+        <div class="drawer-header">
+          <div>
+            <span class="eyebrow">Simulation</span>
+            <h2>Explain the next decision</h2>
+          </div>
+          <button class="icon-btn" id="closeSimulation" aria-label="Close simulation">×</button>
+        </div>
+        <div class="simulation-grid">
+          <div class="simulation-controls">
+            <label>Observed Taiga state
+              <select id="simState">
+                <option>To Do</option>
+                <option>In Progress</option>
+                <option>GPT Validation</option>
+              </select>
+            </label>
+            <label>Requested transition
+              <select id="simTransition">
+                <option value="start">To Do → In Progress</option>
+                <option value="validate">In Progress → Validation</option>
+                <option value="approve">Validation → Done</option>
+              </select>
+            </label>
+            <label class="toggle-row"><input type="checkbox" id="ciToggle" checked /><span>CI passing</span></label>
+            <label class="toggle-row"><input type="checkbox" id="ownerToggle" checked /><span>Owner resolved</span></label>
+            <button class="btn btn-primary full" id="runSimulation">Run deterministic evaluation</button>
+          </div>
+          <div class="simulation-result" id="simulationResult">
+            <div class="result-placeholder">Run the simulation to see fresh-read → selection → guards → decision.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="inspector" id="inspector">
+      <div class="inspector-header">
+        <div>
+          <div class="eyebrow">Inspector</div>
+          <h2 id="inspectorTitle">To Do</h2>
+        </div>
+        <button class="icon-btn" id="moreBtn">•••</button>
+      </div>
+
+      <div class="inspector-section">
+        <div class="section-heading">State</div>
+        <label class="form-field">Name<input id="stateName" value="To Do" /></label>
+        <label class="form-field">Stable ID<input id="stateId" value="state.todo" readonly /></label>
+        <label class="form-field">Taiga mapping<select id="mappingSelect"><option>To Do</option><option>In Progress</option><option>GPT Validation</option><option>Done</option><option>Human Decision</option></select></label>
+        <label class="toggle-row"><input id="activeStateToggle" type="checkbox" /><span>Counts as active state</span></label>
+      </div>
+
+      <div class="inspector-section">
+        <div class="section-heading row-between"><span>Incoming transition</span><button class="text-btn" id="selectTransition">Inspect</button></div>
+        <div class="transition-card" id="transitionCard">
+          <div class="transition-route"><span>To Do</span><span>→</span><span>In Progress</span></div>
+          <div class="pill-row"><span class="mini-pill guard">Require Owner</span><span class="mini-pill effect">Assign Role</span></div>
+        </div>
+      </div>
+
+      <div class="inspector-section">
+        <div class="section-heading row-between"><span>Connector compatibility</span><span class="status-badge success">Supported</span></div>
+        <div class="capability-list">
+          <div><span>status.write</span><strong>✓</strong></div>
+          <div><span>assignee.write</span><strong>✓</strong></div>
+          <div><span>history.read</span><strong>✓</strong></div>
+          <div><span>conditional.update</span><strong class="muted">—</strong></div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="secondary-view" id="connectorsView" hidden>
+      <div class="view-container">
+        <div class="eyebrow">Connectors</div>
+        <h1>External systems</h1>
+        <p class="view-lead">Connectors translate native backend capabilities into NOMOS contracts. They do not decide governance.</p>
+        <div class="connector-grid">
+          <article class="connector-card large active-card">
+            <div class="connector-icon large">T</div>
+            <div><h3>Taiga</h3><p>Operational state &amp; ordering authority</p></div>
+            <span class="status-badge success">Connected</span>
+            <dl><div><dt>Tools</dt><dd>244</dd></div><div><dt>Identity</dt><dd>UUIDv7</dd></div><div><dt>Mapping</dt><dd>1:1</dd></div></dl>
+          </article>
+          <article class="connector-card large disabled-card">
+            <div class="connector-icon large ghost">+</div>
+            <div><h3>Future connector</h3><p>Added only when a real product need exists.</p></div>
+            <span class="status-badge">Not installed</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="secondary-view" id="versionsView" hidden>
+      <div class="view-container">
+        <div class="eyebrow">Versions</div><h1>Workflow versions</h1>
+        <div class="timeline-list">
+          <article class="version-row current"><span>v4</span><div><strong>Draft</strong><p>Max active tasks = 1 · GPT + Claude fixture</p></div><span class="status-badge warning">Draft</span></article>
+          <article class="version-row"><span>v3</span><div><strong>Active</strong><p>Current activation · Taiga binding v2</p></div><span class="status-badge success">Active</span></article>
+          <article class="version-row"><span>v2</span><div><strong>Archived</strong><p>Superseded workflow version</p></div><span class="status-badge">Archived</span></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="secondary-view" id="auditView" hidden>
+      <div class="view-container">
+        <div class="eyebrow">Audit</div><h1>Decision evidence</h1>
+        <div class="audit-list" id="auditList"></div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="./app.js" type="module"></script>
+</body>
+</html>

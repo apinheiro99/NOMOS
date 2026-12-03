@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createNomosServer } from "../dist/nomos/server.js";
+import { createTaigaConnector } from "../dist/nomos/connectors/taiga/connector.js";
+
+function fakeClient() {
+  const calls = [];
+  return {
+    calls,
+    async get(path, params) {
+      calls.push(["GET", path, params]);
+      return { ok: true, path, params: params ?? null };
+    },
+    async post(path, body) {
+      calls.push(["POST", path, body]);
+      return { ok: true, path, body: body ?? null };
+    },
+    async patch(path, body) {
+      calls.push(["PATCH", path, body]);
+      return { ok: true, path, body: body ?? null };
+    },
+    async delete(path, params) {
+      calls.push(["DELETE", path, params]);
+      return null;
+    },
+  };
+}
+
+async function connected(fake) {
+  const server = createNomosServer([createTaigaConnector(fake)]);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "nomos-taiga-tools", version: "1" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
+}
+
+test("search routes project/text to Taiga /search", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  const result = await client.callTool({ name: "taiga_search", arguments: { project: 49, text: "nomos" } });
+  assert.deepEqual(fake.calls, [["GET", "/search", { project: 49, text: "nomos" }]]);
+  assert.match(result.content[0].text, /"ok":true/);
+  await client.close();
+});
+
+test("resolver project preserves Taiga resolver contract", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_resolver_project", arguments: { project: "nomos" } });
+  assert.deepEqual(fake.calls, [["GET", "/resolver", { project: "nomos" }]]);
+  await client.close();
+});
+
+test("users get routes to the exact user endpoint", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_users_get", arguments: { id: 7 } });
+  assert.deepEqual(fake.calls, [["GET", "/users/7", undefined]]);
+  await client.close();
+});
+
+
+test("wiki create preserves Taiga /wiki POST semantics", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_wiki_create", arguments: { project: 49, slug: "architecture", content: "NOMOS" } });
+  assert.deepEqual(fake.calls, [["POST", "/wiki", { project: 49, slug: "architecture", content: "NOMOS" }]]);
+  await client.close();
+});
+
+test("timeline user preserves route and pagination params", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_timeline_user", arguments: { user_id: 7, page: 2 } });
+  assert.deepEqual(fake.calls, [["GET", "/timeline/user/7", { page: 2 }]]);
+  await client.close();
+});
+
+test("webhook create preserves Taiga write payload", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_webhooks_create", arguments: { project: 49, name: "nomos", url: "https://hooks.example.com/nomos", key: "placeholder-key" } });
+  assert.deepEqual(fake.calls, [["POST", "/webhooks", { project: 49, name: "nomos", url: "https://hooks.example.com/nomos", key: "placeholder-key" }]]);
+  await client.close();
+});
+
+
+test("roles list preserves Taiga role filtering", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_roles_list", arguments: { project: 49 } });
+  assert.deepEqual(fake.calls, [["GET", "/roles", { project: 49 }]]);
+  await client.close();
+});
+
+test("memberships list preserves project/role filters", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_memberships_list", arguments: { project: 49, role: 3 } });
+  assert.deepEqual(fake.calls, [["GET", "/memberships", { project: 49, role: 3 }]]);
+  await client.close();
+});
+
+test("task status list preserves Taiga status endpoint", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_task_statuses_list", arguments: { project: 49 } });
+  assert.deepEqual(fake.calls, [["GET", "/task-statuses", { project: 49 }]]);
+  await client.close();
+});
+
+test("project export preserves exporter endpoint", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_project_export", arguments: { id: 49 } });
+  assert.deepEqual(fake.calls, [["GET", "/exporter/49", undefined]]);
+  await client.close();
+});
+
+
+test("custom attribute list remains a direct Taiga capability", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_task_custom_attributes_list", arguments: { project: 49 } });
+  assert.deepEqual(fake.calls, [["GET", "/task-custom-attributes", { project: 49 }]]);
+  await client.close();
+});
+
+
+test("project create is pure Taiga CRUD with no legacy profile/policy side effect", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_projects_create", arguments: { name: "NOMOS", is_epics_activated: true } });
+  assert.deepEqual(fake.calls, [["POST", "/projects", { name: "NOMOS", is_epics_activated: true }]]);
+  await client.close();
+});
+
+test("project get by slug preserves Taiga lookup semantics", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_projects_get_by_slug", arguments: { slug: "nomos" } });
+  assert.deepEqual(fake.calls, [["GET", "/projects/by_slug", { slug: "nomos" }]]);
+  await client.close();
+});
+
+test("work-item list/get routes are exposed by the NOMOS Taiga Connector", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_epics_get", arguments: { id: 1 } });
+  await client.callTool({ name: "taiga_userstories_get", arguments: { id: 2 } });
+  await client.callTool({ name: "taiga_tasks_get", arguments: { id: 3 } });
+  await client.callTool({ name: "taiga_issues_get", arguments: { id: 4 } });
+  assert.deepEqual(fake.calls.map((c) => c.slice(0, 2)), [
+    ["GET", "/epics/1"],
+    ["GET", "/userstories/2"],
+    ["GET", "/tasks/3"],
+    ["GET", "/issues/4"],
+  ]);
+  await client.close();
+});
+
+test("storyless task creation is native Taiga CRUD and still receives UUIDv7 identity", async () => {
+  const calls = [];
+  let attrs = {};
+  const fake = {
+    async post(path, body) {
+      calls.push(["POST", path, body]);
+      if (path === "/tasks") return { id: 300, project: 49, subject: body.subject };
+      if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
+      throw new Error(`unexpected POST ${path}`);
+    },
+    async get(path, params) {
+      calls.push(["GET", path, params]);
+      if (path === "/task-custom-attributes") return [{ id: 7, name: "UUID" }];
+      if (path === "/tasks/custom-attributes-values/300") return { version: 1, attributes_values: attrs };
+      throw new Error(`unexpected GET ${path}`);
+    },
+    async patch(path, body) {
+      calls.push(["PATCH", path, body]);
+      if (path === "/tasks/custom-attributes-values/300") {
+        attrs = body.attributes_values;
+        return { version: 2, attributes_values: attrs };
+      }
+      throw new Error(`unexpected PATCH ${path}`);
+    },
+  };
+  const client = await connected(fake);
+  const result = await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "Standalone" } });
+  assert.ok(calls.some(([method, path]) => method === "POST" && path === "/tasks"));
+  const body = JSON.parse(result.content[0].text);
+  assert.equal(body.identity, "complete");
+  assert.match(body.uuid, /^[0-9a-f-]{36}$/i);
+  await client.close();
+});
+
+test("history read is native and actor-independent", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_task_history", arguments: { id: 3 } });
+  assert.deepEqual(fake.calls, [["GET", "/history/task/3", undefined]]);
+  await client.close();
+});
+
+test("milestone close flag is a native Connector update, not legacy merge policy", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_milestones_update", arguments: { id: 9, closed: true } });
+  assert.deepEqual(fake.calls, [["PATCH", "/milestones/9", { closed: true }]]);
+  await client.close();
+});

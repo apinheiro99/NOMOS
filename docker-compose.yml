@@ -1,0 +1,15 @@
+services:
+  nomos:
+    build: .
+    environment:
+      - TAIGA_URL=${TAIGA_URL}
+      - TAIGA_USERNAME=${TAIGA_USERNAME}
+      - TAIGA_PASSWORD=${TAIGA_PASSWORD}
+      - NOMOS_HTTP_HOST=0.0.0.0
+      - NOMOS_HTTP_PORT=8787
+      - NOMOS_HTTP_PATH=/mcp
+      - NOMOS_HTTP_ALLOW_NON_LOOPBACK=1
+      - NOMOS_MCP_TOKEN=${NOMOS_MCP_TOKEN}
+    ports:
+      - "${NOMOS_HTTP_PORT:-8787}:8787"
+    restart: unless-stopped

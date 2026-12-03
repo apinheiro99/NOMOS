@@ -1,0 +1,1638 @@
+# NOMOS — Architecture
+
+**NOMOS — Normative Orchestration & Methodology Organization System**  
+**Status:** APPROVED  
+**Princípio:** arquitetura convergida após adversarial design review; mudanças materiais exigem evidência concreta e novo ADR/review.
+
+---
+
+## 0. Resumo executivo
+
+NOMOS é um sistema de **governança determinística de workflows**, projetado para permitir que humanos e agentes de IA trabalhem sobre metodologias e ferramentas de gestão de trabalho sem que as regras do processo fiquem hardcoded no código de cada integração.
+
+A ideia central é simples:
+
+> **Estados são nós. Transições permitidas são arestas. Tudo que não possui aresta é negado por padrão. Cada aresta recebe peças LEGO oficiais: Guards e Effects. Connectors traduzem capacidades do NOMOS para ferramentas externas.**
+
+O primeiro Connector será Taiga. O Taiga deixa de ser o produto e passa a ser o primeiro backend suportado.
+
+O NOMOS terá três superfícies principais:
+
+1. **Workflow Engine** — autoridade das regras determinísticas.
+2. **Connectors** — integração com sistemas externos como Taiga, futuramente Trello, GitHub etc.
+3. **UI** — configuração visual do grafo, catálogo de pills, connectors e observabilidade.
+
+O MCP continua relevante: agentes devem poder usar diretamente as capacidades dos Connectors, além de operar workflows governados pelo Engine.
+
+Não existe pill customizada com código arbitrário. Nova capacidade exige implementação oficial, contrato tipado e testes. Configuração compõe capacidades; configuração não inventa comportamento.
+
+---
+
+## 1. Identidade do produto
+
+### 1.1 Nome
+
+**NOMOS — Normative Orchestration & Methodology Organization System**
+
+"NOMOS" é o nome do produto e do domínio arquitetural. Nomes antigos como "Taiga MCP" e "Policy Engine" permanecem apenas no histórico Git.
+
+### 1.2 Proposta de símbolo
+
+O símbolo deve representar simultaneamente:
+
+- a letra **N**;
+- um **grafo dirigido**;
+- fluxo governado entre estados;
+- simplicidade visual suficiente para favicon e terminal.
+
+Conceito:
+
+```text
+●       ●
+│     ↗ │
+▼   ↗   ▼
+●       ●
+```
+
+Os quatro círculos são **states**; as três conexões formam um **N** e representam transitions dirigidas.
+
+Versão vetorial conceitual:
+
+```svg
+<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round">
+    <path d="M25 25V95"/>
+    <path d="M25 95L95 25"/>
+    <path d="M95 25V95"/>
+  </g>
+  <g fill="currentColor">
+    <circle cx="25" cy="25" r="10"/>
+    <circle cx="25" cy="95" r="10"/>
+    <circle cx="95" cy="25" r="10"/>
+    <circle cx="95" cy="95" r="10"/>
+  </g>
+</svg>
+```
+
+A identidade visual final deve nascer no protótipo e não bloquear a arquitetura.
+
+---
+
+## 2. Problema que o NOMOS resolve
+
+Ferramentas como Taiga, Trello e GitHub armazenam trabalho e oferecem operações. Elas não resolvem por si só o problema de **governar como humanos e agentes devem executar uma metodologia específica**.
+
+Sem uma camada própria, regras acabam espalhadas em código:
+
+- quem pode mover um item;
+- quais estados podem se conectar;
+- quais condições precisam ser verdadeiras;
+- quem assume o trabalho após a mudança;
+- quem deve ser avisado;
+- quando criar continuação, obrigação de merge ou evidência;
+- como recuperar uma operação interrompida;
+- diferenças entre projetos GPT-only, GPT+Claude ou futuros agentes.
+
+O NOMOS transforma essas regras em **workflow declarativo**, mantendo invariantes de segurança no código.
+
+---
+
+## 3. Princípios arquiteturais
+
+### P1 — Deny by default
+
+Uma transição só existe se houver uma aresta explicitamente configurada.
+
+Não armazenar uma matriz NxN de permissões negadas.
+
+```text
+To Do ─────▶ In Progress ─────▶ Validation ─────▶ Done
+
+To Do ─X──▶ Done
+```
+
+A ausência da aresta **é a negação**.
+
+### P2 — Workflow é grafo, não matriz
+
+O modelo conceitual é um grafo dirigido:
+
+- **State** = node;
+- **Transition** = edge;
+- **Guard** = condição da edge;
+- **Effect** = comportamento disparado pela edge.
+
+A UI pode apresentar o grafo visualmente. O armazenamento inicial permanece PostgreSQL relacional.
+
+### P3 — LEGO, não código configurável
+
+Toda pill é uma capacidade oficial.
+
+Exemplos:
+
+- `RequireOwner`
+- `RequireArtifact`
+- `RequireMergeContext`
+- `AssignRole`
+- `NotifyActor`
+- `CreateContinuation`
+- `CreateMergeObligation`
+- `NotifyConnector`
+- `AddComment`
+
+Uma pill:
+
+- possui ID estável;
+- categoria;
+- schema de parâmetros;
+- contrato de entrada/saída;
+- capabilities necessárias;
+- implementação versionada;
+- testes.
+
+**Proibido:** `RunCustomCode`, JavaScript configurável, SQL configurável, shell configurável ou endpoint HTTP arbitrário como mecanismo de extensão da policy.
+
+Se surgir a necessidade "VapaputaQuePariu", implementa-se a nova pill oficial, testa-se e adiciona-se ao catálogo. Depois ela pode ser usada em qualquer workflow compatível.
+
+### P4 — Guards e Effects são conceitos separados
+
+Cada transition possui duas áreas explícitas:
+
+```text
+IN PROGRESS → VALIDATION
+
+GUARDS
+  [Owner Assigned]
+  [Artifact Present]
+  [CI Passing]
+
+EFFECTS
+  [Assign Validator]
+  [Notify Validator]
+  [Create Continuation]
+```
+
+**Guards** decidem se a transition pode ocorrer.  
+**Effects** executam comportamentos depois que a transition é autorizada.
+
+Effects não podem transformar uma transition proibida em permitida.
+
+### P5 — Connector traduz; Engine governa
+
+O Engine nunca deve saber que Taiga usa `/tasks`, `/userstories` ou determinados IDs de status.
+
+O Connector conhece a API externa.
+
+```text
+UI / MCP
+   │
+   ▼
+NOMOS Engine
+   │
+   ▼
+Connector Contract
+   │
+   ├── Taiga Connector
+   ├── Trello Connector      (futuro)
+   └── GitHub Connector      (futuro)
+```
+
+### P6 — Connector não existe somente para o Engine
+
+O Connector também expõe capacidades diretamente aos agentes via MCP/API.
+
+Exemplo:
+
+> "GPT, crie o projeto NOMOS e escreva os Epics."
+
+Isso não é uma transition do workflow. É uma operação direta do Taiga Connector.
+
+Portanto há dois caminhos legítimos:
+
+```text
+Agente ──▶ MCP/API admission ──▶ NOMOS Engine ──▶ Connector
+Agente ──▶ MCP/API admission ──────────────────▶ Connector
+```
+
+O primeiro é governado pelo workflow.  
+O segundo é uma operação explícita do usuário/agente, mas **não pula o boundary de admissão do NOMOS**.
+
+O boundary fica fora do Connector:
+
+- o Connector **declara** capabilities e `mutates_properties`;
+- o boundary MCP/API resolve a activation aplicável e compara `mutates_properties` com `governed_properties` antes de uma chamada direta;
+- se houver interseção, a chamada direta é `DENY`;
+- se não houver, o Connector recebe uma operação já admitida;
+- no caminho governado, o Engine avalia workflow/Guards/revalidação e entrega ao Connector um contexto de execução autorizado.
+
+O Connector não consulta a activation nem o banco do Core para decidir governança. Ele traduz e executa; o Core/admission boundary governa.
+
+### P7 — Capability-driven UI
+
+Cada Connector declara capabilities.
+
+Exemplo conceitual:
+
+```json
+{
+  "work_item.create": true,
+  "work_item.assign": true,
+  "workflow.status": true,
+  "comment.create": true,
+  "epic.native": true,
+  "sprint.native": true
+}
+```
+
+A UI mostra o catálogo inteiro de pills:
+
+- suportada pelo Connector atual → ativa;
+- não suportada → visível, porém desabilitada;
+- nunca esconder silenciosamente uma capacidade global.
+
+Isso deixa claro que a capacidade existe no NOMOS, mas o backend escolhido não consegue executá-la.
+
+### P8 — Configuração por projeto
+
+Workflow, states, transitions, owners e pills pertencem ao projeto ou a um template explicitamente aplicado.
+
+Não haverá status globais hardcoded como `To Do`, `GPT Validation` ou `Done`.
+
+Podem existir **templates padrão versionados**, mas cada projeto recebe uma cópia/configuração própria.
+
+### P9 — Nada hardcoded operacional
+
+Preservar ADR-0007 como princípio:
+
+- nomes de agentes não determinam lógica;
+- IDs externos nunca são constantes de código;
+- statuses não determinam regras por string escondida;
+- defaults são dados versionados/configuráveis;
+- invariantes técnicas continuam no código e não viram flags desligáveis.
+
+### P10 — KISS/YAGNI
+
+Preparar a arquitetura para múltiplos Connectors sem implementar Connectors inexistentes.
+
+Inicialmente:
+
+- um Engine;
+- uma UI;
+- um PostgreSQL;
+- um Taiga Connector;
+- um catálogo pequeno de pills realmente necessárias.
+
+Sem Redis, Kafka, segundo banco, microserviços ou motor externo até existir necessidade concreta.
+
+A mesma regra vale para segurança e confiabilidade: implementar o **mínimo suficiente para o risco real**, não a solução máxima concebível.
+
+Exemplos:
+
+- autenticar e autorizar operações críticas: sim;
+- secrets fora do repositório: sim;
+- validar inputs e falhar fechado em configuração inválida: sim;
+- criptografia ou infraestrutura adicional sem ameaça concreta: não;
+- verificar um efeito externo por readback quando isso é barato e necessário para saber se ocorreu: sim;
+- criar consenso distribuído, broker ou saga genérica para toda operação: não.
+
+---
+
+
+## 3A. Visões arquiteturais — Mermaid
+
+Os diagramas abaixo são visões normativas da arquitetura aprovada. O texto continua sendo a fonte de verdade quando uma ferramenta de renderização não suportar algum detalhe Mermaid.
+
+### C1 — Contexto do sistema
+
+```mermaid
+flowchart LR
+    H["👤 Humans / Product Owner"]
+    A["🤖 AI Agents\nChatGPT / Claude / others"]
+    UI["🟡 NOMOS Visual UI"]
+    NOMOS["⚖️ NOMOS\nDeterministic Workflow Governance"]
+    TAIGA["🟢 Taiga\nOperational state + ordering"]
+    FUTURE["🔌 Future Connectors"]
+    SCM["🌐 GitLab / GitHub\nCI/CD + distribution"]
+
+    H -->|configure / approve / operate| UI
+    A -->|MCP / API operations| NOMOS
+    UI -->|workflow configuration| NOMOS
+    NOMOS -->|Connector contract| TAIGA
+    NOMOS -.->|future connector contract| FUTURE
+    SCM -.->|build / release / deploy| NOMOS
+```
+
+### C2 — Container / responsibility view
+
+```mermaid
+flowchart TB
+    subgraph NOMOS["NOMOS runtime"]
+        MCP["MCP / API Surface"]
+        ADM["Admission Boundary"]
+        ENG["Workflow Engine"]
+        SEL["SelectionPolicy"]
+        J["Execution Journal / Audit"]
+        UI["Visual Control Plane"]
+        DB[("PostgreSQL")]
+        CC["Connector Contract"]
+    end
+
+    subgraph TAIGA["Taiga Connector"]
+        TC["Taiga Client + Tools"]
+        UUID["UUIDv7 Identity + Canonical Refs"]
+        MAP["State / Capability Mapping"]
+    end
+
+    EXT["Taiga API\nstate + order authority"]
+
+    MCP --> ADM
+    UI --> ADM
+    ADM -->|governed transition| ENG
+    ADM -->|admitted direct operation| CC
+    ENG --> SEL
+    ENG --> J
+    ENG --> CC
+    SEL --> CC
+    ENG --> DB
+    SEL --> DB
+    J --> DB
+    CC --> TC
+    TC --> UUID
+    TC --> MAP
+    TC --> EXT
+    UUID --> EXT
+    MAP --> EXT
+```
+
+### C3 — Component / code direction
+
+```mermaid
+flowchart LR
+    subgraph SURFACE["src/nomos surface"]
+        ENTRY["bootstrap / transport"]
+        SERVER["composition root"]
+        ADMISSION["admission"]
+    end
+
+    subgraph CORE["src/nomos/core"]
+        ENGINE["engine"]
+        SELECTION["selection"]
+        WORKFLOW["workflow model"]
+        JOURNAL["journal / audit"]
+    end
+
+    subgraph CONNECTORS["src/nomos/connectors"]
+        CONTRACT["connector contract"]
+        TAIGA["taiga/*"]
+    end
+
+    ENTRY --> SERVER --> ADMISSION
+    ADMISSION --> ENGINE
+    ADMISSION --> CONTRACT
+    ENGINE --> SELECTION
+    ENGINE --> WORKFLOW
+    ENGINE --> JOURNAL
+    ENGINE --> CONTRACT
+    CONTRACT --> TAIGA
+```
+
+### Casos de uso principais
+
+```mermaid
+flowchart LR
+    HUMAN["👤 Human"]
+    AGENT["🤖 Agent"]
+    CONFIG["Configure / version workflow"]
+    DIRECT["Direct connector operation"]
+    TRANSITION["Request governed transition"]
+    SIM["Simulate workflow"]
+    AUDIT["Inspect decision / journal"]
+    NOMOS["⚖️ NOMOS"]
+
+    HUMAN --> CONFIG --> NOMOS
+    HUMAN --> SIM --> NOMOS
+    HUMAN --> AUDIT --> NOMOS
+    HUMAN --> DIRECT --> NOMOS
+    AGENT --> DIRECT --> NOMOS
+    AGENT --> TRANSITION --> NOMOS
+    AGENT --> AUDIT --> NOMOS
+```
+
+## 3B. Sequências críticas
+
+### Operação direta de Connector
+
+```mermaid
+sequenceDiagram
+    participant A as Agent / Human
+    participant M as MCP/API
+    participant B as Admission Boundary
+    participant C as Taiga Connector
+    participant T as Taiga
+
+    A->>M: direct operation(payload)
+    M->>B: operation + declared mutates_properties
+    B->>B: resolve active activation / governed_properties
+    alt intersects governed_properties
+        B-->>M: DENY
+        M-->>A: policy denial
+    else admitted
+        B->>C: admitted operation
+        C->>T: translate + execute Taiga API call
+        T-->>C: result
+        C-->>M: normalized result
+        M-->>A: result
+    end
+```
+
+### Transition governada
+
+```mermaid
+sequenceDiagram
+    participant A as Agent / Human
+    participant M as MCP/API
+    participant E as NOMOS Engine
+    participant P as SelectionPolicy
+    participant D as PostgreSQL
+    participant C as Taiga Connector
+    participant T as Taiga
+
+    A->>M: request transition(item, target)
+    M->>E: governed request
+    E->>T: fresh read through Connector
+    T-->>E: current state + ordering
+    E->>P: evaluate eligibility snapshot
+    P-->>E: eligible / reason
+    E->>E: validate edge + Guards
+    alt denied
+        E-->>M: DENY + reason
+        M-->>A: denied
+    else authorized
+        E->>D: record execution / durable intent when required
+        E->>C: authorized write(context)
+        C->>T: mutate external state
+        T-->>C: authoritative result
+        C-->>E: result / evidence
+        E->>D: update execution/journal
+        E->>E: run allowed Effects
+        E-->>M: success
+        M-->>A: result
+    end
+```
+
+### Concorrência para limite de trabalho ativo
+
+```mermaid
+sequenceDiagram
+    participant A1 as Agent A
+    participant A2 as Agent B
+    participant E as NOMOS Engine
+    participant PG as PostgreSQL advisory lock
+    participant T as Taiga
+
+    par competing requests
+        A1->>E: activate Task A
+        A2->>E: activate Task B
+    end
+    E->>PG: acquire project session lock
+    PG-->>E: acquired for first request
+    E->>T: fresh read current active count/order
+    T-->>E: authoritative snapshot
+    E->>E: revalidate SelectionPolicy + Guards + delta
+    E->>T: first limit-relevant write
+    T-->>E: result/evidence
+    E->>PG: unlock
+    Note over E,PG: second request re-evaluates after lock acquisition
+```
+
+---
+## 4. Componentes
+
+### 4.1 NOMOS Workflow Engine
+
+Responsabilidades:
+
+- carregar workflow ativo do projeto;
+- avaliar elegibilidade de trabalho a partir do estado e da ordenação atuais do Connector, sem manter fila ou estado operacional concorrente;
+- validar versão/configuração;
+- resolver transition `from → to`;
+- deny se edge não existir;
+- avaliar Guards;
+- determinar Effects;
+- executar Effects oficiais de forma controlada e verificável quando necessário;
+- registrar decisão e evidência;
+- coordenar journal/recovery;
+- impedir duplicação de efeitos;
+- expor simulação sem mutação;
+- manter histórico/versionamento de configuração.
+
+O Engine **não** implementa APIs de Taiga/Trello/GitHub.
+
+### 4.2 Connector SDK / Contract
+
+Contrato mínimo comum, guiado por capabilities, não por tentativa de fingir que todos os produtos são iguais.
+
+Famílias conceituais iniciais:
+
+```text
+Projects
+Work Items
+Statuses
+Assignments
+Comments
+Memberships
+Milestones/Sprints
+Hierarchy
+Custom Fields
+Search
+History
+Webhooks
+Import/Export
+```
+
+Nem todo Connector implementará todas.
+
+Um Connector deve:
+
+- declarar capabilities;
+- declarar `mutates_properties` para operações mutáveis;
+- declarar recovery mode por operação/capability: `NATIVE_IDEMPOTENCY`, `RELIABLE_READBACK` ou `NO_RELIABLE_PROOF`;
+- distinguir chamada direta de chamada governada pelo Engine;
+- validar configuração;
+- traduzir operações para a API externa;
+- retornar resultados normalizados quando houver modelo comum;
+- preservar resultado específico quando necessário;
+- nunca inventar suporte para capability inexistente;
+- fornecer readback quando uma operação governada exigir verificação.
+
+No caminho direto, o **boundary de admissão MCP/API** compara as `mutates_properties` declaradas pelo Connector com `governed_properties` da activation ativa. Interseção não-vazia significa `DENY`. No caminho governado, o Engine fornece contexto de execução (`execution_id`/equivalente) após Guards e revalidação, permitindo a mutação autorizada. O Connector não precisa conhecer activation, workflow tables ou policy storage para executar essa regra.
+
+### 4.3 Taiga Connector
+
+Será o primeiro Connector e nasce por **extração/refatoração do Taiga MCP existente**, não por rewrite cego.
+
+Meta:
+
+> Cobrir toda a superfície útil da API Taiga que o MCP atual já cobre e, por inventário explícito da API/documentação, identificar gaps relevantes.
+
+Código atual reaproveitável inclui famílias já existentes:
+
+- projects;
+- epics;
+- user stories;
+- tasks;
+- issues;
+- milestones;
+- statuses;
+- roles;
+- memberships;
+- custom attributes;
+- comments;
+- history;
+- timeline;
+- search;
+- wiki;
+- webhooks;
+- import/export;
+- move/order.
+
+O inventário real será gerado do runtime/handlers e confrontado com a API Taiga durante implementação. "Full API coverage" não será declarado publicamente sem teste.
+
+### 4.4 MCP/API Surface
+
+NOMOS deve continuar sendo facilmente utilizável por agentes.
+
+Duas classes de tools:
+
+1. **Workflow tools**
+   - consultar workflow;
+   - listar transitions disponíveis;
+   - simular transition;
+   - executar transition;
+   - consultar blockers/guards;
+   - consultar journal/audit.
+
+2. **Connector tools**
+   - criar projeto;
+   - criar/mover/editar work item;
+   - buscar;
+   - comentar;
+   - operar capabilities específicas.
+
+Connector tools diretas não podem mutar propriedade governada por uma activation ativa. O boundary de admissão do MCP/API usa a metadata `mutates_properties` declarada pelo Connector e a activation resolvida pelo Core; se houver interseção com `governed_properties`, a operação inteira é negada no v1. O Connector recebe apenas chamadas admitidas ou chamadas governadas com contexto autorizado; não existe partial apply.
+
+A tool não deve exigir que o modelo conheça IDs internos quando o Connector puder resolver nomes de modo não ambíguo.
+
+### 4.5 UI
+
+A UI é **control plane**, não autoridade.
+
+Ela:
+
+- desenha;
+- configura;
+- propõe;
+- simula;
+- ativa versões autorizadas;
+- observa execução.
+
+Toda decisão é validada novamente pelo backend.
+
+### 4.6 PostgreSQL
+
+PostgreSQL será o único banco inicial.
+
+Motivos:
+
+- transações e constraints fortes;
+- modelo administrativo relacional;
+- versionamento/audit;
+- journal;
+- fácil deploy em container;
+- já faz parte da esteira atual;
+- o grafo inicial possui consultas simples e previsíveis.
+
+O domínio ser grafo **não exige graph database**.
+
+Se no futuro surgirem travessias complexas de profundidade variável como requisito predominante, avaliar Apache AGE ou banco dedicado via ADR. Não antecipar.
+
+---
+
+## 5. Modelo lógico do workflow
+
+### 5.1 Entidades conceituais
+
+```text
+Project
+ ├── WorkflowVersion
+ │    ├── governed_properties
+ │    ├── States
+ │    └── Transitions
+ │         ├── Guards (pill_id + pill_version)
+ │         └── Effects (pill_id + pill_version)
+ ├── ConnectorBindingVersion
+ └── WorkflowActivation
+      ├── workflow_version_id
+      └── connector_binding_version_id
+
+PillCatalog
+Connector
+ConnectorCapability
+TransitionExecution
+ExecutionJournal
+AuditEvent
+```
+
+### 5.2 State
+
+State deve possuir apenas metadados de workflow, por exemplo:
+
+- ID interno estável;
+- nome/display name;
+- ordem visual opcional;
+- categoria;
+- terminal ou não;
+- metadata visual;
+- mapping para o Connector.
+
+Não codificar semântica de negócio pelo nome do state.
+
+### 5.3 Transition
+
+Uma transition é a edge `from_state_id → to_state_id`.
+
+Pode conter:
+
+- nome opcional;
+- ordenação;
+- Guards;
+- Effects;
+- metadata visual;
+- versão.
+
+Constraint essencial:
+
+```text
+(project, workflow_version, from_state, to_state) UNIQUE
+```
+
+### 5.4 Guards
+
+Guard retorna decisão tipada, não efeito colateral.
+
+Conceitualmente:
+
+```text
+evaluate(context, params) -> PASS | DENY(reason, evidence)
+```
+
+### 5.5 Effects
+
+Effect é executado somente após autorização.
+
+Conceitualmente:
+
+```text
+execute(context, params, operation_id) -> EffectResult
+```
+
+Effects externos precisam ser recuperáveis/idempotentes quando possível.
+
+### 5.6 Workflow inexistente / edge inexistente
+
+Fail closed.
+
+- workflow inválido → deny;
+- state desconhecido → deny;
+- transition inexistente → deny;
+- pill desconhecida → configuração não pode ser ativada;
+- capability necessária ausente → ativação é negada explicitamente pelo backend.
+
+---
+
+## 6. UI proposta
+
+### 6.1 High-fidelity executable prototype
+
+Antes da implementação produtiva, criar:
+
+```text
+prototype/
+  index.html
+  app/
+    ...
+  fixtures/
+    ...
+```
+
+Nome do artefato: **High-Fidelity Interactive Prototype**.
+
+Ele deve ser navegável e permitir experimentar o produto sem backend real.
+
+Não é MVP. É uma **especificação visual executável**.
+
+### 6.2 Tela principal — Workflow Editor
+
+Layout proposto:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ NOMOS   Project: RAG MCP       Connector: Taiga      Draft v12      [Save] │
+├──────────────┬──────────────────────────────────────────────┬───────────────┤
+│              │                                              │               │
+│  TOOLBOX     │                  CANVAS                      │   INSPECTOR   │
+│              │                                              │               │
+│  States      │      ┌────────┐      ┌─────────────┐         │ Transition    │
+│  [State]     │      │ To Do  │ ───▶ │ In Progress │         │               │
+│              │      └────────┘      └─────────────┘         │ Guards        │
+│  Guards      │                            │                 │ [Owner]       │
+│  [Owner]     │                            ▼                 │ [CI Pass]     │
+│  [Artifact]  │                     ┌────────────┐           │               │
+│              │                     │ Validation │           │ Effects       │
+│  Effects     │                     └────────────┘           │ [Assign GPT]  │
+│  [Assign]    │                            │                 │ [Notify]      │
+│  [Notify]    │                            ▼                 │               │
+│              │                        ┌──────┐              │ Capabilities  │
+│              │                        │ Done │              │ ✓ Taiga       │
+│              │                        └──────┘              │               │
+├──────────────┴──────────────────────────────────────────────┴───────────────┤
+│ Simulation: To Do → In Progress → Validation → Done                        │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+Decisão proposta:
+
+- **canvas central** sempre visível;
+- **toolbox esquerda** para states/pills;
+- **inspector direito** para editar a seleção;
+- evitar modal para edição normal;
+- modal somente para ação excepcional que realmente precise bloquear contexto.
+
+### 6.3 Construção do grafo
+
+O usuário:
+
+1. cria/configura states;
+2. arrasta states para o canvas;
+3. conecta visualmente `A → B`;
+4. clica na edge;
+5. arrasta Guards e Effects para o inspector;
+6. configura parâmetros;
+7. simula;
+8. salva draft;
+9. ativa versão por fluxo autorizado.
+
+Agentes devem poder fazer a mesma operação por MCP.
+
+### 6.4 Catálogo de pills
+
+Tela dedicada deve mostrar:
+
+- nome;
+- categoria Guard/Effect;
+- descrição;
+- parâmetros;
+- Connector capabilities exigidas;
+- versão;
+- status para Connector selecionado.
+
+Pills incompatíveis aparecem **disabled**, nunca escondidas.
+
+### 6.5 Connectors
+
+Tela de Connectors:
+
+- Connector ativo;
+- versão;
+- conexão;
+- capabilities;
+- health;
+- mappings;
+- configuração de projeto;
+- diferenças conhecidas do modelo NOMOS.
+
+### 6.6 Audit / Journal
+
+UI deve permitir responder:
+
+- quem pediu;
+- qual transition;
+- qual versão do workflow;
+- quais Guards passaram/falharam;
+- quais Effects foram planejados;
+- quais Effects foram entregues;
+- quais estão pendentes/recovery;
+- qual evidência externa confirmou o resultado.
+
+---
+
+## 7. Modelo visual e bibliotecas
+
+Antes de criar canvas próprio do zero, estudar e aproveitar conceitos/bibliotecas abertas do ecossistema **XState / Stately**, especialmente representação de state machines e graph/layout tooling disponível sob licença compatível.
+
+Não acoplar o produto NOMOS ao SaaS Stately.
+
+Objetivo:
+
+- aprender com statecharts existentes;
+- reutilizar biblioteca onde fizer sentido;
+- evitar implementar layout, edges, ports e graph utilities do zero;
+- manter o modelo de domínio NOMOS independente da biblioteca visual.
+
+A biblioteca de renderização é substituível. O banco não armazena formato proprietário de UI como fonte de verdade.
+
+---
+
+## 8. Persistência proposta
+
+### 8.1 Banco
+
+PostgreSQL em container desde DEV.
+
+Produção deve manter o mesmo modelo de deploy.
+
+Configuração por `DATABASE_URL`; nenhuma dependência de hostname hardcoded.
+
+### 8.2 Estrutura conceitual mínima
+
+```text
+projects
+connectors
+connector_bindings
+connector_capabilities
+
+workflow_versions
+states
+transitions
+transition_guards
+transition_effects
+
+pill_catalog
+workflow_activations
+
+transition_executions
+execution_journal
+audit_events
+```
+
+Schemas finais serão definidos no Implementation Plan.
+
+### 8.3 Versionamento
+
+Workflow ativo é imutável.
+
+Editar cria draft/revision nova.
+
+Uma activation pina explicitamente:
+
+- `WorkflowVersion`;
+- `ConnectorBindingVersion`;
+- `pill_id + pill_version` usados pela versão;
+- `governed_properties`;
+- configuração de elegibilidade/seleção do projeto, incluindo `initial_state`, `active_states` e limites aplicáveis.
+
+Ativação deve registrar:
+
+- versão anterior;
+- versão nova;
+- principal;
+- hash/canonical representation;
+- data;
+- motivo opcional.
+
+Bindings/mappings e schemas de pills usados por uma activation são históricos e imutáveis. Execuções registram `activation_id` e os parâmetros resolvidos indispensáveis ao recovery; não duplicam snapshots completos sem necessidade.
+
+O backend só ativa quando:
+
+`required capabilities ⊆ connector capabilities`.
+
+Mudança incompatível exige nova versão/activation.
+
+---
+
+## 9. Journal, recovery e side effects
+
+APIs externas não fazem parte da mesma transação ACID do PostgreSQL.
+
+O Engine é dono do journal. O Connector executa a operação, recebe `operation_id`, usa idempotency key quando o backend suporta e oferece readback/reconciliação.
+
+O journal existe apenas para Effects externos recuperáveis e usa estados mínimos:
+
+`PENDING | SUCCEEDED | FAILED | UNCERTAIN`.
+
+Não existem estados adicionais `EXECUTING` ou `VERIFYING` no v1.
+
+Fluxo:
+
+1. gravar `PENDING` antes do write externo quando recovery é necessário;
+2. executar o Effect;
+3. usar a prova mínima confiável suficiente — resposta inequívoca da API pode bastar;
+4. fazer readback/postcondition quando a resposta for ambígua, houver timeout, o backend não retornar estado resultante ou recovery exigir prova adicional;
+5. marcar `SUCCEEDED` quando comprovado;
+6. marcar `FAILED` quando comprovadamente não ocorreu;
+7. manter/marcar `UNCERTAIN` quando não for possível provar o resultado;
+8. nunca repetir automaticamente um Effect `UNCERTAIN`.
+
+Recovery mode declarado pela operação:
+
+- `NATIVE_IDEMPOTENCY`: backend suporta repetição segura por chave;
+- `RELIABLE_READBACK`: Connector consegue provar se ocorreu;
+- `NO_RELIABLE_PROOF`: exige reconciliação explícita.
+
+`PENDING` é journal normal do Effect que efetivamente será executado; não é admissão, reserva, lease ou fila.
+
+Se o processo cair depois de `PENDING` e antes de haver resultado comprovado, a próxima operação que dependa daquele estado faz reconciliação oportunista. Com `RELIABLE_READBACK`, resolve para `SUCCEEDED` ou `FAILED`; sem prova confiável, permanece `UNCERTAIN`. Não existe sweeper, scheduler, lease ou timer de reserva para isso.
+
+Se qualquer Effect de uma transition ficar `UNCERTAIN`:
+
+- `TransitionExecution = UNCERTAIN`;
+- Effects já `SUCCEEDED` não são repetidos;
+- Effects posteriores não executam;
+- nova transition governada sobre o mesmo work item é negada até reconciliação quando a incerteza afeta aquele item;
+- operador humano ou agente autorizado pode `CONFIRM_SUCCEEDED`, `CONFIRM_FAILED` ou iniciar nova operação com novo `operation_id`;
+- toda decisão explícita de reconciliação gera AuditEvent.
+
+Quando um `UNCERTAIN`, se aplicado, puder consumir um limite operacional, ele conta conservadoramente como consumidor daquele limite até ser reconciliado. A contagem deve evitar dupla contagem do mesmo item quando o estado real do Taiga já comprovar o efeito.
+
+Não existe saga genérica, compensação genérica, deduplicador externo nem replay automático de cadeia de Effects no v1.
+
+Journal é evidência operacional; não substitui o estado real do backend externo.
+
+---
+
+## 10. Concorrência, elegibilidade e consistência
+
+### 10.1 SelectionPolicy
+
+`SelectionPolicy` é lógica **read-only dentro do Engine**. Não é pill, serviço, fila nem mecanismo de reserva.
+
+Ela:
+
+- recebe a activation ativa;
+- lê o estado e a ordenação atuais do Connector;
+- aplica regras configuradas por projeto, inicialmente `FIRST | LAST`, limites numéricos/`UNLIMITED`, `initial_state` e `active_states`;
+- retorna itens elegíveis e o motivo;
+- nunca altera o backend externo;
+- nunca promete reserva.
+
+A pergunta “qual é a próxima Task?” significa “qual Task é elegível neste momento segundo o estado atual do Connector?”. Execução posterior sempre revalida.
+
+`active_states` e `initial_state` referenciam State IDs da `WorkflowVersion`/activation, nunca strings soltas do Taiga. Para qualquer State usado em regra determinística de seleção/contagem, o `ConnectorBindingVersion` pinado deve resolver 1:1 para um status externo. Activation falha fechado se o mapping for ausente ou ambíguo. Não suportar 1:N no v1 sem caso real.
+
+### 10.2 Limites e regra de delta
+
+Para qualquer contador limitado:
+
+- se o estado observado está dentro do limite: `count_after <= max`;
+- se o backend externo já está fora do limite por mudança externa: `count_after <= count_before`.
+
+Exemplo com `max_active_tasks = 1` e contagem observada `2`:
+
+```text
+2 → 3 = DENY
+2 → 2 = ALLOW
+2 → 1 = ALLOW
+```
+
+Assim, o NOMOS nunca piora uma violação externa existente, mas não paralisa operações que a mantêm estável ou a reduzem.
+
+A contagem usa o estado atual confiável do Connector mais `UNCERTAIN` limit-relevante ainda não resolvido, sem dupla contagem do mesmo item.
+
+### 10.3 Advisory lock no v1
+
+Para operações que podem alterar contador governado, o Engine usa advisory lock PostgreSQL **de sessão por projeto**.
+
+Fluxo conceitual:
+
+```text
+conexão PostgreSQL pinada
+→ advisory lock de sessão por projeto
+→ transações PostgreSQL locais curtas
+→ fresh read do Connector
+→ revalidar SelectionPolicy
+→ revalidar Guards relevantes
+→ journal PENDING quando o Effect externo for recuperável
+→ primeiro write limit-relevante
+→ evidência mínima suficiente
+→ unlock em finally
+```
+
+Requisitos:
+
+- session affinity enquanto o lock estiver adquirido;
+- nenhuma transação PostgreSQL longa esperando chamada externa;
+- conexão em estado desconhecido após falha deve ser descartada, não devolvida ao pool;
+- queda da sessão libera o lock;
+- aquisição possui espera limitada;
+- falha de aquisição retorna condição operacional `BUSY/RETRYABLE`, não `DENY` de policy.
+
+Seleção read-only, comentários, descrições, leituras e operações que o Engine consegue determinar trivialmente que não alteram contador governado não precisam desse lock. Se provar delta zero exigir lógica sofisticada, usar o lock conservadoramente; não criar analisador complexo só para evitá-lo.
+
+Antes do primeiro write externo de qualquer transition governada, o Engine faz fresh read dos fatos externos relevantes e reavalia Guards dependentes desse estado.
+
+Princípios gerais:
+
+- optimistic version/ETag/conditional update quando o backend suportar;
+- fresh read + revalidação antes do primeiro write externo;
+- resposta inequívoca da operação pode ser evidência suficiente; readback separado apenas quando necessário;
+- transações PostgreSQL curtas;
+- nada de cache autoritativo de work item;
+- nenhuma promessa de exactly-once sobre API externa sem suporte real;
+- sem lock distribuído no v1.
+
+Existe uma janela residual quando o backend não oferece conditional update e fatos externos podem mudar fora do NOMOS. Esse risco é aceito conscientemente; o advisory lock protege concorrência entre execuções do próprio NOMOS, não transforma o Taiga em recurso transacional do PostgreSQL.
+
+---
+
+## 11. Ownership, atores e agentes
+
+Não hardcodar GPT/Claude como modelo arquitetural.
+
+O NOMOS trabalha com:
+
+- principals autenticados;
+- roles;
+- actors/agents;
+- bindings por projeto;
+- pills parametrizadas.
+
+Exemplos atuais GPT/Claude serão fixtures/templates, não branches no código.
+
+Um projeto GPT-only deve ser uma configuração válida sem notificação artificial para Claude.
+
+Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
+
+---
+
+## 12. Taiga como primeiro Connector
+
+### 12.1 Única máquina de estado operacional
+
+Para dados Taiga:
+
+- **Taiga é a única máquina de estado operacional**;
+- Taiga é a autoridade de projetos, work items, status real, ordenação atual e histórico nativo;
+- NOMOS guarda workflow/configuração, mappings, decisões, journal e audit;
+- NOMOS não mantém fila própria, cópia concorrente de work items, watcher, sincronizador ou segunda máquina de estado;
+- nenhum journal, audit ou configuração NOMOS sobrescreve o estado real observado no Taiga.
+
+Se um humano ou agente autorizado alterar diretamente no Taiga um status, ordem de Story/Task, Sprint/Milestone ou posição, a próxima decisão do NOMOS usa imediatamente essa nova realidade observada.
+
+Planejamento/reordenação administrativa é diferente de avanço de workflow. Criar/reordenar trabalho pode ser operação administrativa; mover para estado governado continua sujeito ao Engine quando a operação passa pelo NOMOS.
+
+### 12.2 Mapping de states
+
+State NOMOS é definição de workflow e mapping; **não é o estado atual persistido de um work item**.
+
+Cada projeto pode mapear:
+
+```text
+NOMOS State        Taiga Status
+---------------------------------
+todo          ->   status_id 12
+execution     ->   status_id 19
+validation    ->   status_id 22
+done          ->   status_id 25
+```
+
+IDs são dados do binding, nunca código. States usados por `initial_state`, `active_states` ou outras regras determinísticas de seleção/contagem devem resolver 1:1 no `ConnectorBindingVersion` pinado.
+
+### 12.3 Ordenação e elegibilidade
+
+A ordem operacional é sempre a ordem atual do Taiga. NOMOS não persiste snapshot autoritativo nem fila paralela.
+
+Exemplo:
+
+```text
+Task 3
+Task 4
+Task 5
+```
+
+com `task_selection = FIRST` seleciona `Task 3`. Se o usuário reordenar no Taiga para:
+
+```text
+Task 4
+Task 3
+Task 5
+```
+
+a próxima seleção passa a considerar `Task 4`.
+
+Regras como `story_selection`, `task_selection`, `max_open_sprints`, `max_active_tasks` e `active_states` são configuração versionada por projeto. O v1 começa apenas com estratégias simples oficiais como `FIRST | LAST`, limites numéricos e `UNLIMITED`; não existe linguagem genérica de policy.
+
+### 12.4 Operações diretas e criação
+
+O Taiga Connector deve continuar permitindo criação/gestão administrativa fora de transitions, por exemplo:
+
+- criar projeto;
+- criar Epic;
+- criar Story;
+- criar Task;
+- criar Sprint;
+- buscar;
+- configurar atributos;
+- comentar;
+- consultar histórico;
+- reordenar Stories/Tasks quando a capability existir.
+
+Cada operação mutável declara propriedades canônicas em `mutates_properties`. A activation declara `governed_properties`.
+
+Se:
+
+`mutates_properties ∩ governed_properties ≠ ∅`
+
+a chamada **direta** é negada integralmente, exceto pela exceção explícita e mínima necessária para criar um work item exatamente em `activation.initial_state`.
+
+Criação direta:
+
+- pode nascer exatamente no `initial_state`;
+- não pode definir outra propriedade governada, nem explicitamente nem por default;
+- defaults aplicados na criação direta só podem alterar propriedades não governadas;
+- a operação é atômica: não remover campos silenciosamente;
+- criar diretamente em estado governado intermediário é `DENY`; cria-se no inicial e avança-se por transition governada.
+
+Effects que criam novos work items também criam no `initial_state`. Avanço para estado governado/ativo exige transition separada. Nenhum Effect oficial pode furar um limite que o próprio Engine aplicaria a uma operação normal.
+
+Operação mutável que não consegue declarar com segurança o que altera falha fechado no caminho direto em projeto com workflow ativo quando houver possibilidade de tocar estado governado.
+
+Isso não é field-level ACL: é metadata de operação + checagem de interseção.
+
+### 12.5 Identidade persistente UUID v7
+
+Preservar do Taiga MCP atual o contrato já implementado e testado de identidade persistente para `Task`, `User Story`, `Epic` e `Issue`:
+
+- atributo customizado reservado `UUID`;
+- UUID v7 conforme RFC 9562;
+- atribuição na criação ou inicialização/backfill;
+- write-once pelas operações MCP;
+- `#ref` permanece conveniência humana;
+- forma canônica conceitual: `Task <uuid-v7> (#874)`;
+- inconsistência UUID/ref, UUID inválido, ausente ou duplicado falha fechado.
+
+Esse mecanismo deve ser reaproveitado, não redesenhado. Sprint/Milestone continuam fora enquanto o Taiga não oferecer custom attributes equivalentes.
+
+---
+
+## 13. Orquestração agentic futura
+
+LangGraph ou outro orquestrador agentic **não é responsabilidade do NOMOS v1**.
+
+Separação desejada:
+
+```text
+Future Agentic Orchestrator
+          │
+          ▼
+       NOMOS MCP
+          │
+          ▼
+    Workflow Engine
+          │
+          ▼
+       Connector
+```
+
+O orquestrador futuro:
+
+- decide estratégias;
+- coordena agentes;
+- mantém seu próprio estado/banco;
+- chama NOMOS como ferramenta governada.
+
+NOMOS continua responsável pelo workflow determinístico.
+
+Isso evita misturar "agente decide o que tentar" com "sistema decide o que é permitido".
+
+---
+
+## 14. Defaults e templates
+
+Pode existir template oficial, por exemplo "Software Engineering — Agentic".
+
+Template pode trazer:
+
+- states sugeridos;
+- transitions;
+- Guards;
+- Effects;
+- roles;
+- mappings esperados.
+
+Mas:
+
+- template é versionado;
+- aplicação cria configuração do projeto;
+- mudança futura no template não altera silenciosamente projeto existente;
+- usuário pode adaptar workflow por projeto;
+- invariantes técnicas continuam obrigatórias.
+
+---
+
+## 15. Segurança e boundaries
+
+### 15.1 Enforcement boundary
+
+NOMOS governa operações que passam pelo NOMOS.
+
+Se alguém possui credencial direta para editar Taiga fora dele, pode contornar o Engine.
+
+Não fingir enforcement universal.
+
+### 15.2 UI
+
+Browser não decide autorização.
+
+UI envia intenção; backend valida tudo.
+
+### 15.3 Connector
+
+Connector não oferece "raw HTTP arbitrary request" como escape hatch comum.
+
+Caso seja necessário acesso administrativo extraordinário, ele deve ter capability/tool explícita e auditável.
+
+### 15.4 Segurança proporcional
+
+O threat model inicial é pragmático: impedir uso não autorizado do NOMOS, vazamento acidental de secrets, bypass involuntário das regras e mutações críticas sem validação suficiente.
+
+O v1 **não** deve introduzir mecanismos de segurança para ameaças exóticas sem evidência concreta.
+
+Pergunta obrigatória para qualquer mecanismo novo:
+
+> Qual ameaça plausível deste sistema ele mitiga agora, e qual é a correção mínima suficiente?
+
+Se não houver resposta concreta, fica fora do v1.
+
+### 15.5 Secrets
+
+Secrets ficam fora do repositório público e do workflow document.
+
+Projeto público e private root continuam separados conceitualmente:
+
+```text
+nomos/          # código, migrations, docs, prototype
+nomos-private/  # credenciais, configuração privada, dados persistentes/ops
+```
+
+A localização física final é decisão de deploy posterior.
+
+---
+
+## 15.6 Verificação de efeitos externos
+
+Uma chamada externa retornar sucesso não prova necessariamente que o estado desejado foi aplicado.
+
+Effects críticos devem produzir **evidência mínima confiável suficiente** para concluir o resultado. Uma resposta inequívoca da própria operação pode bastar; GET/readback separado não é obrigatório por cerimônia.
+
+Readback/postcondition adicional é exigido quando:
+
+- a resposta externa é ambígua ou houve timeout;
+- o backend não devolve o estado resultante;
+- existe risco concreto de a API aceitar sem aplicar;
+- retry incorreto pode duplicar efeito;
+- recovery precisa determinar se o efeito ocorreu.
+
+Quando houver leitura barata e confiável, ela pode servir como postcondition verificável. Para operações triviais e naturalmente idempotentes, evitar ceremony desnecessária.
+
+---
+
+## 16. Observabilidade e auditabilidade
+
+Toda execução governada deve permitir reconstruir:
+
+- request/correlation ID;
+- principal;
+- projeto;
+- Connector;
+- work item;
+- state origem/destino;
+- versão do workflow;
+- Guards;
+- Effects;
+- resultado;
+- erro;
+- evidência externa;
+- recovery posterior.
+
+Logs não substituem audit tables.
+
+Dados sensíveis não devem ser despejados por DEBUG.
+
+---
+
+## 17. CI/CD que deve sobreviver ao reset
+
+Mesmo que o repositório Git seja recriado do zero, preservar os princípios da esteira atual:
+
+1. lint bloqueante;
+2. typecheck bloqueante;
+3. testes unitários/integrados em grupos paralelos;
+4. PostgreSQL real em container para testes DB;
+5. public-surface/release/package checks;
+6. build de release somente após gates verdes;
+7. release identificado pelo SHA efetivamente testado;
+8. tag de sucesso/falha ligada ao commit testado;
+9. publicação para espelho/GitHub somente após pipeline verde;
+10. secrets fora do repo;
+11. deploy nunca publica commit diferente do validado.
+
+Os nomes e scripts podem mudar; os invariantes não.
+
+---
+
+## 18. Estratégia de migração do código atual
+
+**Não reescrever tudo. Não preservar tudo. Avaliar seletivamente.**
+
+O código atual é fonte de comportamento comprovado e padrões úteis, não blueprint obrigatório do NOMOS. A classificação canônica de execução vive em `docs/implementation-plan.md` e no parity baseline.
+
+### Candidatos fortes a extrair/reutilizar
+
+- Taiga client;
+- tools CRUD Taiga que não carreguem governança normativa;
+- resolvers e helpers técnicos puros;
+- `identity.ts` e canonical refs, com seus testes;
+- partes comprovadamente genéricas de readback/mutation boundary;
+- advisory-lock/recovery somente quando o Core realmente chegar a essa fase;
+- testes de comportamento Taiga;
+- princípios úteis de CI/CD e release.
+
+### Não são unidades de migração
+
+Os atuais `server.ts`, `http.ts` e `index.ts` são composition/runtime do produto antigo e estão acoplados a policy/workflow legado. NOMOS deve criar um shell/composition root novo e pequeno e plugar nele apenas os módulos aprovados.
+
+Também não promover automaticamente para NOMOS Core:
+
+- policy runtime legado;
+- ownership legado;
+- notification;
+- continuation;
+- merge obligations / merge authorization;
+- engineering review específico;
+- recovery/schedulers específicos do runtime antigo.
+
+Esses conceitos só sobrevivem se um caso real do dogfood exigir. Quando sobreviverem, devem ser reexpressos nos contratos NOMOS aprovados, não copiados como arquitetura.
+
+### Matar como conceito normativo
+
+- matriz exaustiva 49/64 combinações;
+- status canônicos globais;
+- `other(actor)`;
+- regras GPT/Claude fixas;
+- policy baseada em strings de status;
+- ideia de que cada projeto precisa representar todos os pares possíveis;
+- "Taiga MCP" como identidade do produto.
+
+### Preservar no Git histórico, não nos docs ativos
+
+Tudo que for deletado continua recuperável no histórico até eventual decisão explícita de recriar o repositório.
+
+---
+
+## 18A. Workspace modular, Client/Runner e Git Capability
+
+O NOMOS adota um **modular monolith no server + runner local**, inspirado na separação já comprovada no REACH:
+
+```text
+packages/
+├── server/
+├── client/
+├── ui/
+├── git/
+└── shared/
+```
+
+### Responsabilidades
+
+- `server`: Engine, admission, MCP/API, workflow, Pill orchestration, persistence e resolução da configuração canônica;
+- `client`: runner local; executa comandos já autorizados/resolvidos e não mantém regra de projeto;
+- `ui`: aplicação web real do produto;
+- `git`: capability coesa de Git — contratos tipados, validação mecânica/planner e executor seguro reutilizado pelo client; **não** armazena regras/configuração de projeto;
+- `shared`: somente contratos realmente transversais da plataforma; não é depósito genérico de lógica de domínio.
+
+Git **não** é um serviço separado no desenho alvo e não pertence ao Engine. A função antes exercida pelo GitGate vira uma capability modular:
+
+```text
+Transition / Effect
+    ↓
+Git operation tipada
+    ↓
+NOMOS Client/Runner
+    ↓
+workspace Git local
+```
+
+O server nunca envia shell arbitrário. Operações iniciais candidatas: `Git.CreateBranch`, `Git.EnsureBranch`, `Git.Commit`, `Git.Push`, `Git.Merge`, `Git.DeleteBranch`. Cada operação possui schema fechado, validação e evidence tipada.
+
+`packages/git` é uma biblioteca/capability interna, não uma autoridade de configuração. O `server` decide **quando** e **com quais parâmetros resolvidos** uma operação Git será executada; o `client` delega a execução mecânica ao package Git.
+
+### Fonte canônica única por tipo de dado
+
+NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico é explícito:
+
+| Dado | Fonte canônica | Não pode virar autoridade |
+|---|---|---|
+| estado/ordem atual de Task/Story/Sprint | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
+| workflow, States, Transitions, Guards/Effects, Actors/Permissions, limits, revisions, templates aplicados | NOMOS server/PostgreSQL | MCP, client, Taiga custom fields |
+| identidade Git, branches, commits, refs | repositório Git | PostgreSQL NOMOS, client cache |
+| catálogo/versionamento de código das Pills/capabilities | código/release NOMOS | config de projeto |
+| execução local temporária | client/runner, apenas durante a chamada | qualquer persistência autoritativa local |
+
+MCP é **transporte**, não storage de regra. O client é **executor**, não replica configuração. Caches locais, se algum dia existirem, são descartáveis e nunca autoritativos.
+
+### Inputs completos antes da execução
+
+Uma Transition deve declarar os inputs exigidos por seus Effects. O contexto entregue ao agente inclui esses requisitos **antes** da execução. NOMOS deriva automaticamente tudo que for determinístico (project/story/task/actor, branch conventions, merge strategy, templates). O agente fornece somente valores não deriváveis.
+
+Esses requisitos **não vivem no schema estático do MCP** e não são duplicados no client. São derivados em runtime pelo server a partir da configuração/revision canônica do projeto. A resposta normal de contexto/next-action do item inclui um `TransitionContract` efêmero com, no mínimo:
+
+```text
+transition_id
+configuration_revision
+required_inputs[]
+resolved_inputs{}
+effects_summary[]
+```
+
+O agente recebe esse contrato no fluxo normal de leitura/seleção e faz uma única chamada de execução. O comando de execução é genérico; a variação por projeto fica no server, não no MCP.
+
+Depois da autorização, o server materializa um `ExecutionPlan` imutável com todas as operações/inputs resolvidos. O client recebe esse plano, valida schema/compatibilidade e executa; não consulta regras de projeto e não pede parâmetros ao agente.
+
+A chamada de execução valida o payload completo antes do primeiro side effect. Não existe fluxo "execute → faltou parâmetro → pergunte de novo" como comportamento normal.
+
+Templates Git (commit/branch/merge quando necessários) são oficiais, versionados e pertencem ao produto/configuração, nunca ao prompt livre do agente.
+
+### KISS/YAGNI
+
+Não criar `packages/gitgate` como cópia do produto/serviço antigo. Criar `packages/git` como capability interna coesa é permitido e aprovado; ele não possui DB/configuração própria. Não criar serviço remoto adicional, protocolo de receipts próprio ou segunda camada de autenticação NOMOS↔GitGate sem driver real. Se no futuro houver necessidade operacional concreta de separar o executor Git, a fronteira tipada permite extração posterior.
+
+---
+
+## 18B. UI real primeiro, Mock Adapter e vertical slices
+
+A UI executável criada nesta fase é **a UI do produto**, inicialmente ligada a um Mock Adapter. Ela não será reimplementada a partir de screenshots.
+
+Após aprovação do comportamento:
+
+1. manter componentes canônicos;
+2. trocar mock por adapters/APIs reais slice a slice;
+3. implementar apenas persistência/Core exigidos pela slice atual;
+4. manter testes de contrato/visual dos componentes.
+
+Componentes com responsabilidade única incluem, no mínimo: `StateNode`, `TransitionEdge`, `GraphLayout`, `Inspector`, `Pill`, `WorkflowGraph`. Layout/routing de edges não deve contaminar lógica de State/Transition.
+
+---
+
+## 19. Repositório e reset Git
+
+Há duas opções válidas após aprovação desta arquitetura:
+
+### Opção A — preservar histórico
+
+Renomear repo para NOMOS e fazer refactor grande mantendo commits anteriores.
+
+Vantagem: rastreabilidade completa.
+
+### Opção B — novo Git
+
+Criar `nomos` do zero e importar somente código/testes/CI aprovados.
+
+Vantagem: histórico público limpo e identidade coerente.
+
+Risco: perder rastreabilidade técnica se o repo antigo for apagado.
+
+**Decisão:** usar a Opção B no cutoff após aprovação da UI e antes da primeira vertical slice real.
+
+- congelar/taguear o repo Taiga MCP antigo como archive/read-only;
+- não destruir a única cópia histórica;
+- inicializar um Git NOMOS limpo a partir do snapshot aprovado;
+- primeiro commit do novo histórico: `Initial NOMOS baseline`;
+- dali em diante, desenvolvimento funcional ocorre somente no repo NOMOS.
+
+O cutover físico final também converge o storage ativo para `/nomos/nomos` + `/nomos/nomos-private`; referências/diretórios `taiga-mcp`, `taiga-private`, stores e resíduos temporários só são removidos depois de prova de equivalência e busca final por consumidores.
+
+---
+
+## 20. Protótipo antes do backend
+
+Depois da aprovação do `architecture.md` e **logo após o DOGFOOD-0 do Connector Taiga mínimo**, mas antes da implementação grande do Core/backend:
+
+1. criar `prototype/` como aplicação HTML/CSS/JS executável, não coleção de imagens;
+2. implementar navegação e design final aproximado;
+3. criar fixtures Taiga/GPT-only/GPT+Claude;
+4. permitir criar states;
+5. conectar states;
+6. editar edge no inspector;
+7. arrastar Guards/Effects;
+8. mostrar incompatibilidade de Connector;
+9. simular caminhos;
+10. revisar UX;
+11. congelar os comportamentos principais como referência de implementação;
+12. capturar screenshots apenas **depois** do HTML aprovado, como documentação visual derivada.
+
+O protótipo não é um mock descartável em imagem: ele é a **especificação executável da UX**. Se sua estrutura/componentes estiverem adequados, devem ser promovidos para a UI final em vez de reconstruídos a partir de screenshots.
+
+---
+
+## 21. Primeira experiência dogfood
+
+Assim que o Taiga Connector mínimo estiver utilizável:
+
+> O projeto NOMOS passa a ser administrado pelo próprio NOMOS/Taiga Connector.
+
+Fluxo esperado:
+
+1. criar/configurar projeto NOMOS;
+2. criar Epics/Stories/Tasks por MCP;
+3. usar o Connector direto para operações administrativas;
+4. usar o Engine para transitions já suportadas;
+5. registrar todo gap real encontrado;
+6. somente criar nova pill quando um caso real exigir.
+
+Isso evita projetar capabilities imaginárias.
+
+---
+
+## 22. Decisões convergidas e limites do v1
+
+Ficam explicitamente fora do v1 por KISS/YAGNI:
+
+- graph database / Apache AGE;
+- Redis, Kafka, broker, filas e microserviços;
+- saga genérica, compensação genérica, deduplicador externo e outbox genérico;
+- field-level ACL e policy language;
+- partial apply de mutações diretas;
+- snapshots completos de binding em cada execução;
+- estados persistidos `EXECUTING` / `VERIFYING`;
+- `provisioning_intents`;
+- `fresh_read` configurável por Guard;
+- bypass de workflow para agentes;
+- catálogo especulativo de pills;
+- categoria arquitetural `best-effort`;
+- mecanismos de segurança/confiabilidade sem ameaça concreta atual.
+
+Riscos aceitos conscientemente:
+
+- quem possui acesso direto ao backend externo pode contornar o NOMOS;
+- pode existir pequena janela entre fresh read e write quando o backend não oferece conditional update;
+- Effects `NO_RELIABLE_PROOF` podem exigir reconciliação humana/agente autorizado;
+- propriedades governadas podem ser deliberadamente mais coarse no v1; overblocking seguro é preferível a ACL genérica.
+
+Pontos para Implementation Plan/dogfood:
+
+- nomes físicos de schemas/tabelas;
+- formato exato da metadata `mutates_properties`;
+- representação física dos recovery modes;
+- endpoints/tools de reconciliação;
+- biblioteca de canvas/layout e framework frontend;
+- primeiro catálogo concreto de pills;
+- estratégia final de reset/preservação do Git;
+- topologia final de PROD;
+- eventual LangGraph/orquestrador agentic futuro.
+
+---
+
+## 23. Arquitetura em uma frase
+
+
+> **NOMOS é um motor determinístico de governança de workflow: configura regras como grafo de states e transitions, mas não mantém uma máquina de estado operacional concorrente. O backend externo — no primeiro Connector, o Taiga — continua sendo a autoridade do estado e da ordenação reais; NOMOS governa elegibilidade e operações que passam pelo Engine/Connector.**

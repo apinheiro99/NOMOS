@@ -1,0 +1,48 @@
+import type { NomosConnector } from "../connector.js";
+import { TaigaClient } from "./client.js";
+import { registerSearchTools } from "./tools/search.js";
+import { registerResolverTools } from "./tools/resolver.js";
+import { registerUserTools } from "./tools/users.js";
+import { registerWikiTools } from "./tools/wiki.js";
+import { registerTimelineTools } from "./tools/timeline.js";
+import { registerWebhookTools } from "./tools/webhooks.js";
+import { registerRoleTools } from "./tools/roles.js";
+import { registerMembershipTools } from "./tools/memberships.js";
+import { registerStatusTools } from "./tools/statuses.js";
+import { registerExportImportTools } from "./tools/export-import.js";
+import { registerCustomAttributeTools } from "./tools/custom-attributes.js";
+import { registerProjectTools } from "./tools/projects.js";
+import { registerEpicTools } from "./tools/epics.js";
+import { registerUserStoryTools } from "./tools/userstories.js";
+import { registerTaskTools } from "./tools/tasks.js";
+import { registerIssueTools } from "./tools/issues.js";
+import { registerHistoryTools } from "./tools/history.js";
+import { registerMoveTools } from "./tools/move.js";
+import { registerMilestoneTools } from "./tools/milestones.js";
+
+export function createTaigaConnector(client: TaigaClient = new TaigaClient()): NomosConnector {
+  return {
+    id: "taiga",
+    register(server) {
+      registerSearchTools(server, client);
+      registerResolverTools(server, client);
+      registerUserTools(server, client);
+      registerWikiTools(server, client);
+      registerTimelineTools(server, client);
+      registerWebhookTools(server, client);
+      registerRoleTools(server, client);
+      registerMembershipTools(server, client);
+      registerStatusTools(server, client);
+      registerExportImportTools(server, client);
+      registerCustomAttributeTools(server, client);
+      registerProjectTools(server, client);
+      registerEpicTools(server, client);
+      registerUserStoryTools(server, client);
+      registerTaskTools(server, client);
+      registerIssueTools(server, client);
+      registerHistoryTools(server, client);
+      registerMoveTools(server, client);
+      registerMilestoneTools(server, client);
+    },
+  };
+}
