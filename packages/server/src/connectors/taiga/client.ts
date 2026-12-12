@@ -1,10 +1,9 @@
+import type { ConnectorLogin } from "@nomos/shared";
 import { sanitizeResponse } from "./sanitize.js";
 import { safeApiError } from "./errors.js";
 
-export interface TaigaCredentials { url: string; username: string; password: string }
-
 // Credentials of the process (TAIGA_URL/USERNAME/PASSWORD) or, with a role, of that actor's own Taiga account (TAIGA_USERNAME_GPT, TAIGA_PASSWORD_GPT...).
-export function credentialsFromEnv(env: NodeJS.ProcessEnv = process.env, role?: string): TaigaCredentials {
+export function credentialsFromEnv(env: NodeJS.ProcessEnv = process.env, role?: string): ConnectorLogin {
   const suffix = role ? `_${role.toUpperCase()}` : "";
   const names = ["TAIGA_URL", `TAIGA_USERNAME${suffix}`, `TAIGA_PASSWORD${suffix}`] as const;
   const [url, username, password] = names.map((n) => env[n]);
@@ -20,7 +19,7 @@ export class TaigaClient {
   private refreshToken: string | null = null;
   private username_: string | null = null;
 
-  constructor({ url, username, password }: TaigaCredentials = credentialsFromEnv()) {
+  constructor({ url, username, password }: ConnectorLogin = credentialsFromEnv()) {
     this.baseUrl = url.replace(/\/+$/, "");
     if (!this.baseUrl.includes("/api/v1")) {
       this.baseUrl += "/api/v1";
@@ -42,7 +41,7 @@ export class TaigaClient {
 
     if (!res.ok) {
       const text = await res.text();
-      throw safeApiError(`Taiga auth failed (${res.status})`, text);
+      throw Object.assign(safeApiError(`Taiga auth failed (${res.status})`, text), { status: res.status });
     }
 
     const data = await res.json();

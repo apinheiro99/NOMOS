@@ -16,19 +16,15 @@ export type ProjectData = {
 export const CAPABILITIES = ["work_item.read", "work_item.assign", "workflow.status"];
 
 export const SYSTEM: SystemStatus = {
-  environment: "demo",
   database: { status: "ok", detail: "Example data in memory" },
   connector: {
     id: "taiga",
     name: "Taiga",
     status: "ok",
     detail: "Connected",
-    capabilities: [
-      { id: "work_item.read", label: "Read work items", supported: true },
-      { id: "work_item.assign", label: "Assign work items", supported: true },
-      { id: "workflow.status", label: "Create and rename statuses", supported: true },
-      { id: "work_item.conditional_update", label: "Conditional updates", supported: false },
-    ],
+    url: "https://taiga.example.com",
+    username: "nomos",
+    capabilities: CAPABILITIES,
   },
 };
 

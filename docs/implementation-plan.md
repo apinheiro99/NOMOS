@@ -6,11 +6,11 @@ Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.
 
 **NEXT: S3 (simulação no MCP).** Depois: S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
 
-**S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI usa o backend real e só a tela System leva o selo Demo; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
+**S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI inteira usa o backend real; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 
 Importar, ativar e auditar foi provado contra um Taiga 6 descartável (`deploy/prod/compose.test-taiga.yaml`), pelo mesmo E2E que roda em staging.
 
-Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
+Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a troca do login do Connector não entra no Audit, que é por projeto. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
 
 Deploy provado em 2026-12-12 (pipeline 1104): staging, gate, E2E com Taiga descartável e produção. Todo push verde na `main` chega a produção.
 
@@ -66,7 +66,7 @@ Existe e funciona:
 - CI: validate → tag → release (com GitHub e prova da imagem); → staging → gate → E2E → produção;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: Engine. Com banco, as telas já usam a API real, exceto System.
+Não existe: Engine. Com banco, todas as telas usam a API real.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
@@ -209,9 +209,9 @@ Uma lista única (`nav.ts`) gera o menu e as rotas. O projeto atual é escolhido
 | Actors | pessoas, agentes e permissões do projeto |
 | Versions | draft, ativa, históricas; comparar e restaurar |
 | Audit | decisões, evidência e efeitos incertos |
-| System | build, ambiente, banco, saúde e capabilities do Connector |
+| Config | endereço e conta do Connector (testar e salvar), capabilities, saúde, banco e build |
 
-Sem item próprio por enquanto: catálogo de pills (é a paleta, com detalhe ao selecionar) e Connectors (só existe o Taiga; fica em System).
+Sem item próprio por enquanto: catálogo de pills (é a paleta, com detalhe ao selecionar) e Connectors (só existe o Taiga; fica em Config, e o próximo entra ali).
 
 ### 4.3 Editor de workflow
 
@@ -372,6 +372,8 @@ Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando seg
 | `NOMOS_TUNNEL` | `on`/`off`; desligado por padrão |
 
 Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
+
+O login do Connector é digitado em Config, testado e só então gravado no PostgreSQL (`connector_settings`, uma linha por Connector); a senha nunca volta em resposta. As variáveis `TAIGA_*` são opcionais: valem só enquanto nada foi salvo na tela.
 
 Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PASSWORD`, `DATABASE_URL`, `NOMOS_MCP_TOKEN`, `TAIGA_URL`, `TAIGA_USERNAME`, `TAIGA_PASSWORD`. Staging nunca usa um Taiga real: o job `Staging E2E` instala um Taiga descartável ao lado do server, testa o fluxo e o remove, mesmo em falha.
 

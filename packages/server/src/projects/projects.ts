@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
-import { NewProject, Project, emptyDirectory, firstWorkflow, type ConnectorProject, type ConnectorStatus } from "@nomos/shared";
+import { NewProject, Project, emptyDirectory, firstWorkflow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
@@ -9,10 +9,14 @@ import { insertDraft } from "../workflows/workflows.js";
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
   readonly connector: string;
+  /** The name people know it by. */
+  readonly name: string;
   readonly capabilities: string[];
   /** Projects the Connector account belongs to, with the statuses they have today. */
   list(): Promise<ConnectorProject[]>;
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
+  /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
+  check(login: ConnectorLogin): Promise<unknown>;
 }
 
 const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_project, b.statuses,
@@ -31,8 +35,9 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
     try {
       return await read();
     } catch (error) {
+      if (error instanceof Problem) throw error;
       process.stderr.write(`nomos projects: ${source.connector} did not answer: ${(error as Error).message}\n`);
-      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `NOMOS could not read ${source.connector}. Check its address and credentials on the server and try again.`);
+      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `NOMOS could not read ${source.name}. Check its address and account in Config and try again.`);
     }
   };
 

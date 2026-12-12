@@ -68,6 +68,17 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal(new Set(seen).size, 5);
   });
 
+  test(`${name}: the Connector login is tested before it is saved, and the password never comes back`, options, async () => {
+    const api = await create();
+    const login = { url: "https://taiga.example.com", username: "helper", password: "<your-password>" };
+    const { connector } = await api.system.connect(login);
+    assert.deepEqual([connector.status, connector.url, connector.username], ["ok", login.url, login.username]);
+    await rejectsWith(422, () => api.system.connect({ ...login, username: "other", password: "wrong" }));
+    const status = await api.system.status();
+    assert.equal(status.connector.username, "helper");
+    assert.ok(!JSON.stringify(status).includes(login.password));
+  });
+
   test(`${name}: an unknown project is a 404 that explains itself`, options, async () => {
     await rejectsWith(404, async () => (await create()).workflows.versions("nope"));
   });

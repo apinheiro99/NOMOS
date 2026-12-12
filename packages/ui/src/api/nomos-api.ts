@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorProject, Drift, NewProject, Project,
+  ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, Drift, NewProject, Project,
   SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -35,6 +35,8 @@ export interface NomosApi {
   system: {
     build(): Promise<BuildInfo>;
     status(): Promise<SystemStatus>;
+    /** Tests the login first. Rejects with 422, and keeps the previous one, when the Connector does not accept it. */
+    connect(login: ConnectorLogin): Promise<SystemStatus>;
   };
 }
 
