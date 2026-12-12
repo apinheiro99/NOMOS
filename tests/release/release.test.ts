@@ -65,16 +65,16 @@ test("publish: an older pipeline can never overwrite a newer publication", async
   assert.equal(run(github, "rev-parse", "refs/heads/main"), newer);
 });
 
-test("delivery contract: no host is touched unless deployment is enabled, and production comes after the staging E2E", () => {
+test("delivery contract: hosts are touched only from the default branch, and production comes after the staging E2E", () => {
   const ci = readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");
   const job = (name: string) => ci.split(`\n${name}:\n`)[1].split(/\n(?=[".\w])/)[0];
   assert.deepEqual(/^stages:\n((?: {2}- .*\n)+)/m.exec(ci)![1].match(/\w+/g), ["validate", "tag", "release", "deploy_staging", "verify_staging", "e2e_staging", "deploy_production"]);
-  assert.match(job(".delivery"), /\$NOMOS_DEPLOY_ENABLED == "1"/);
+  assert.match(job(".delivery"), /\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH'/);
   for (const name of [".staging", ".production"]) assert.match(job(name), /extends: \.delivery/);
   for (const name of ["Deploy Staging", "Staging Gate", "Staging E2E"]) assert.match(job(`"${name}"`), /extends: \.staging/);
   assert.match(job('"Deploy Production"'), /extends: \.production[\s\S]*job: "Staging E2E"/);
   const rollback = job('"Rollback Production"');
-  assert.match(rollback, /extends: \.production[\s\S]*\$NOMOS_DEPLOY_ENABLED == "1"'\n\s+when: manual\n\s+allow_failure: true/);
+  assert.match(rollback, /extends: \.production[\s\S]*\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH'\n\s+when: manual\n\s+allow_failure: true/);
   // Every command that reaches a host is inside one of the jobs checked above.
   const calls = (text: string) => text.match(/remote-deploy\.ts [\w-]+/g) ?? [];
   const gated = ["Deploy Staging", "Staging E2E", "Deploy Production", "Rollback Production"].flatMap((name) => calls(job(`"${name}"`)));

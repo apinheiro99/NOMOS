@@ -400,8 +400,6 @@ GitLab variables, one set for each of the environments `staging` and `production
 
 The staging E2E installs a disposable Taiga beside the server, imports and activates a project in it, and removes it. In the `.env` of staging, point to it: `TAIGA_URL=http://nomos-taiga:8000`, `TAIGA_USERNAME=nomos`, `TAIGA_PASSWORD=disposable`.
 
-`NOMOS_DEPLOY_ENABLED=1`, for all environments, turns the deploy jobs on. Until then the pipeline ends at the release.
-
 </details>
 
 ---

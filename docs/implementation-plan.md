@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: ligar o deploy (F2).** Depois: S3 (simulação no MCP), S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
+**NEXT: S3 (simulação no MCP).** Depois: S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
 
 **S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI usa o backend real e só a tela System leva o selo Demo; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 
@@ -12,7 +12,7 @@ Importar, ativar e auditar foi provado contra um Taiga 6 descartável (`deploy/p
 
 Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
 
-Deploy ligado em 2026-12-12: hosts preparados, chaves e variáveis cadastradas. `NOMOS_DEPLOY_ENABLED` é provisória: sai quando o deploy estiver provado, como no Reach.
+Deploy provado em 2026-12-12 (pipeline 1104): staging, gate, E2E com Taiga descartável e produção. Todo push verde na `main` chega a produção.
 
 ---
 
@@ -63,10 +63,10 @@ Existe e funciona:
 - Connector Taiga com 243 tools + `nomos_info`, por stdio e Streamable HTTP (`packages/server/src/`);
 - UI completa em `packages/ui`, com dados demo;
 - `packages/server/src/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
-- CI: validate → tag → release (com GitHub e prova da imagem); staging e produção escritos e desligados até `NOMOS_DEPLOY_ENABLED=1`;
+- CI: validate → tag → release (com GitHub e prova da imagem); → staging → gate → E2E → produção;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: Engine, deploy real, staging. Com banco, as telas já usam a API real, exceto System.
+Não existe: Engine. Com banco, as telas já usam a API real, exceto System.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
@@ -370,7 +370,6 @@ Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando seg
 | `NOMOS_ADMIN_ALLOW_FROM` | texto; em staging inclui os runners |
 | `NOMOS_ALLOWED_HOSTS` | texto; nome usado no navegador, atrás do proxy |
 | `NOMOS_TUNNEL` | `on`/`off`; desligado por padrão |
-| `NOMOS_DEPLOY_ENABLED` | `1` liga os jobs de host; vale para todos os ambientes |
 
 Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
 
@@ -415,8 +414,8 @@ Workspace:
 - [x] `deploy/prod/`: `compose.yaml`, `compose.tunnel.yaml`, `deploy.ts`, `build-image.ts` (`entrypoint.ts` e `healthcheck.ts` não foram necessários);
 - [x] adaptar `remote-deploy.ts`, `staging-gate.ts`, `staging-e2e` e seus testes;
 - [x] PostgreSQL na stack; primeira migration mínima; `/readyz` confere o banco;
-- [ ] diretórios e `.env` nos hosts; variáveis no GitLab;
-- [ ] pipeline completo de §6 (escrito; os jobs de host só existem com `NOMOS_DEPLOY_ENABLED=1`, falta rodar de verdade);
+- [x] diretórios e `.env` nos hosts; variáveis no GitLab;
+- [x] pipeline completo de §6;
 - [ ] primeiro deploy de produção com túnel desligado; ligar quando a chave for fornecida;
 - [ ] ensaiar em staging: deploy com server quebrado volta sozinho; rollback manual funciona; recriar containers preserva o banco (os três passaram em Docker local com `npm run test:rehearsal`; falta staging).
 
