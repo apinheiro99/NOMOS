@@ -2,6 +2,9 @@ import type { ConnectorLogin } from "@nomos/shared";
 import { sanitizeResponse } from "./sanitize.js";
 import { safeApiError } from "./errors.js";
 
+/** Every JSON request ends by itself: a cut-off request is aborted, so it cannot land later while the journal says it did not. */
+const REQUEST_LIMIT_MS = 30_000;
+
 export class TaigaClient {
   private baseUrl: string;
   private username: string;
@@ -28,6 +31,7 @@ export class TaigaClient {
         username: this.username,
         password: this.password,
       }),
+      signal: AbortSignal.timeout(REQUEST_LIMIT_MS),
     });
 
     if (!res.ok) {
@@ -49,6 +53,7 @@ export class TaigaClient {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh: this.refreshToken }),
+        signal: AbortSignal.timeout(REQUEST_LIMIT_MS),
       });
 
       if (!res.ok) return false;
@@ -107,7 +112,7 @@ export class TaigaClient {
       const hdrs = await this.headers();
       if (options?.allPages) hdrs["x-disable-pagination"] = "True";
 
-      const fetchOptions: RequestInit = { method, headers: hdrs };
+      const fetchOptions: RequestInit = { method, headers: hdrs, signal: options?.isMultipart ? undefined : AbortSignal.timeout(REQUEST_LIMIT_MS) };
 
       if (options?.body && !options?.isMultipart) {
         fetchOptions.body = JSON.stringify(options.body);

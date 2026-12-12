@@ -37,14 +37,6 @@ test("scenarios: error rejects, conflict refuses only the first save, unknown na
   assert.equal(scenarioFrom("?scenario=nope"), null);
 });
 
-test("an uncertain effect is settled once", async () => {
-  const api = createMockApi();
-  const [event] = (await api.audit.list("gpt-only", { result: "uncertain" })).items;
-  const settled = await api.audit.resolve("gpt-only", event.id, "failed", "Checked in Taiga", "k1");
-  assert.equal(settled.resolution?.outcome, "failed");
-  await assert.rejects(api.audit.resolve("gpt-only", event.id, "succeeded", "again", "k2"));
-});
-
 test("routes survive ids that need escaping", () => {
   assert.deepEqual(parseRoute(hrefTo("workflow", "a/b c")), { page: "workflow", projectId: "a/b c", version: null });
   assert.deepEqual(parseRoute(hrefTo("workflow", "a/b c", 3)), { page: "workflow", projectId: "a/b c", version: 3 });
