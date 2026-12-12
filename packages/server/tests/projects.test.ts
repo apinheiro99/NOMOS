@@ -93,6 +93,9 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   }
   const back = await call("nomos_simulate_transition", { ...ask, from: "Done", to: "To Do" });
   assert.deepEqual([back.isError, back.body.decision, back.body.destinations], [false, "DENY", []]);
+  const copy = await call("nomos_create_draft", { project_id: created.id, based_on: active.number });
+  assert.deepEqual([copy.body.status, copy.body.basedOn, copy.body.author, copy.body.document], ["draft", active.number, "MCP", active.document]);
+  assert.equal((await call("nomos_create_draft", { project_id: created.id, based_on: 99 })).body.code, "version-not-found");
   const unknown = await call("nomos_simulate_transition", { ...ask, to: "Nowhere" });
   assert.deepEqual([unknown.isError, unknown.body.code], [true, "unknown-state"]);
   assert.match(unknown.body.detail, /Choose one of: To Do, Done/);
