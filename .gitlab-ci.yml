@@ -88,8 +88,6 @@ default:
       alias: postgres
   variables:
     POSTGRES_HOST_AUTH_METHOD: trust
-    # The runner has no room in the image's default data directory.
-    PGDATA: /tmp/pgdata
     DATABASE_URL: postgres://postgres@postgres:5432/postgres
   script:
     - npm run build
