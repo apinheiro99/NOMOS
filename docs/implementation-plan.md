@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: S6 (execução governada, story #8): #20 em produção, depois #22 (permissões), #16 (barreira) e #21 (tela do incerto).** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: S6 (execução governada, story #8): #22 (permissões) e #7 (atores pelo MCP) em produção, depois #16 (barreira) e #21 (tela do incerto).** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -37,13 +37,13 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] provado em dev num Taiga 6 descartável: módulos, listas, membros e UUIDv7; repetir não muda nada
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
-- [ ] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): provado em dev, falta produção
+- [x] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): feito no projeto NOMOS em produção (v000025)
 
 **Depois, nesta ordem**
 
 - [x] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
 - [ ] usar tudo só pelo MCP: criar projeto (#5), criar draft (#6), salvar atores (#7)
-- [ ] S6: mover card pelo NOMOS (#20). Provado em dev com Taiga e PostgreSQL reais; falta produção
+- [x] S6: mover card pelo NOMOS (#20): em produção (v000025), e os cards do NOMOS já andam só por ele
 - [ ] S6: permissões valem (#22) e resultado incerto resolvido por uma pessoa (#21)
 - [ ] barreira: tool direta do Taiga não muda status governado (#16), junto com a S6 (#8)
 - [ ] S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12), S11 (#13)
@@ -52,7 +52,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 
 Importar, ativar e auditar foi provado contra um Taiga 6 descartável (`deploy/prod/compose.test-taiga.yaml`), pelo mesmo E2E que roda em staging.
 
-Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a troca do login do Connector não entra no Audit, que é por projeto. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
+Pendências dessas fatias: pelo MCP um agente não age em nome de uma pessoa, mas ainda pode dizer que é outro agente, porque o token é um só (token por agente antes de o GPT entrar, #11); tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é "UI", o nome do agente, ou "MCP" em draft e criação de projeto; a troca do login do Connector não entra no Audit, que é por projeto. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
 
 Deploy provado em 2026-12-12 (pipeline 1104): staging, gate, E2E com Taiga descartável e produção. Todo push verde na `main` chega a produção.
 

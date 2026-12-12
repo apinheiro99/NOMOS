@@ -123,6 +123,12 @@ test("through MCP an agent does only what its permissions say, and never in the 
   await allow("Claude", ["read", "execute", "administer"]);
   assert.equal((await activate("Claude")).status, "active");
   assert.equal((await use.audit.list(id, { type: "activation" })).items[0].actor, "Claude");
+  const { revision, ...directory } = await call("nomos_list_actors", { project_id: id });
+  const save = (actor: string) => call("nomos_save_actors", { project_id: id, actor, revision, ...directory, defaults: { ...directory.defaults, task: "gpt" } });
+  assert.equal((await save("GPT")).code, "permission-denied");
+  assert.equal((await save("Claude")).defaults.task, "gpt");
+  assert.equal((await save("Claude")).code, "revision-conflict");
+  assert.equal((await use.actors.get(id)).defaults.task, "gpt");
   await move("GPT");
   assert.equal(stateOf(1), "In Progress");
 }));
