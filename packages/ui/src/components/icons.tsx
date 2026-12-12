@@ -10,6 +10,7 @@ const PATHS = {
   effect: "M13 2L5 14h6l-1 8 9-13h-6z",
   state: "M4 8h16v8H4z",
   warning: "M12 4l9 16H3zM12 10v4M12 17h.01",
+  check: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12l3 3 5-6",
   undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6",
   redo: "M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6",
   plus: "M12 5v14M5 12h14",

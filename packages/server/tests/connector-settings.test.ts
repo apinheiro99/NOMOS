@@ -37,23 +37,23 @@ async function startTaiga(name: string) {
   return { url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`, close: () => { http.close(); http.closeAllConnections(); } };
 }
 
-test("the login saved in Config replaces the one of the environment, without a restart", needsDatabase, () => withDatabase(async (pool) => {
+test("a login saved in Config takes effect without a restart and survives one", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const [first, second] = await Promise.all([startTaiga("First"), startTaiga("Second")]);
   try {
-    const start = (initial: { url: string; username: string; password: string } | null) => {
-      const settings = createConnectorSettings(pool, "taiga", initial);
+    const start = () => {
+      const settings = createConnectorSettings(pool, "taiga");
       return createUseCases(pool, taigaProjectSource(taigaSession(settings)), settings);
     };
     const login = (url: string, password = "right") => ({ url, username: "helper", password });
     const names = async (use: ReturnType<typeof start>) => (await use.projects.available()).map((p) => p.name);
     const refused = (code: string, detail: RegExp) => (error: unknown) => (error as { code: string }).code === code && detail.test((error as Error).message);
 
-    const nobody = start(null);
-    assert.equal((await nobody.system.status()).connector.status, "off");
-    await assert.rejects(nobody.projects.available(), refused("connector-not-connected", /Open Config/));
+    const use = start();
+    assert.equal((await use.system.status()).connector.status, "off");
+    await assert.rejects(use.projects.available(), refused("connector-not-connected", /Open Config/));
 
-    const use = start(login(first.url));
+    await use.system.connect(login(first.url));
     assert.deepEqual(await names(use), ["First"]);
     await assert.rejects(use.system.connect(login(second.url, "wrong")), refused("connector-refused", /refused this account.*Nothing was saved/));
     await assert.rejects(use.system.connect(login("http://127.0.0.1:1")), refused("connector-refused", /did not answer at this address/));
@@ -63,8 +63,7 @@ test("the login saved in Config replaces the one of the environment, without a r
 
     assert.equal((await use.system.connect(login(`${second.url}/`))).connector.url, second.url);
     assert.deepEqual(await names(use), ["Second"]);
-    // After a restart the environment still says the first one.
-    assert.deepEqual(await names(start(login(first.url))), ["Second"]);
+    assert.deepEqual(await names(start()), ["Second"]);
 
     second.close();
     const { connector, database } = await use.system.status();

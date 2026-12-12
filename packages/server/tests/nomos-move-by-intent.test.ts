@@ -14,12 +14,9 @@ import { TaigaClient } from "../dist/connectors/taiga/client.js";
 // - Story in Epic: PATCH /epics/{e}/related_userstories/{us} {order}, same shift-on-collision.
 // - Sprint order: no supported API (Issue #89 rejected): typed unsupported result, no writes.
 const realFetch = globalThis.fetch;
-const env = { TAIGA_URL: "http://taiga.invalid", TAIGA_USERNAME: "u", TAIGA_PASSWORD: "p" };
-const saved = {};
 let requests, world;
 
 beforeEach(() => {
-  for (const k of Object.keys(env)) { saved[k] = process.env[k]; process.env[k] = env[k]; }
   requests = [];
   world = {
     tasksInColumn: [{ id: 1, taskboard_order: 1, status: 332, milestone: 50 }, { id: 2, taskboard_order: 2, status: 332, milestone: 50 }, { id: 3, taskboard_order: 3, status: 332, milestone: 50 }],
@@ -46,14 +43,13 @@ beforeEach(() => {
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
-  for (const k of Object.keys(env)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
 });
 
 async function tool() {
   const mod = await import("../dist/connectors/taiga/tools/move.js").catch(() => ({}));
   assert.equal(typeof mod.registerMoveTools, "function", "registerMoveTools missing in NOMOS Taiga Connector");
   const reg = {};
-  mod.registerMoveTools({ tool: (name, _d, schema, handler) => { reg[name] = { schema, handler }; } }, new TaigaClient());
+  mod.registerMoveTools({ tool: (name, _d, schema, handler) => { reg[name] = { schema, handler }; } }, new TaigaClient({ url: "http://taiga.invalid", username: "u", password: "p" }));
   assert.ok(reg.taiga_move, "taiga_move missing");
   return reg.taiga_move;
 }

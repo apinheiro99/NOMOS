@@ -109,6 +109,11 @@ test("every screen shows its error and recovers by trying again", async ({ page 
 test("the Connector is connected from Config, and a refused account changes nothing", async ({ page }) => {
   await page.goto("/#/config");
   const panel = page.getByRole("region", { name: "Connector: Taiga" });
+  const connection = panel.getByRole("status", { name: "Connection" });
+  await expect(connection).toContainText("Connected to Taiga");
+  await expect(connection).toContainText("https://taiga.example.com · account nomos");
+  await expect(panel.getByLabel("Address")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Change connection" }).click();
   await expect(panel.getByLabel("Address")).toHaveValue("https://taiga.example.com");
   await expect(panel.getByLabel("Password")).toHaveValue("");
   const save = panel.getByRole("button", { name: "Test and save" });
@@ -126,8 +131,8 @@ test("the Connector is connected from Config, and a refused account changes noth
   await save.click();
   await expect(page.getByText("Taiga connected")).toBeVisible();
   await expect(panel.getByRole("alert")).toHaveCount(0);
-  await expect(panel.getByLabel("Address")).toHaveValue("https://taiga.example.org");
-  await expect(panel.getByLabel("Password")).toHaveValue("");
+  await expect(panel.getByLabel("Address")).toHaveCount(0);
+  await expect(connection).toContainText("https://taiga.example.org · account helper");
 });
 
 test("dialogs close with Escape and give the focus back", async ({ page }) => {
