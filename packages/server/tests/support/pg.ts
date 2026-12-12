@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { createPool } from "../../dist/db/project-lock.js";
 
 /** Skips a database test on a machine without DATABASE_URL. In CI it runs anyway and fails, so a missing service cannot pass unnoticed. */
 export const needsDatabase = { skip: process.env.DATABASE_URL || process.env.CI ? false : "DATABASE_URL is not set: this test needs a PostgreSQL server" };
@@ -29,4 +30,16 @@ export async function connect(url: string) {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   return client;
+}
+
+/** A database and a pool that are gone when the test ends. */
+export async function withDatabase(fn: (pool: pg.Pool, db: Awaited<ReturnType<typeof createTestDatabase>>) => Promise<void>) {
+  const db = await createTestDatabase();
+  const pool = createPool(db.url);
+  try {
+    await fn(pool, db);
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
 }

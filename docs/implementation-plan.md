@@ -8,6 +8,8 @@ Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.
 
 **`main` vermelha desde a pipeline 1090:** só "Tests: Server" falha, porque o PostgreSQL do job não consegue gravar no runner ("No space left on device"; medido na pipeline 1093: 92 GB, 91 GB usados, 0 disponíveis). Os mesmos testes passam localmente com PostgreSQL 18. Liberar espaço no runner e repetir o job.
 
+**S1, backend pronto:** tabelas, caso de uso, `/api/v1/projects`, `/api/v1/connector-projects`, `nomos_list_projects` e `nomos_get_project`, testados com PostgreSQL real e Taiga simulado. Falta: testar com um Taiga real e trocar o mock de `projects` na UI (só junto com `workflows`, porque as duas telas usam o mesmo projeto). Não há tabela `states`: os States vivem no documento do workflow (S2) e `connector_bindings` guarda os status importados.
+
 Bloqueios, todos do André: liberar disco no runner, criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
 
 ---
