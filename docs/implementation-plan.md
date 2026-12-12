@@ -1,1086 +1,543 @@
-# NOMOS — Implementation Plan & Execution Guide
+# NOMOS — Plano de implementação
 
-> Documento canônico de execução e continuidade da migração para NOMOS.
-> Qualquer novo chat/agente deve ler este arquivo inteiro, docs/architecture.md e o estado real do Git antes de alterar código.
-> Ao concluir uma tarefa, atualize o marcador aqui, registre evidência curta e faça commit/push coeso.
+Documento único e autocontido de execução. Quem for executar lê este arquivo e segue; não precisa do histórico de conversa.
+Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
+Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**Status:** READY FOR EXECUTION após os gates da FASE 0.
-**Baseline anterior a esta revisão:** 862f705.
-**Arquitetura canônica:** docs/architecture.md.
+**NEXT: F0.**
 
-## 1. Convenção de estado
+---
 
-- [ ] pendente
-- [x] concluído e validado
-- **NEXT** = próxima tarefa recomendada
-- **BLOCKED** = não prosseguir sem remover o bloqueio
-- **DECISION** = decisão de arquitetura/produto que exige validação de André antes de alterar contrato
+## 0. Resumo
 
-Nunca marcar [x] por intenção. Marcar somente depois de evidência real no HEAD correspondente.
+| Fase | Entrega | Você vê | Modelo / esforço |
+|---|---|---|---|
+| F0 | Pré-voo + workspace `packages/` | pipeline verde | Sonnet 5.5 low |
+| F1 | Casca da UI (tema, menu, logo, fundo) servida pelo server | UI no navegador | Sonnet 5.5 low |
+| F2 | Staging → gate → E2E → produção | **UI em produção, com dados demo** | Sonnet 5.5 medium |
+| F3 | Editor de workflow mockado | desenhar e simular | Sonnet 5.5 medium |
+| F4 | Demais telas mockadas + aprovação | **MVP da UI completo** | Sonnet 5.5 low |
+| S1–S11 | Backend real, fatia por fatia (API + MCP juntos) | cada tela deixa de ser demo | ver §8 |
+
+O deploy vem **antes** do editor: o caminho até produção é provado com a UI mais simples possível e depois toda entrega passa por ele.
+
+Trocar para Opus 5.5 só em: S6 (execução governada, journal, concorrência) e se uma decisão de arquitetura precisar mudar.
+
+---
+
+## 1. Regras de execução
+
+1. **KISS/YAGNI.** Menor coisa que atende a necessidade real.
+2. **Sem duplicação.** Um objeto canônico por responsabilidade. Procurar antes de criar.
+3. **Uma fatia por vez**, terminada: código, testes, UI, API, MCP, deploy, docs.
+4. Todo bug corrigido ganha teste de regressão que falhava antes da correção.
+5. Trabalho em branch; commit → `merge --no-ff` → apaga a branch. Push, tag e apagar remoto só com ordem explícita. Push na `main` dispara deploy.
+6. Segredo nunca entra no Git, na imagem, em log ou em artifact. Fica em `.env`/arquivo no diretório privado do host. `npm run check:public-surface` bloqueia.
+7. Nada de host, IP ou usuário real neste repositório.
+8. UI, código e commits em inglês.
+9. Ao fim da sessão: marcar checkboxes concluídos, atualizar a linha **NEXT** e os bloqueios.
+
+**Pronto (Definition of Done) de qualquer fase ou fatia:**
+
+- [ ] critério de aceite da fase demonstrado na UI rodando, não só em teste;
+- [ ] lint, typecheck, unitários, contrato, integração e UI verdes;
+- [ ] estados loading, vazio e erro cobertos;
+- [ ] utilizável só com teclado; axe sem violação;
+- [ ] pipeline verde até produção;
+- [ ] README/arquitetura corrigidos se deixaram de ser verdade.
 
 ---
 
 ## 2. Estado atual
 
-### Documentação ativa
+Existe e funciona:
 
-Manter `docs/` pequeno e operacional. Após esta limpeza, os documentos ativos são:
+- Connector Taiga com 244 tools + `nomos_info`, por stdio e Streamable HTTP (`src/nomos/`);
+- protótipo estático em `prototype/` (referência visual e de comportamento, **não** será copiado linha a linha);
+- `src/nomos/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
+- CI: validate → tag → release → publish → deploy, onde o deploy só constrói, confere e apaga a imagem;
+- logo em `docs/assets/logo.svg`.
 
-- `architecture.md` — contrato arquitetural canônico;
-- `implementation-plan.md` — execução/continuidade;
-- `connector-parity-baseline.md` — evidência temporária até cutover do Connector Taiga;
-- `private-migration-inventory.md` — evidência temporária até cutover/limpeza do private.
+Não existe: UI definitiva, banco, Engine, API REST, deploy real, staging.
 
-Revisões/debates já incorporados à arquitetura não permanecem como docs ativos; o Git preserva o histórico.
-
-### Arquitetura e auditoria
-
-- [x] NOMOS definido como produto; Taiga é primeiro Connector.
-- [x] Taiga definido como única máquina de estado operacional e autoridade de ordenação.
-- [x] SelectionPolicy read-only, sem fila/reserva.
-- [x] journal mínimo PENDING | SUCCEEDED | FAILED | UNCERTAIN.
-- [x] advisory lock PostgreSQL por projeto aprovado para concorrência relevante.
-- [x] UUID v7 de Task/User Story/Epic/Issue preservado como contrato do Connector Taiga.
-- [x] revisão adversarial de estado/ordenação concluída em 5 rounds.
-- [x] auditoria técnica independente recebida e triada.
-- [x] boundary corrigido: Connector declara mutates_properties/capabilities; admission/enforcement ocorre fora do Connector.
-- [x] protótipo reposicionado para depois do DOGFOOD-0 e antes do Core/backend grande.
-- [x] revisão adversarial marcada explicitamente como histórica/convergida.
-
-### Baseline do código legado
-
-- [x] catálogo atual comprovado por testes com 257 tools.
-- [x] src/identity.ts identificado como subsistema a preservar.
-- [x] workflow/refs.ts identificado como referência/identity acidentalmente alojada em workflow.
-- [x] server.ts, http.ts e index.ts identificados como composição fortemente acoplada ao workflow/policy legado; não copiar como unidade.
-- [x] tasks/userstories/epics/issues classificados como CRUD útil + acoplamentos legados que precisam ser separados.
-- [x] milestones.ts classificado como refactor pesado.
-- [x] pipeline atual classificada como baseline parcial: validate → tag → release → publish; ainda sem image build/deploy NOMOS.
-
-### Checkpoint de implementação atual
-
-- Branch: `feature/nomos-bootstrap`; public HEAD validado: `e696640`.
-- Private repo: GitLab project 32 `taiga/nomos-private`, HEAD `21d19bd`, clean.
-- Novo worktree público: `nomos/`; package/release/image usam identidade NOMOS.
-- Novo composition root NOMOS independente do runtime legado.
-- Taiga Connector: 244 tools; diferença para o catálogo legado de 257 é exatamente 14 tools normativas deliberadamente aposentadas + `nomos_info`.
-- Smoke real: stdio e Streamable HTTP; ciclo create → readback → delete contra Taiga real com cleanup confirmado.
-- Endpoints GPT/Claude paralelos usam contas Taiga separadas e bearer próprio; ligação dos tunnels de produto continua integração operacional pendente.
-- Testes focados NOMOS/protótipo: 45/45 PASS; lint/typecheck/build/public-surface/package/release PASS.
-- Pipeline 768 SUCCESS na feature branch, somente stage `validate` como contratado.
-- Protótipo HTML/CSS/JS executável está servido no DEV na porta 4173; revisão visual humana de André ainda pendente.
-- `nomos-private`: evidência antiga arquivada; GitHub key/config ativos; merge-auth/GitGate preservados provisoriamente; PostgreSQL será REBUILD.
-
-### Gates imediatos
-
-- [x] Public Release Check verde no HEAD desta revisão.
-- [x] lint verde.
-- [x] typecheck verde.
-- [x] build verde.
-- [x] suíte baseline verde nos mesmos grupos da CI: workflow/tools/core + DB com PostgreSQL real.
-- [x] pipeline GitLab 734 verde para o checkpoint 73d59aa.
-
-**NEXT:** FASE 3/3A — continuar a UI real com Mock Adapter conforme as decisões de produto: States/Transitions/Pills/Actors/Drift/Activation. Em paralelo, reorganizar o código para `packages/server`, `packages/client`, `packages/shared` sem reescrever comportamento. Após aprovação da UI, executar FASE 4A (cutoff Git/paths) antes da primeira vertical slice real.
+Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
 ---
 
-## 3. Regras obrigatórias de execução
+## 3. Arquitetura da entrega
 
-- KISS/YAGNI.
-- Não copiar arquitetura antiga só para preservar funcionamento.
-- Não reescrever comportamento Taiga já comprovado sem motivo.
-- Teste/reprodução antes de correção quando viável.
-- Commits pequenos, coesos e com push contínuo.
-- Nada hardcoded operacional.
-- Nenhum secret no repo público ou na imagem.
-- Nenhuma segunda máquina de estado, fila própria ou snapshot autoritativo de work items.
-- O Connector Taiga não consulta activation/policy DB para decidir governança.
-- O admission boundary do NOMOS governa; Connector traduz/executa.
-- Antes de remover legado, provar equivalência do comportamento necessário.
-- Não manter duas implementações divergentes por longo período.
-- DECISION: mudança de contrato arquitetural, ownership de merge authorization, retenção/privacidade, rollback destrutivo ou política global deve ser explicitamente decidida.
-
----
-
-## 4. Objetivo final
-
-A migração termina quando:
-
-- produto/package/CI/CD/imagem/container/publicação chamam-se NOMOS;
-- existe somente o repositório/runtime público NOMOS e o private NOMOS;
-- Taiga aparece apenas como Connector/backend;
-- Connector Taiga preserva cobertura aprovada e UUID v7;
-- NOMOS Core implementa workflow, SelectionPolicy, Guards, Effects, versionamento, journal e concorrência;
-- estado privado/persistente fica fora da imagem;
-- pipeline prova SHA testado = release = imagem = deploy;
-- GitHub publica NOMOS;
-- PROD funciona;
-- dogfood real funciona;
-- runtime não depende de diretórios ativos chamados taiga-mcp ou taiga-private.
-
----
-
-## 5. Layout de migração
-
-Resolver o root real no início de cada sessão com pwd, findmnt e Git. Não hardcodar hostname/storage privado no documento público.
-
-### Layout alvo do código NOMOS
-
-Adotar workspace modular no padrão já comprovado no REACH:
-
-```text
-nomos/
-├── packages/
-│   ├── server/       # Engine, API/MCP, admission, workflow, Pills, canonical config
-│   ├── client/       # runner local; sem regra/config autoritativa
-│   ├── ui/           # aplicação web definitiva
-│   ├── git/          # capability Git coesa; sem estado/config de projeto
-│   └── shared/       # somente contratos realmente transversais
-├── deploy/
-│   ├── client/
-│   ├── dev/
-│   └── prod/
-├── docs/
-├── templates/        # templates oficiais NOMOS, versionados
-├── tests/
-├── scripts/
-└── logs/             # runtime local; não é fonte de verdade
+```mermaid
+flowchart LR
+  B[Browser] -->|"/ e /api/v1"| S
+  A[Agentes MCP] --> T[nomos-tunnel] -->|"somente /mcp"| S
+  subgraph Stack["stack nomos"]
+    S["nomos-server :8800<br/>UI + API + MCP + Engine"] --> P[(nomos-postgres)]
+    T
+  end
+  S --> X[Connector Taiga]
 ```
 
-Não recriar o **serviço** GitGate. Git é capability do NOMOS e ganha package próprio:
-
-- `packages/git`: contratos Git tipados + validação mecânica/planner + executor seguro;
-- `packages/server`: decide quando a Pill Git executa e resolve configuração/templates/inputs canônicos;
-- `packages/client`: runner recebe `ExecutionPlan` já resolvido e delega a execução local ao package Git;
-- `packages/shared`: apenas envelopes/protocolos transversais, sem regras Git específicas;
-- nenhum shell arbitrário exposto como Pill;
-- `packages/git` não possui DB, project config ou fonte de verdade paralela.
-
-O objetivo é modular monolith + runner local, não um serviço Git separado.
-
-### Fonte canônica e contrato de execução sem ida-e-volta
-
-**Regra global:** um dado possui um único owner autoritativo.
-
-- Taiga/Connector: estado e ordenação operacional de work items.
-- NOMOS server/PostgreSQL: configuração do projeto/workflow, Actors/Permissions, limits, revisions e parâmetros das Pills.
-- Git: branches/commits/refs.
-- MCP: transporte somente.
-- client: execução efêmera somente; **zero tabela/regra de projeto canônica**.
-
-Antes de um agente executar uma Transition, o contexto retornado pelo NOMOS deve incluir os inputs exigidos por seus Effects e os templates aplicáveis. O agente envia uma única requisição de execução já completa.
-
-Exemplo conceitual:
+### 3.1 Layout
 
 ```text
-eligible transition: Task → Done
-required inputs:
-  git.commit.message: <template/version>
-resolved/defaulted inputs:
-  git.merge.strategy: no-ff
-  git.push: true
-agent-supplied only when not derivable:
-  commit_message variables required by the template
+packages/
+  shared/   contratos: schemas zod da API e do documento de workflow + validação pura do grafo
+  server/   HTTP, MCP, casos de uso, Engine, PostgreSQL, Connectors
+  ui/       aplicação web
+  git/      nasce na S11
+  client/   nasce na S11
+tests/      CI, release, deploy, staging-e2e
+deploy/prod/
 ```
 
-Regras:
+`git` e `client` são aprovados, mas só viram pasta quando houver código.
 
-- derivar automaticamente tudo que for determinístico a partir de Project/Story/Task/Actor/config;
-- template oficial define formato, não o agente;
-- regras/required inputs são derivados no server a partir da revision canônica do projeto; não ficam hardcoded no MCP;
-- a leitura/contexto normal do item retorna um `TransitionContract` efêmero com required/resolved inputs;
-- o agente fornece apenas valores realmente não deriváveis e executa em uma única chamada;
-- server materializa `ExecutionPlan` imutável; client apenas valida/roda;
-- validar o payload inteiro antes de iniciar qualquer Effect;
-- nunca começar a Transition e depois pedir parâmetro faltante;
-- execução Git recebe operação tipada (`Git.CreateBranch`, `Git.Commit`, `Git.Push`, `Git.Merge`, etc.), nunca comando shell livre.
-
-### Durante a migração
-
-No mesmo workspace/mount atual:
-
-    <workspace-root>/
-    ├── taiga-mcp/          # origem temporária
-    ├── taiga-private/      # origem temporária
-    ├── nomos/              # novo produto público
-    └── nomos-private/      # novo private/persistente
-
-Reutilizar o container atual durante a construção. Não criar outro container apenas para mover arquivos.
-
-### Cutover final
-
-Container/runtime final:
-
-    /nomos/
-    ├── nomos/
-    └── nomos-private/
-
-A mudança física do mount/storage pai fica para o cutover.
-
----
-
-## 6. Layout público alvo
-
-Estrutura conceitual; diretório só nasce quando houver código real:
-
-    nomos/
-    ├── src/
-    │   ├── core/
-    │   │   ├── engine/
-    │   │   ├── selection/
-    │   │   ├── workflow/
-    │   │   ├── journal/
-    │   │   ├── policy/
-    │   │   └── audit/
-    │   ├── connectors/
-    │   │   └── taiga/
-    │   │       ├── client/
-    │   │       ├── tools/
-    │   │       ├── identity/
-    │   │       ├── mapping/
-    │   │       └── recovery/
-    │   ├── mcp/
-    │   ├── api/
-    │   ├── admin/
-    │   ├── ui/
-    │   └── shared/
-    ├── db/migrations/
-    ├── docs/
-    ├── prototype/
-    ├── scripts/
-    ├── test/
-    ├── deploy/
-    ├── Dockerfile
-    ├── docker-compose.yml
-    ├── package.json
-    └── .gitlab-ci.yml
-
-Não criar diretórios vazios por estética. Cada diretório nasce quando entra código real.
-
----
-
-## 7. Layout private/persistente alvo
-
-Criar o diretório no bootstrap; migrar conteúdo somente quando o consumidor correspondente for migrado.
-
-    nomos-private/
-    ├── config/
-    ├── credentials/
-    │   ├── github/
-    │   └── integrations/
-    ├── postgres/
-    ├── runtime/
-    ├── evidence/
-    ├── provisioning/
-    └── deploy/
-
-Cada item do private antigo recebe uma classificação:
-
-- KEEP — necessário no runtime novo;
-- ARCHIVE — histórico/evidência apenas;
-- DROP — obsoleto;
-- REBUILD — gerado novamente.
-
----
-
-## 8. Chaves e secrets
-
-### Merge authorization private key
-
-Material atual: TAIGA_MCP_MERGE_AUTH_PRIVATE_KEY_B64.
-
-- [ ] preservar durante bootstrap;
-- [ ] mover para o private NOMOS quando o consumidor for migrado;
-- [ ] manter alias temporário se necessário;
-- [ ] DECISION: antes de canonizar no Core, decidir se ownership continua no NOMOS ou pertence a integração específica;
-- [ ] remover nome legado somente depois de todos os consumidores migrarem.
-
-Não rotacionar só por rename.
-
-### GitGate public key
-
-Material atual: TAIGA_MCP_GITGATE_PUBLIC_KEY_B64.
-
-- [ ] preservar enquanto receipts GitGate forem verificados;
-- [ ] mover configuração para private NOMOS;
-- [ ] nunca importar private key do GitGate para NOMOS.
-
-### GitHub publication key
-
-- [ ] criar/migrar credencial de publicação para nomos-private/credentials/github/;
-- [ ] cadastrar public key no GitHub se necessário;
-- [ ] provar publicação do SHA testado;
-- [ ] remover dependência do path/nome legado.
-
----
-
-# FASE 0 — Corrigir documentos e congelar baseline
-
-## Objetivo
-
-Começar a migração com arquitetura/plano coerentes e baseline reproduzível.
-
-### T0.1 — Corrigir boundary Engine/Connector
-
-- [x] Connector apenas declara capabilities e mutates_properties.
-- [x] admission boundary MCP/API resolve activation e aplica governed_properties.
-- [x] chamada governada recebe contexto autorizado do Engine.
-- [x] Connector não conhece activation/policy storage para enforcement.
-
-### T0.2 — Corrigir ordem do protótipo
-
-- [x] architecture: protótipo depois do DOGFOOD-0 e antes do Core grande.
-- [x] implementation plan usa a mesma ordem.
-
-### T0.3 — Fechar revisão histórica
-
-- [x] review continua disponível como registro.
-- [x] cabeçalho declara que perguntas antigas não são pendências.
-- [x] docs/architecture.md é canônico.
-
-### T0.4 — Connector Parity Baseline
-
-- [x] catálogo atual conhecido: 257 tools.
-- [x] gerar inventário versionado por família/capability em docs/connector-parity-baseline.md.
-- [x] mapear cada família para testes existentes/navegação disponível.
-- [x] marcar cada tool como MIGRATE, LEGACY-WORKFLOW, ADMIN ou UNDECIDED.
-- [x] definir subset mínimo necessário para DOGFOOD-0.
-- [x] regra explícita: nenhum drop silencioso; teste de paridade prova que somente 14 tools legadas aprovadas saíram e `nomos_info` entrou.
-
-### T0.5 — Baseline técnico
-
-- [x] Public Release Check PASS.
-- [x] lint PASS.
-- [x] typecheck PASS.
-- [x] build PASS.
-- [x] testes PASS: workflow/tools/core e DB real; package/release checks também PASS.
-- [x] registrar baseline: commit 73d59aa, pipeline 734 SUCCESS.
-
-**Gate FASE 0:** CONCLUÍDO.
-
-Nota de paridade: o inventário prova catálogo/classificação, não semântica de todas as 257 tools. Cada família só pode ser marcada MIGRATED depois de teste comportamental suficiente da parte efetivamente migrada; não escrever centenas de testes para itens deferred.
-
----
-
-# FASE 1 — Bootstrap NOMOS e shell mínimo
-
-## Objetivo
-
-Criar o produto novo sem carregar a composição antiga.
-
-### T1.1 — Diretórios
-
-- [x] criar <workspace-root>/nomos como worktree da branch feature/nomos-bootstrap;
-- [x] criar <workspace-root>/nomos-private;
-- [x] não migrar conteúdo private ainda;
-- [x] validar ownership/permissões dos dois diretórios.
-
-### T1.2 — Bootstrap público
-
-- [x] package primário renomeado para NOMOS; bins `taiga-mcp*` mantidos apenas como aliases temporários até cutover;
-- [x] reutilizar toolchain TypeScript/lint/build existente sem importar runtime legado;
-- [x] docs canônicos disponíveis no worktree da branch de implementação;
-- [x] Dockerfile/compose NOMOS implementados para Streamable HTTP; imagem primária executa `dist/nomos/http-index.js`;
-- [x] novo shell NOMOS não importa workflow/policy legado.
-
-### T1.3 — Novo composition root
-
-Não copiar os atuais server.ts, http.ts e index.ts.
-
-- [x] criar novo bootstrap NOMOS em src/nomos/index.ts;
-- [x] criar transporte MCP stdio mínimo;
-- [x] criar Streamable HTTP MCP limpo/stateless com bind/path/bearer configuráveis e sem imports de workflow/policy legado;
-- [x] criar composition root novo em src/nomos/server.ts;
-- [x] criar contrato mínimo NomosConnector e provar composição por teste;
-- [x] shell nasce sem workflow/policy legado; admission boundary será adicionado no Core quando houver activation;
-- [x] teste in-memory prova startup/catálogo sem policy DB legado.
-
-**Gate FASE 1:** CONCLUÍDO — NOMOS inicia por composition root/stdio próprio, sem policy/workflow legado; Connector Taiga ainda não foi extraído.
-
----
-
-# FASE 2 — Extrair Connector Taiga útil
-
-## Objetivo
-
-Chegar ao DOGFOOD-0 com Taiga funcional sem depender do workflow/policy legado.
-
-### T2.1 — Base técnica
-
-- [x] EXTRACT src/client.ts para src/nomos/connectors/taiga/client.ts;
-- [x] EXTRACT helpers técnicos puros de sanitize/error para o Connector Taiga;
-- [x] EXTRACT/REHOME src/identity.ts para o Connector Taiga, sem workflow/policy imports;
-- [x] EXTRACT/REFACTOR workflow/refs.ts para identity/reference do Connector, sem renderer de workflow;
-- [x] preservar contrato UUID v7 e adicionar smoke de identidade no namespace novo; cobertura profunda legado continua como baseline até migração completa.
-
-### T2.2 — Tools puras
-
-Extrair primeiro famílias sem dependência normativa:
-
-- [x] wiki — extraído e com teste comportamental;
-- [x] search — extraído e com teste comportamental;
-- [x] statuses — extraído e com teste comportamental;
-- [x] roles — extraído e com teste comportamental;
-- [x] users — extraído e com teste comportamental;
-- [x] webhooks — extraído e com teste comportamental;
-- [x] export/import — extraído e com teste comportamental;
-- [x] resolver — extraído e com teste comportamental;
-- [x] memberships — extraído e com teste comportamental;
-- [x] timeline — extraído e com teste comportamental;
-- [x] custom attributes — extraído; removido acoplamento legado ao project-profile; teste comportamental da capability direta.
-- [ ] outras confirmadas pelo inventário T0.4.
-
-### T2.3 — CRUD com acoplamento legado
-
-- [x] REFACTOR tasks: removidos auto-owner e proibição workflow-only de Task sem Story; preservada validação Taiga de milestone + UUID.
-- [x] REFACTOR userstories: removido auto-owner legado; CRUD/bulk + UUID preservados.
-- [x] REFACTOR epics: removido auto-owner em criação relacionada; CRUD + UUID preservados.
-- [x] REFACTOR issues: promoção para Story desacoplada de auto-owner; UUID preservado.
-- [x] preservar CRUD + UUID; readback permanece onde o contrato legado já o exigia.
-- [x] módulos CRUD migrados não importam runtime workflow/policy antigo.
-
-### T2.4 — Projetos/history/milestones
-
-- [x] REFACTOR projects: CRUD Taiga puro extraído; project profile/policy mirror não migram como Connector.
-- [x] REFACTOR history: history/comment CRUD nativo; removida assinatura/autoria do workflow legado.
-- [x] separar CRUD de milestones da lógica merge/continuation; Connector agora expõe somente CRUD/stats/watch.
-- [x] prepare/confirm/close com merge-auth/continuation ficaram fora do Connector DOGFOOD-0; reavaliar somente por caso real.
-
-### T2.5 — Parity mínimo DOGFOOD-0
-
-- [x] auth Taiga — smoke real pelo novo runtime NOMOS usando private env existente;
-- [x] project list — smoke real retornou 15 projetos visíveis;
-- [x] CRUD principal — projects + Epic/Story/Task/Issue migrados e testados;
-- [x] search/history — migrados e testados;
-- [x] move/order necessário extraído sem dependência normativa; suíte comportamental legada portada para o módulo NOMOS.
-- [x] UUID v7 — extraído e criação de Task validada com identidade completa;
-- [x] canonical refs — extraídos sem renderer workflow;
-- [x] MCP smoke — stdio e Streamable HTTP NOMOS expõem 244 tools + nomos_info + Connector Taiga real;
-- [x] testes correspondentes PASS — 42 testes focados NOMOS/HTTP/paridade/move neste checkpoint.
-
-## DOGFOOD-0
-
-- [x] novo runtime NOMOS ativo em worktree/branch de implementação;
-- [x] novo composition root sem server/http/index legados;
-- [x] Connector Taiga funcional em smoke real por stdio e HTTP; ambos listaram 15 projetos reais.
-- [x] CRUD normal sem imports obrigatórios de workflow/policy legado nos módulos migrados;
-- [x] endpoint NOMOS agent-ready com runtimes GPT/Claude separados; ciclo MCP real create → readback → delete executado contra Taiga com cleanup confirmado. Ligação dos tunnels dos produtos fica como integração operacional separada.
-
-**Gate FASE 2:** CONCLUÍDO — novo runtime/composition root, Connector Taiga real, paridade controlada, leitura e escrita reversível reais via MCP NOMOS. Conectar os tunnels dos produtos ChatGPT/Claude permanece tarefa operacional e não bloqueia o protótipo.
-
----
-
-# FASE 3 — UI executável definitiva com Mock Adapter
-
-## Objetivo
-
-Construir a UI real do NOMOS já no local/arquitetura definitiva, inicialmente ligada a um Mock Adapter. **Não existe etapa futura de portar o protótipo.** A evolução troca mocks por vertical slices reais mantendo os mesmos componentes/contratos visuais.
-
-- [x] primeira UI executável criada;
-- [ ] mover a UI de `prototype/` para o package/local definitivo sem reescrever componentes;
-- [x] definir tokens/tema/componentes reutilizáveis no próprio protótipo;
-- [x] navegação funcional entre Workflow/Connectors/Versions/Audit;
-- [x] graph editor interativo/mockado com seleção, zoom e drag/drop de State;
-- [x] State nodes;
-- [x] Transition edges em SVG derivadas dos nodes;
-- [x] inspector funcional sobre seleção mockada, mapping e active_state;
-- [x] Guards/Effects visuais;
-- [x] Connector compatibility visível + view de Connectors;
-- [x] simulator executável com fresh-read/SelectionPolicy/Guards/decision;
-- [x] fixtures GPT-only e GPT+Claude;
-- [ ] revisão UX humana — protótipo servido no DEV para avaliação; aprovação visual de André pendente;
-- [x] implementar contrato responsivo + estados normal/loading/empty/error; QA visual humano ainda pendente na revisão UX;
-- [ ] congelar HTML aprovado como referência da implementação — depende da revisão UX;
-- [ ] gerar screenshots de documentação a partir do HTML aprovado;
-- [ ] decidir quais componentes do protótipo podem ser promovidos diretamente para a UI final.
-
-**Gate FASE 3:** UI executável aprovada como contrato do produto; Mock Adapter pode começar a ser substituído por vertical slices reais sem reescrever a tela.
-
----
-
-# FASE 3A — Fechar comportamento da UI antes do Core
-
-## Objetivo
-
-Validar o produto por uso real da interface mockada antes de desenhar schema/Core definitivo.
-
-- [ ] Project creation flow;
-- [ ] escolher exatamente um Connector ativo por projeto no v1;
-- [ ] importar States/colunas automaticamente de projeto Taiga existente;
-- [ ] projeto novo permite criar States/colunas pela UI;
-- [ ] State usa identidade interna estável; label é mutável e não quebra relações;
-- [ ] esconder Stable ID e binding técnico da UI normal;
-- [ ] eliminar `Taiga mapping` persistente da UX normal; correspondência só existe no wizard de import/template quando necessária;
-- [ ] aplicar template a projeto existente com correspondência única e escolha global de labels (template ou backend), sem modo híbrido automático;
-- [ ] mostrar criação/remoção de States extras antes de aplicar template;
-- [ ] delete State possui preview determinístico de dependências; CASCADE garante integridade estrutural, mas não substitui validação de domínio;
-- [ ] States existentes aparecem todos no graph; drag reposiciona, não "adiciona ao workflow";
-- [ ] Transition é edge direcional explícita; ida e volta são duas Transitions distintas;
-- [ ] clicar edge abre Inspector da Transition;
-- [ ] arrastar Guard/Effect para a Transition funciona no Mock Adapter;
-- [ ] `Owner Required` (Guard) e `Assign Actor` (Effect) possuem nomes/semântica inequívocos;
-- [ ] toolbox inicial remove Pills sem caso real comprovado (ex.: CI Pass/Artifact se ainda não houver contrato);
-- [ ] Focus Path mostra apenas o subgrafo relevante, escondendo os demais nodes;
-- [ ] GraphLayout isolado de StateNode/TransitionEdge para futura troca de algoritmo/roteamento;
-- [ ] painel de Configuration Drift bloqueia mutações governadas até resolução humana explícita; leituras/diagnóstico continuam disponíveis;
-- [ ] Actors & Permissions configuráveis por projeto; nada GPT/Claude hardcoded;
-- [ ] defaults de criação por tipo de entidade configuráveis (ex.: Task default Actor), separados de Guard/Effect;
-- [ ] `active_states` configurável + `max_active_tasks` configurável; estados fora de `active_states` não contam;
-- [ ] limite por State/Actor permanece FUTURE até caso real; modelagem não deve impedir extensão futura;
-- [ ] revisão/history de workflow: default global 5, override por projeto opcional; poda FIFO de revisions antigas não protegidas;
-- [ ] Draft → Simulate → Activate/Apply completamente compreensível na UI;
-- [ ] Activate mostra plano de mudanças antes de escrever no backend.
-
-**Gate FASE 3A:** André consegue configurar um projeto completo mockado e considera o comportamento intuitivo/correto.
-
----
-
-# FASE 3B — Git Capability e NOMOS Client/Runner — contrato
-
-## Objetivo
-
-Absorver o caso de uso do GitGate dentro do NOMOS sem transformar Git em responsabilidade do Engine nem criar outro serviço distribuído.
-
-Arquitetura aprovada:
+Dependências permitidas, verificadas por teste (varre os imports e falha em violação ou ciclo):
 
 ```text
-Server/Pill → operação Git tipada → NOMOS Client/Runner local → Git workspace
+ui → shared        server → shared        shared → (só zod)
+dentro do server:  http, mcp → casos de uso → engine;  connectors e db atrás de interfaces
 ```
 
-- [ ] criar `packages/git` e definir contratos `Git.CreateBranch`, `Git.EnsureBranch`, `Git.Commit`, `Git.Push`, `Git.Merge`, `Git.DeleteBranch`;
-- [ ] cada operação possui schema fechado de inputs/resultados/erros;
-- [ ] nenhuma operação aceita shell arbitrário;
-- [ ] templates Git oficiais/versionados em `templates/` quando necessários;
-- [ ] server deriva `TransitionContract` por projeto/revision e o expõe junto do contexto normal do item; MCP não armazena regra;
-- [ ] execução valida todos os inputs antes do primeiro side effect;
-- [ ] branch names/merge strategy/push targets derivados automaticamente quando configuráveis/determinísticos;
-- [ ] commit message segue template versionado; agente fornece somente variáveis não deriváveis;
-- [ ] server gera `ExecutionPlan` completo; client/runner não mantém regra de projeto, executa localmente via `packages/git` e retorna evidence tipada;
-- [ ] servidor não precisa montar/acessar diretamente todos os workspaces Git;
-- [ ] provar equivalência dos comportamentos GitGate necessários antes de aposentar GitGate;
-- [ ] merge-auth/GitGate keys continuam provisórias até equivalência/cutover; depois remover.
+`ui` nunca importa `server`. `engine` nunca importa `pg`, HTTP, MCP ou Taiga.
 
-**Gate FASE 3B:** contrato Git fechado e mockável; implementação real pode entrar por vertical slice sem serviço GitGate separado.
+### 3.2 Escolhas técnicas
 
----
-
-# FASE 4 — Migrar private/persistência necessária
-
-## Objetivo
-
-Fazer o runtime novo depender apenas de private NOMOS para consumidores já migrados.
-
-- [x] classificar conteúdo antigo KEEP/ARCHIVE/DROP/REBUILD em docs/private-migration-inventory.md;
-- [x] migrar config necessária para nomos-private/config; runtime GPT/Claude já consome private NOMOS;
-- [x] migrar credenciais necessárias; GitHub key pair copiado sob nome NOMOS com permissões preservadas;
-- [x] preservar merge-auth key em config/legacy-integration-keys.env sem canonizar ownership;
-- [x] preservar GitGate public key provisoriamente junto da merge-auth key;
-- [x] preparar GitHub publication key/config no nomos-private; cadastro/uso efetivo no GitHub fica na FASE 13;
-- [x] preparar postgres/ como REBUILD; legacy policy DB não foi copiado;
-- [x] public-surface PASS; material sensível permanece apenas no repo privado GitLab-local.
-
-**Gate FASE 4:** CONCLUÍDO para o escopo já migrado — `nomos-private` é repo privado GitLab próprio (project 32), runtime/config/credentials sobreviventes migrados, evidência antiga arquivada e PostgreSQL marcado para rebuild.
-
----
-
-# FASE 4A — Cutoff de identidade/repositório antes das vertical slices reais
-
-## Objetivo
-
-Criar um marco inequívoco entre "migração do Taiga MCP" e "produto NOMOS" sem destruir a rastreabilidade do legado.
-
-Pré-condições:
-
-- [ ] FASE 3/3A UI aprovada;
-- [ ] layout `packages/server|client|ui|git|shared` aprovado e aplicado;
-- [ ] Connector Taiga/paridade necessária preservados;
-- [ ] `nomos-private` completo para consumidores já migrados;
-- [ ] nenhum bloqueio de arquitetura aberto para a primeira vertical slice.
-
-Cutoff:
-
-- [ ] marcar/taguear último estado do Taiga MCP legado;
-- [ ] congelar repo legado como archive/read-only; **não destruir a única história**;
-- [ ] inicializar Git NOMOS limpo a partir do snapshot aprovado;
-- [ ] primeiro commit do novo histórico: `Initial NOMOS baseline`;
-- [ ] configurar GitLab NOMOS + GitHub NOMOS + CI/worker no novo histórico;
-- [ ] provar branch `validate-only` e `main` 5-stage no novo repo;
-- [ ] retirar aliases/bins legados que já não tenham consumidor.
-
-Layout/storage físico planejado:
-
-```text
-/nomos/
-├── nomos/
-└── nomos-private/
-```
-
-Archive físico do legado antes da deleção definitiva:
-
-- [ ] mover `taiga-mcp`, `taiga-private`, stores e resíduos para um **archive root fora do workspace ativo/SCOPE**;
-- [ ] archive root é configurado no private/infra, nunca hardcoded no repo público;
-- [ ] gerar manifest com origem, SHA/tag final, data do archive e `delete_after`;
-- [ ] montar archive read-only no NOMOS apenas se consulta histórica ainda for necessária;
-- [ ] apagar definitivamente somente após `delete_after` + confirmação de ausência de consumidores.
-
-Limpeza física somente após equivalência/cutover:
-
-- [ ] remover `taiga-mcp/`;
-- [ ] remover `taiga-private/`;
-- [ ] remover `pnpm-store/` legado quando nenhum consumidor existir;
-- [ ] remover `.nomos-node_modules-broken*`/resíduos temporários;
-- [ ] renomear/migrar root/mount `/taiga` → `/nomos`;
-- [ ] atualizar mount NFS, container, worker, systemd, deploy paths, DNS/hostname e qualquer path absoluto;
-- [ ] busca final por referências legadas antes de delete.
-
-**Gate FASE 4A:** desenvolvimento funcional novo passa a acontecer somente no repositório/paths NOMOS; legado existe apenas como archive/recovery até limpeza final.
-
----
-
-# MÉTODO DE DESENVOLVIMENTO APÓS A UI APROVADA
-
-A implementação passa a ser **vertical-slice / evolutionary design**. Não construir PostgreSQL inteiro ou Core inteiro antes de uma necessidade concreta da UI.
-
-Ordem inicial:
-
-1. Project + Connector + States/Columns real;
-2. Draft + revision history real;
-3. Activate/Apply + reconciliation Taiga real;
-4. Transitions real;
-5. Guards/Effects/Pills real;
-6. Actors & Permissions real;
-7. SelectionPolicy/limits;
-8. concurrency/journal/UNCERTAIN;
-9. Git Capability real conforme Transitions que a utilizarem.
-
-As FASES 5–10 abaixo passam a ser **capability checklists**, não uma ordem big-bang obrigatória. Cada item entra somente quando uma vertical slice exigir.
-
----
-
-# FASE 5 — PostgreSQL NOMOS mínimo
-
-## Objetivo
-
-Criar schema somente para conceitos aprovados.
-
-Entidades conceituais iniciais:
-
-    projects
-    connectors
-    connector_binding_versions
-    workflow_versions
-    states
-    transitions
-    guards
-    effects
-    pill_catalog
-    activations
-    transition_executions
-    execution_journal
-    audit_events
-
-- [ ] revisar migrations legadas 0001–0006 apenas como fonte de padrões;
-- [ ] não importar schema antigo por compatibilidade;
-- [ ] escrever migrations NOMOS novas;
-- [ ] migration from-zero PASS;
-- [ ] PostgreSQL real em CI;
-- [ ] provar ausência de clone autoritativo de work items Taiga.
-
----
-
-# FASE 6 — Core mínimo
-
-- [ ] WorkflowVersion;
-- [ ] State;
-- [ ] Transition;
-- [ ] Activation;
-- [ ] ConnectorBindingVersion;
-- [ ] capability validation;
-- [ ] deny-by-default sem edge;
-- [ ] Guard contract;
-- [ ] Effect contract;
-- [ ] execution/audit básico;
-- [ ] admission boundary usando mutates_properties + governed_properties.
-
-Criar somente pills exigidas por casos reais.
-
-## DOGFOOD-1
-
-- [ ] transitions básicas governadas em projeto real.
-
----
-
-# FASE 7 — SelectionPolicy
-
-- [ ] story_selection = FIRST | LAST;
-- [ ] task_selection = FIRST | LAST;
-- [ ] max_open_sprints = N | UNLIMITED;
-- [ ] max_active_tasks = N | UNLIMITED;
-- [ ] initial_state;
-- [ ] active_states;
-- [ ] mapping 1:1 fail-closed;
-- [ ] ordem relida do Taiga;
-- [ ] mudança manual de ordem refletida imediatamente;
-- [ ] mudança manual de estado refletida imediatamente;
-- [ ] sem fila/snapshot autoritativo.
-
-## DOGFOOD-2
-
-- [ ] próxima Story/Task escolhida pela ordem real do Taiga.
-
----
-
-# FASE 8 — Concorrência, journal e UNCERTAIN
-
-- [ ] advisory lock PostgreSQL de sessão por projeto;
-- [ ] conexão pinada;
-- [ ] session affinity documentada;
-- [ ] transações DB curtas;
-- [ ] fresh read;
-- [ ] revalidação SelectionPolicy;
-- [ ] revalidação Guards;
-- [ ] PENDING para Effect recuperável;
-- [ ] write limit-relevante;
-- [ ] evidência mínima suficiente;
-- [ ] unlock em finally;
-- [ ] conexão inválida descartada;
-- [ ] BUSY/RETRYABLE em contenção;
-- [ ] UNCERTAIN conservador;
-- [ ] reconciliação oportunista;
-- [ ] delta dentro do limite: count_after <= max;
-- [ ] delta fora do limite: count_after <= count_before;
-- [ ] sem lease/sweeper/scheduler/fila/retry cego.
-
-## DOGFOOD-3
-
-- [ ] concorrência real validada.
-
----
-
-# FASE 9 — Criação direta, defaults e Effects
-
-- [ ] criação direta apenas em initial_state;
-- [ ] propriedade governada explícita = DENY;
-- [ ] default governado = não aplicar via criação direta;
-- [ ] operação atômica;
-- [ ] Effect que cria work item cria em initial_state;
-- [ ] avanço para estado ativo exige transition;
-- [ ] nenhum Effect fura contador/SelectionPolicy.
-
----
-
-# FASE 10 — Templates/defaults por projeto
-
-- [ ] template oficial versionado;
-- [ ] states/cores;
-- [ ] transitions;
-- [ ] Guards/Effects;
-- [ ] mappings;
-- [ ] SelectionPolicy;
-- [ ] limites default;
-- [ ] configuração visual;
-- [ ] criação copia versão para o projeto;
-- [ ] mudar template não altera projeto existente.
-
----
-
-# FASE 11 — Triagem final de workflow/policy legado
-
-Para cada arquivo atual: EXTRACT | REFACTOR | REPLACE | DELETE.
-
-### Fortes candidatos a preservar/refatorar
-
-- [ ] refs/UUID;
-- [ ] mutation boundary;
-- [ ] readback/proofs;
-- [ ] advisory lock/recovery comprovadamente genérico;
-- [ ] merge authorization — DECISION quando chegar nesta fase.
-
-### Fortes candidatos a substituir/remover
-
-- [ ] GPT/Claude hardcoded;
-- [ ] regras por string de status;
-- [ ] matriz normativa antiga;
-- [ ] start rules específicas;
-- [ ] story-order substituída por SelectionPolicy;
-- [ ] governance CLI antiga;
-- [ ] continuation JSONL legado;
-- [ ] engineering review específico se não virar template/pill.
-
-Nenhum arquivo sobrevive apenas porque possui muitos testes.
-
----
-
-# FASE 12 — CI/CD NOMOS
-
-## Baseline real atual
-
-Contrato adotado:
-
-    feature branch → validate
-    default branch → validate → tag → release → publish → deploy
-
-Toda branch executa validação completa, mas não gera tag, release, publicação ou deploy. Somente a default branch percorre os cinco stages. O stage deploy consome o release/tag e injeta essa identidade na imagem; enquanto o runtime NOMOS não estiver pronto, ele funciona como contrato de imagem, sem realizar cutover de produção.
-
-## Alvo NOMOS
-
-- [x] feature branches limitadas ao stage validate;
-- [x] tag/release/publish restritos à default branch;
-- [ ] manter gates de validação paralelos;
-- [x] stage deploy criado para construir/provar imagem com tag + SHA do release;
-- [ ] tag verde ligada ao SHA;
-- [x] release artifact renomeado para `nomos-<tag>.tgz` e manifest continua amarrado ao SHA/tag;
-- [x] Dockerfile recebe `NOMOS_BUILD`/`NOMOS_BUILD_COMMIT` e grava OCI title/version/revision;
-- [ ] publicação GitHub somente após verde;
-- [ ] push da imagem somente após verde;
-- [ ] substituir o Deploy Image Contract por deploy efetivo da mesma imagem quando o runtime NOMOS estiver pronto;
-- [ ] smoke pós-deploy;
-- [ ] rollback;
-- [ ] secrets externos.
-
-Não preservar “cinco stages” por estética. Preservar invariantes; stages finais devem refletir o fluxo real.
-
----
-
-# FASE 13 — GitHub
-
-Repo público alvo: apinheiro99/NOMOS.
-
-- [x] configurar credencial/chave NOMOS em `nomos-private`; `git ls-remote` autenticado no GitHub NOMOS = PASS;
-- [x] publisher refatorado para consumir private key somente de `nomos-private/credentials/github/nomos`;
-- [x] public key já aceita pelo GitHub atual — autenticação SSH ao repositório NOMOS comprovada;
-- [x] remover referências de publicação ao nome antigo no publisher/CI; variáveis agora são `NOMOS_PRIVATE_PATH` e `NOMOS_GITHUB_*`;
-- [ ] provar mirror do SHA testado;
-- [ ] provar tag/release consistentes;
-- [x] default branch `main` visível no GitHub via autenticação NOMOS;
-
----
-
-# FASE 14 — PROD
-
-Seguir o padrão operacional já usado nos outros serviços: imagem descartável + private/persistência externa.
-
-- [ ] preparar paths persistentes;
-- [ ] preparar nomos-private;
-- [ ] env/secrets;
-- [ ] PostgreSQL/conexão;
-- [ ] publicar imagem;
-- [ ] subir container NOMOS;
-- [ ] healthcheck;
-- [ ] smoke MCP/API;
-- [ ] smoke Connector Taiga;
-- [ ] smoke Core;
-- [ ] rollback validado.
-
-Worker de deploy pode ser implementado pelo Claude Code; não deve conter regra de domínio.
-
----
-
-# FASE 15 — Dogfood avançado
-
-- [ ] DOGFOOD-4: GPT e Claude trabalhando pelo MCP NOMOS.
-- [ ] DOGFOOD-5: NOMOS administrando o próprio projeto NOMOS.
-- [ ] nenhuma operação normal exige runtime workflow/policy legado.
-- [ ] issues encontradas no dogfood viram tarefas no próprio fluxo.
-
----
-
-# FASE 16 — Cutover e remoção do legado
-
-## Pré-condições
-
-- [ ] Connector Taiga parity PASS;
-- [ ] UUID identity PASS;
-- [ ] MCP/API smoke PASS;
-- [ ] Core PASS;
-- [ ] SelectionPolicy PASS;
-- [ ] concorrência PASS;
-- [ ] journal/recovery PASS;
-- [ ] pipeline PASS;
-- [ ] GitHub publish PASS;
-- [ ] PROD smoke PASS;
-- [ ] dogfood PASS.
-
-## Busca obrigatória por dependência legada
-
-Antes de remover:
-
-- [ ] procurar taiga-mcp;
-- [ ] procurar taiga-private;
-- [ ] procurar TAIGA_MCP_*;
-- [ ] procurar package/bin/service names antigos;
-- [ ] procurar paths privados antigos;
-- [ ] procurar unit files/scripts/deploy antigos;
-- [ ] classificar cada ocorrência restante.
-
-## Cutover
-
-- [ ] congelar writes no runtime antigo;
-- [ ] snapshot/backup;
-- [ ] parar runtime antigo;
-- [ ] mover/renomear storage/root para layout `/nomos/nomos` + `/nomos/nomos-private`;
-- [ ] subir container NOMOS;
-- [ ] validar private;
-- [ ] validar PostgreSQL;
-- [ ] validar keys;
-- [ ] validar GitHub;
-- [ ] validar MCP/API;
-- [ ] validar Taiga Connector;
-- [ ] liberar writes.
-
-## Limpeza
-
-- [ ] remover diretório ativo `taiga-mcp`;
-- [ ] remover diretório ativo `taiga-private`;
-- [ ] remover `pnpm-store` legado se não houver consumidor;
-- [ ] remover resíduos `.nomos-node_modules-broken*`;
-- [ ] confirmar que somente NOMOS/NOMOS-private permanecem no root ativo;
-
-Só depois do cutover comprovado:
-
-- [ ] remover diretório público legado do storage ativo;
-- [ ] remover private legado do storage ativo;
-- [ ] remover package/bin/service antigos;
-- [ ] remover scripts/templates/configs mortos;
-- [ ] remover migrations não usadas pelo produto novo;
-- [ ] remover docs normativos antigos;
-- [ ] remover código GPT/Claude hardcoded;
-- [ ] remover artefatos temporários de migração.
-
-Git histórico continua sendo a rede de segurança.
-
----
-
-## 9. Mapa de migração do código
-
-| Área atual | Classificação | Regra |
+| Assunto | Escolha | Motivo |
 |---|---|---|
-| src/client.ts | EXTRACT | Connector Taiga |
-| src/identity.ts | EXTRACT | preservar comportamento/testes |
-| workflow/refs.ts | EXTRACT + REFACTOR | mover para identity/reference |
-| helpers técnicos puros | REUSE/EXTRACT | shared ou Connector conforme dependência |
-| tools puras | EXTRACT | Connector Taiga |
-| tasks/userstories/epics/issues | REFACTOR | remover hooks legacy, preservar CRUD/UUID |
-| milestones | REFACTOR pesado | separar CRUD de merge/continuation |
-| projects | REFACTOR | separar CRUD de policy mirror |
-| history | REFACTOR leve | retirar acoplamento desnecessário |
-| http.ts | REPLACE | transporte NOMOS novo |
-| server.ts | REPLACE | composition root NOMOS |
-| index.ts | REPLACE | bootstrap NOMOS |
-| src/policy/* | majoritariamente REPLACE | reaproveitar padrões, não modelo |
-| src/workflow/* | majoritariamente REPLACE/DELETE | extrair só peças comprovadas |
-| merge-auth | UNDECIDED | preservar até decisão de ownership |
-| governance/CLI | DELETE após equivalência | arquitetura antiga |
-| admin | REPLACE/REFACTOR | API administrativa NOMOS |
-| migrations legadas | NÃO MIGRAR COMO SCHEMA | apenas fonte de padrões |
-| continuation JSONL | DELETE após cutover | não vira persistência NOMOS |
+| UI | React 19 + TypeScript + Vite | editor com muito estado; ecossistema do canvas |
+| Canvas | `@xyflow/react` (React Flow, MIT) | nós, arestas, zoom, seleção e teclado prontos |
+| Estado do servidor | `@tanstack/react-query` | cache, loading e erro sem código próprio |
+| Estado do editor | `useReducer` + histórico | função pura, testável, desfazer/refazer |
+| Estilo | CSS puro com variáveis | mesmo modelo do Reach; sem framework |
+| Rotas | hash (`#/workflow`) | igual ao Reach; sem dependência |
+| Unitário/integração | `node:test` (já usado) | nenhuma ferramenta nova |
+| UI, visual, acessibilidade, E2E | `@playwright/test` + `@axe-core/playwright` | uma ferramenta só; sem Vitest/jsdom |
+| HTTP | `node:http` atual + tabela de rotas | sem framework até doer |
+| Migrations | `node-pg-migrate` com arquivos SQL | não escrever runner próprio |
+| Auto-layout | adiar | posição é salva; só adicionar se arrumar à mão incomodar |
+
+Fixar versões exatas no lockfile na hora de instalar. Conferir a compatibilidade atual entre Vite, o plugin React e React Flow antes.
+
+A biblioteca visual não vaza: `packages/ui/src/workflow/canvas/` é o único lugar que importa `@xyflow/react`. O banco guarda o documento NOMOS, não o formato da biblioteca.
+
+### 3.3 Porta única da UI (o que permite mockar e depois trocar)
+
+```text
+componentes → hooks → NomosApi (interface) ┬─ MockApi   (memória, fixtures)
+                                           └─ HttpApi   (/api/v1)
+```
+
+- `NomosApi` agrupa métodos por recurso: `projects`, `workflows`, `actors`, `activations`, `audit`, `system`.
+- Tipos vêm dos schemas zod de `packages/shared`. O server valida com os **mesmos** schemas.
+- `createApi()` escolhe mock ou HTTP **por recurso**. Cada fatia troca o seu. Nenhum componente sabe qual está em uso.
+- Recurso ainda mockado mostra o selo **Demo data** na tela. Produção nunca finge que dado demo é real.
+- A mesma suíte de contrato roda contra `MockApi` e contra `HttpApi` + server + PostgreSQL. É isso que impede o mock de mentir.
+- O `MockApi` aceita cenário (`normal`, `empty`, `slow`, `error`, `conflict`) para testar cada estado.
+- Quando o último recurso virar real, o mock sai do bundle de produção e fica só nos testes.
+
+### 3.4 Rotas do server (porta 8800)
+
+| Rota | Quem acessa | Proteção |
+|---|---|---|
+| `/livez` | healthcheck | nenhuma; só "processo vivo" |
+| `/readyz` | gate, deploy | nenhuma; inclui banco; devolve build e commit, sem segredo |
+| `/`, `/assets/*`, `/api/v1/*` | navegador | allowlist de origem de rede `NOMOS_ADMIN_ALLOW_FROM` |
+| `/mcp` | agentes | bearer obrigatório |
+
+- Sem login no MVP, como o Reach: a proteção é a allowlist. Vazia = ninguém entra. O túnel não está na allowlist, então só alcança `/mcp`.
+- Usar o endereço do socket; ignorar `X-Forwarded-For`.
+- Escrita em `/api` exige `Content-Type: application/json` e `Origin` igual ao host; `Host` é validado. Sem isso, um site qualquer aberto no navegador autorizado poderia disparar ações.
+- CSP `default-src 'self'`, sem script inline; `frame-ancestors 'none'`; `nosniff`.
+- **Corrigir em F1:** hoje, sem `NOMOS_MCP_TOKEN`, o `/mcp` aceita qualquer um (`src/nomos/http.ts`, `authorized`). Em bind não-loopback sem token, o `/mcp` não deve subir. Teste de regressão obrigatório.
+
+### 3.5 Contrato da API
+
+- Erro: `application/problem+json` com `type`, `title`, `status`, `code` estável, `detail` (o que houve e como resolver) e `request_id`.
+- Edição concorrente: leitura devolve `revision` (ETag); escrita manda `If-Match`; divergiu → `412` com a revisão atual. Faltou → `428`.
+- Ação com efeito externo leva `Idempotency-Key`; repetir devolve o mesmo resultado.
+- Listas que crescem (auditoria, execuções): cursor opaco + `limit`. Nunca offset.
+- Evolução só aditiva dentro de `/api/v1`.
+- API e MCP são duas entradas para o **mesmo caso de uso**. Regra nenhuma mora no handler.
 
 ---
 
-## 10. Testes obrigatórios
+## 4. Produto: a UI
 
-### Connector Taiga
+### 4.1 Identidade
 
-- [ ] parity do subset DOGFOOD-0;
-- [ ] parity final aprovada;
-- [ ] CRUD;
-- [ ] move/order;
-- [ ] history/search;
-- [x] custom attributes — extraído; removido acoplamento legado ao project-profile; teste comportamental da capability direta.
-- [x] UUID v7 — extraído e criação de Task validada com identidade completa;
-- [x] canonical refs — extraídos sem renderer workflow;
-- [ ] readback/failures.
+Parente do RAG e do Reach: fundo escuro com relevo luminoso, painéis de vidro, menu lateral fixo, cabeçalho com ícone, título e subtítulo, versão no rodapé do menu.
 
-### Core
+| Token | Valor inicial | Uso |
+|---|---|---|
+| `--c-bg` | `#070A14` | fundo |
+| `--c-surface` | `rgba(15,18,32,.72)` | painel (vidro, blur 8px) |
+| `--c-elevated` | `#161B2E` | popover, nó do grafo |
+| `--c-border` | `rgba(139,148,199,.18)` | bordas |
+| `--c-text` / `--c-muted` | `#F3F5FB` / `#A3ABC7` | texto |
+| `--c-accent` | `#8B7DFF` | interativo, seleção |
+| `--c-accent-strong` | `#6C5CE7` | botão primário, texto branco |
+| `--c-accent-2` | `#00B8D9` | foco, conexão, gradiente da marca |
+| `--c-ok` / `--c-warn` / `--c-bad` | `#2DDF8A` / `#F2B829` / `#FF667A` | estados |
+| `--c-guard` / `--c-effect` | `#F2B829` / `#00B8D9` | pills |
 
-- [ ] deny-by-default;
-- [ ] Guard PASS/DENY;
-- [ ] Effect ordering;
-- [ ] activation pinning;
-- [ ] mapping 1:1;
-- [ ] admission boundary;
-- [ ] governed_properties.
+- Arquivos únicos: `theme.ts`/`theme.css` (cores) e `design.css` (espaço, raio, tipografia). Nenhuma cor literal fora do tema; um teste varre o CSS.
+- Contraste mínimo 4,5:1 para texto e 3:1 para contorno de controles; conferir os valores acima antes de congelar.
+- Cor nunca é a única pista: Guard e Effect também diferem por ícone e rótulo.
+- Fundo: SVG próprio, duas ondas pontilhadas no gradiente da logo, embaixo da tela. **Não** copiar o PNG do RAG (pesado e de outro produto). Parado com `prefers-reduced-motion`.
+- Só tema escuro no MVP. Os tokens já permitem um claro depois.
+- Três pesos de botão: primário (um por tela), secundário, terciário. Ação destrutiva é discreta até a confirmação.
+- Sem CDN: fontes do sistema, tudo servido localmente.
 
-### SelectionPolicy
+### 4.2 Menu
 
-- [ ] FIRST;
-- [ ] LAST;
-- [ ] reorder imediato;
-- [ ] max_open_sprints;
-- [ ] max_active_tasks;
-- [ ] delta;
-- [ ] estado externo vence.
+Uma lista única (`nav.ts`) gera o menu e as rotas. O projeto atual é escolhido no cabeçalho.
 
-### Concorrência/recovery
+| Item | Para quê |
+|---|---|
+| Overview | saúde, projeto, versão ativa, últimas decisões, pendências |
+| Projects | criar, conectar, importar estados |
+| Workflow | editor: paleta, canvas, inspetor, simulação |
+| Actors | pessoas, agentes e permissões do projeto |
+| Versions | draft, ativa, históricas; comparar e restaurar |
+| Audit | decisões, evidência e efeitos incertos |
+| System | build, ambiente, banco, saúde e capabilities do Connector |
 
-- [ ] dois agentes simultâneos;
-- [ ] crash antes de PENDING;
-- [ ] crash depois de PENDING;
-- [ ] timeout de write;
-- [ ] UNCERTAIN;
-- [ ] lock release por queda de sessão;
-- [ ] BUSY retryable.
+Sem item próprio por enquanto: catálogo de pills (é a paleta, com detalhe ao selecionar) e Connectors (só existe o Taiga; fica em System).
 
-### Release/deploy
+### 4.3 Editor de workflow
 
-- [ ] tag == release == image version;
-- [ ] SHA testado == SHA publicado;
-- [ ] GitHub mirror;
-- [ ] image startup;
-- [ ] private mounts ausentes falham claramente;
-- [ ] deploy usa a imagem testada.
+```text
+┌──────────┬───────────────────────────────────────────┬──────────────┐
+│  menu    │ Draft v4 · saved      Undo Redo Simulate [Activate]      │
+│          ├─────────┬─────────────────────────────────┬──────────────┤
+│          │ paleta  │             canvas              │  inspetor    │
+│          │ States  │                                 │  da seleção  │
+│          │ Guards  │                                 │              │
+│          │ Effects │                                 │              │
+│          ├─────────┴─────────────────────────────────┴──────────────┤
+│          │ Problems (2) | Simulation                                │
+└──────────┴──────────────────────────────────────────────────────────┘
+```
+
+Comportamentos fechados:
+
+- State tem identidade interna estável. Renomear não quebra nada. A UI normal não mostra ID nem binding técnico.
+- Todos os States do projeto aparecem no canvas. Arrastar só reposiciona.
+- Transition é direcional; ida e volta são duas. Duplicada é impedida.
+- Clicar numa Transition abre seus Guards e Effects. Dá para arrastar a pill até a aresta **ou** usar "Add guard/effect" no inspetor.
+- Tudo que se faz arrastando também se faz por botão e teclado (criar State, conectar A→B, mover com setas).
+- Pills iniciais: só `Owner Required` (Guard) e `Assign Actor` (Effect). Sair do protótipo: `CI Pass`, `Artifact`, `Notify`, `Add Comment`. Nova pill só com caso real.
+- Pill incompatível com o Connector aparece desabilitada com o motivo.
+- Excluir State lista antes o que cai junto. Depois dá para desfazer.
+- Desfazer/refazer em vários níveis, um passo por ação do usuário (um arrasto = um passo).
+- Autosave do draft com estado visível: `Saving`, `Saved`, `Offline`, `Conflict`. No conflito, o trabalho local nunca é descartado: oferecer recarregar ou salvar como novo draft.
+- Problems mostra validação ao vivo e leva ao item. Erro impede ativar; aviso não.
+- Simulate não escreve nada: estado atual, transição e ator → passos e `ALLOW`/`DENY` com motivo.
+- Activate mostra o plano de mudanças (diff e o que será escrito no Connector) antes de confirmar.
+
+Validação do documento (função pura em `shared`, usada pela UI para avisar e pelo server para decidir):
+
+| Erro (bloqueia) | Aviso |
+|---|---|
+| nenhum ou mais de um State inicial | State inalcançável a partir do inicial |
+| Transition duplicada ou apontando para State inexistente | State não terminal sem saída |
+| pill desconhecida, versão inválida ou parâmetro inválido | nenhum State terminal |
+| capability exigida ausente no Connector | |
+| State usado em regra sem mapping 1:1 | |
+
+Ciclos são permitidos (retrabalho é normal).
+
+### 4.4 Fixtures
+
+`gpt-only`, `gpt-claude` e `empty`. GPT e Claude são **dados de exemplo**, nunca condição no código.
 
 ---
 
-## 11. Fora do v1
+## 5. Testes
 
-- NÃO IMPLEMENTAR segundo Connector.
-- NÃO IMPLEMENTAR LangGraph no Core.
-- NÃO IMPLEMENTAR policy language.
-- NÃO IMPLEMENTAR mapping 1:N.
-- NÃO IMPLEMENTAR Redis/Kafka.
-- NÃO IMPLEMENTAR microservices.
-- NÃO IMPLEMENTAR distributed lock.
-- NÃO IMPLEMENTAR saga/compensação genérica.
-- NÃO IMPLEMENTAR scheduler/sweeper autônomo.
-- NÃO IMPLEMENTAR custom executable pills.
-- NÃO OTIMIZAR granularidade do lock sem contenção real.
+| Camada | Ferramenta | Cobre | Quando |
+|---|---|---|---|
+| Unitário | `node:test` | reducer, histórico, validação do grafo, engine, schemas | toda branch |
+| Arquitetura | `node:test` | direção de imports, ciclos, cor literal fora do tema | toda branch |
+| Contrato | `node:test` | mesma suíte em MockApi e HttpApi | toda branch |
+| Integração | `node:test` + PostgreSQL real | migrations, repositórios, locks | desde a S1 |
+| UI | Playwright, build de produção + mock | fluxos de cada tela, teclado, cenários de erro | toda branch |
+| Acessibilidade | axe via Playwright | cada tela e cada diálogo | toda branch |
+| Visual | `toHaveScreenshot` | conjunto pequeno de telas | toda branch |
+| E2E staging | Playwright contra a release final | poucas jornadas essenciais | `main` |
 
----
-
-## 12. Continuidade entre agentes
-
-Ao terminar uma sessão:
-
-1. atualizar os checkboxes realmente concluídos;
-2. atualizar Estado atual;
-3. registrar o próximo item como NEXT;
-4. registrar SHA/branch/pipeline relevante;
-5. registrar bloqueios concretos;
-6. commit/push do guia junto com o trabalho correspondente.
-
-Novo agente deve começar por:
-
-1. git status;
-2. branch/HEAD;
-3. docs/implementation-plan.md;
-4. docs/architecture.md;
-5. validar a primeira tarefa pendente no código real;
-6. continuar sem redesenhar decisões já fechadas.
+- Muitos unitários, menos UI, pouquíssimos E2E. E2E cobre **jornada**, não história.
+- E2E de staging começa com **um** teste: a UI abre, o menu navega, a versão exibida é a do pipeline. Cresce só com regressão real ou jornada nova essencial.
+- Seletores por papel/rótulo (`getByRole`), nunca por classe CSS. Sem `waitForTimeout`. Cada teste monta o próprio dado.
+- Teste instável é bug: corrigir ou apagar no mesmo dia. `retries: 0` em branch; no staging `1`, e o relatório acusa o que só passou na segunda.
+- Visual: Chromium, 1440×900 e 1024×768, animação desligada, relógio fixo, a mesma imagem Docker do Playwright no DEV e na CI. Snapshot só muda em commit que explique a mudança visual.
+- axe não prova acessibilidade sozinho: há teste de teclado e revisão manual por tela.
+- Banco: cada arquivo de teste cria seu schema/banco e o descarta. Migrations testadas do zero **e** a partir da versão anterior com dados.
 
 ---
 
-## 13. Próxima sequência objetiva
+## 6. CI/CD e deploy
 
-**NEXT — UI REAL + CUTOVER PREPARATION**
+Padrão do Reach: stages na ordem de entrega; a release é construída uma vez e a **mesma** release passa por staging e produção.
 
-1. reorganizar workspace para `packages/server`, `packages/client`, `packages/ui`, `packages/git`, `packages/shared` usando REACH como referência de estrutura, sem copiar regras de domínio;
-2. mover UI executável do diretório `prototype/` para seu local definitivo, preservando componentes;
-3. implementar Mock Adapter de States/Transitions/Pills/Actors/Configuration Drift/Activation;
-4. fechar contrato Git Capability + Client/Runner e required-inputs one-shot;
-5. André aprovar UX/comportamento;
-6. executar FASE 4A: freeze/archive legado + Git NOMOS limpo + novo baseline;
-7. iniciar primeira vertical slice real: Project + Connector + States/Columns;
-8. substituir mocks por realidade slice a slice.
+```mermaid
+flowchart LR
+  V[validate<br/>paralelo] --> T[tag] --> R[release<br/>artefato único<br/>Publish GitHub] --> DS[deploy_staging] --> G[verify_staging<br/>gate] --> E[e2e_staging] --> DP[deploy_production]
+  DP -.-> RB[rollback manual]
+```
 
-Se a sessão cair, **não iniciar Core/DB big-bang**. Ler este arquivo e continuar do primeiro item pendente de FASE 3/3A/3B/4A.
+Branch comum roda só `validate`. `main` roda tudo. Falhou em staging, produção não muda. Produção é automática depois do E2E (igual ao Reach); só o rollback é manual.
+
+### 6.1 Validate em paralelo
+
+Jobs: `Public Release Check`, `Lint`, `Type Check`, `Package Check`, `Release Check`, `Tests: Core` (shared + lógica da UI), `Tests: Server` (com service PostgreSQL desde a S1; inclui contrato), `Tests: Repository`, `Tests: UI` com `parallel: 4` (`--shard=$CI_NODE_INDEX/$CI_NODE_TOTAL`).
+
+Aumentar shards só se a UI for o gargalo medido. Relatório e trace do Playwright como artifact em falha.
+
+### 6.2 Uma release, dois ambientes
+
+`Build Release` compila uma vez e gera release + manifest (build, commit, checksums). Cada host confere a release e monta a imagem só **embrulhando** esse artefato: nada é compilado nem instalado no host. É o mecanismo do Reach (`build-image.ts`), reaproveitado. Imagem base fixada por digest, para staging e produção saírem iguais. Sem registry.
+
+### 6.3 Stack
+
+Projeto Compose `nomos`; `container_name` fixo em **todos** os serviços, sem sufixo automático.
+
+| Container | Papel | Porta no host |
+|---|---|---|
+| `nomos-server` | UI, API, MCP, Engine | `8800` |
+| `nomos-postgres` | banco | nenhuma |
+| `nomos-tunnel` | MCP para agentes externos; só produção | nenhuma |
+
+- `nomos-server`: usuário não-root, filesystem read-only, `cap_drop: ALL`, `no-new-privileges`; escrita só em `/tmp`. Não monta o diretório privado: todo estado está no PostgreSQL e os segredos chegam por variável de ambiente.
+- `nomos-postgres`: imagem oficial com major fixada por digest; senha vinda do `.env`; dados em bind mount. Conferir o caminho de dados da major escolhida (mudou na 18).
+- Healthcheck do container usa `/livez`. Banco fora do ar deixa `/readyz` vermelho sem reiniciar o server em loop.
+- Rotação de log (`max-size`, `max-file`).
+- Remover o `docker-compose.yml` e `deploy/dev/taiga-mcp.service` antigos: um só jeito de subir.
+
+### 6.4 Persistência no host
+
+```text
+<raiz>/nomos-<env>/
+  private/            nunca montado no server
+    .env              segredos do ambiente, modo 600
+    postgres/         dados do banco (dono: usuário do postgres)
+    backups/
+  state/              current, previous, lock do deploy
+    status/           montado read-only no server
+  bin/tunnel-client   só produção
+  tunnel/             yaml + chave, modo 600; só produção
+  nomos-private/      só produção: credenciais do Publish GitHub
+```
+
+Apagar e recriar containers não perde nada. Senhas de staging e produção são diferentes.
+
+### 6.5 Transação de deploy
+
+`deploy/prod/deploy.ts`, adaptado do Reach (lock, estado atual/anterior, ordem do pipeline, evidência):
+
+1. lock; recusar pipeline mais antigo que o atual;
+2. conferir private, `.env` e espaço em disco; faltou algo → parar antes de mexer;
+3. conferir a release e montar a imagem;
+4. `pg_dump` em `backups/`, validado com `pg_restore --list`; manter os últimos 7;
+5. subir o candidato; o server aplica migrations sob advisory lock **antes** de abrir a porta;
+6. esperar `/readyz` com build e commit exatos; em produção, túnel pronto;
+7. ok → candidato vira `current`, o antigo vira `previous`;
+8. falhou → volta a imagem anterior automaticamente; pipeline vermelho.
+
+**Migrations são sempre de expansão** (nova tabela, coluna nula, índice): a versão anterior precisa rodar no schema novo, senão o rollback não existe. Remover coluna só em release posterior, quando ninguém mais usa. Rollback troca a **imagem**, nunca desfaz schema nem restaura dump sozinho. Restaurar dump é decisão humana, porque perde dado.
+
+Testar restore de um dump de verdade na S1. Backup nunca restaurado não conta.
+
+### 6.6 Variáveis do GitLab
+
+Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando segredo.
+
+| Variável | Tipo |
+|---|---|
+| `NOMOS_DEPLOY_HOST`, `NOMOS_DEPLOY_USER`, `NOMOS_DEPLOY_ROOT` | texto |
+| `NOMOS_DEPLOY_SSH_KEY_B64` | mascarada |
+| `NOMOS_DEPLOY_KNOWN_HOSTS` | arquivo |
+| `NOMOS_PRIVATE_PATH`, `NOMOS_BIND` | texto |
+| `NOMOS_ADMIN_ALLOW_FROM` | texto; em staging inclui os runners |
+
+Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
+
+Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PASSWORD`, `DATABASE_URL`, `NOMOS_MCP_TOKEN`, `TAIGA_URL`, `TAIGA_USERNAME`, `TAIGA_PASSWORD`. Staging usa um projeto Taiga descartável, nunca projeto real.
+
+---
+
+## 7. Fases do MVP
+
+### F0 — Pré-voo e workspace
+
+Pré-voo (cada item falho vira bloqueio registrado aqui, não gambiarra):
+
+- [ ] `Publish GitHub` verde (falhou no pipeline 1079; a pasta privada foi criada depois no host, falta provar com retry);
+- [ ] confirmar quantos runners executam de fato em paralelo e com que tags (só foi visto um registro com `concurrent=1`);
+- [ ] runner alcança staging por SSH e pela porta 8800; 8800 livre nos dois hosts;
+- [ ] acesso à API do GitLab para criar as variáveis de §6.6, com token restrito aos projetos NOMOS.
+
+Workspace:
+
+- [ ] npm workspaces com `packages/shared` e `packages/server`; mover `src/nomos/` e testes com `git mv`, sem mudar comportamento;
+- [ ] teste de direção de imports;
+- [ ] dividir o job `Tests`;
+- [ ] atualizar Dockerfile, `check:package`, `scripts/release.ts`; `NOMOS_HTTP_PORT` padrão 8800.
+
+**Aceite:** mesmos testes verdes, mesmas 245 tools listadas por stdio e HTTP, antes e depois.
+
+### F1 — Casca da UI
+
+- [ ] `packages/ui` com Vite, React, `nav.ts`, tema, fundo, logo, favicon;
+- [ ] componentes base: `Button`, `Panel`, `Field`, `Badge`, `Dialog`, `Toast`, `EmptyState`, `ErrorState`, `Skeleton`;
+- [ ] `NomosApi`, `MockApi`, `createApi`, schemas iniciais em `shared`;
+- [ ] Overview e System mockados; demais itens com `EmptyState` honesto;
+- [ ] server entrega a UI, `/livez`, `/readyz`, allowlist e cabeçalhos (§3.4);
+- [ ] correção do `/mcp` sem token, com regressão;
+- [ ] Playwright: navegação, teclado, axe, visual; `Tests: UI` na CI.
+
+**Aceite:** um comando sobe o server em :8800 e a UI abre com o menu completo; peer fora da allowlist recebe 403; `/mcp` sem token não responde em bind externo.
+
+### F2 — Staging e produção
+
+- [ ] `deploy/prod/`: `compose.yaml`, `compose.tunnel.yaml`, `deploy.ts`, `entrypoint.ts`, `healthcheck.ts`;
+- [ ] adaptar `remote-deploy.ts`, `staging-gate.ts`, `staging-e2e` e seus testes;
+- [ ] PostgreSQL no ar desde já; primeira migration mínima; `/readyz` confere o banco;
+- [ ] diretórios e `.env` nos hosts; variáveis no GitLab;
+- [ ] pipeline completo de §6;
+- [ ] primeiro deploy de produção com túnel desligado; ligar quando a chave for fornecida;
+- [ ] ensaiar em staging: deploy com server quebrado volta sozinho; rollback manual funciona; recriar containers preserva o banco.
+
+**Aceite:** push na `main` chega a produção sem intervenção; a UI mostra a versão da tag; `docker ps` mostra só os nomes de §6.3; três ensaios registrados.
+
+**Pedir ao André neste ponto:** chave do túnel.
+
+### F3 — Editor mockado
+
+- [ ] documento de workflow e validação em `shared`;
+- [ ] reducer + desfazer/refazer, com testes de propriedade simples (desfazer tudo volta ao início; refazer tudo volta ao fim);
+- [ ] canvas, paleta, inspetor, Problems;
+- [ ] Simulate, excluir com prévia;
+- [ ] autosave e conflito via cenário do mock;
+- [ ] jornada completa só com teclado.
+
+**Aceite:** partindo do projeto vazio, desenhar To Do → In Progress → Done com volta, colocar `Owner Required`, simular um `ALLOW` e um `DENY` e desfazer tudo — com mouse e, em outro teste, só com teclado.
+
+### F4 — Demais telas e aprovação
+
+- [ ] Projects: criar projeto, escolher um Connector, importar States ou começar do zero;
+- [ ] Actors: pessoas e agentes, permissões, ator padrão por tipo de item;
+- [ ] configurações do fluxo: `active_states`, `max_active_tasks`, seleção FIRST/LAST;
+- [ ] Versions: draft/ativa/históricas, comparar, restaurar como novo draft;
+- [ ] Activate com plano de mudanças;
+- [ ] Audit: filtros, detalhe, resolução de efeito incerto;
+- [ ] aviso de Drift (mutação governada bloqueada; leitura liberada);
+- [ ] apagar `prototype/`, `scripts/prototype-server.mjs` e `test/prototype-contract.test.ts`;
+- [ ] README: trocar o ASCII do "Visual workflow editor" por telas reais geradas pelo Playwright (editor e simulação), com dados demo.
+
+**Aceite (gate do produto):** André configura um projeto inteiro em produção, com dados demo, e aprova. Ajuste de comportamento sai barato aqui e caro depois: **não começar S1 sem essa aprovação.**
+
+---
+
+## 8. Fatias reais (API + MCP)
+
+Cada fatia: migration → caso de uso → API → tools MCP → trocar o mock do recurso → contrato nos dois adapters → deploy.
+
+| # | Fatia | Tabelas novas | MCP | Aceite | Modelo |
+|---|---|---|---|---|---|
+| S1 | Projeto, Connector e import de States (só lê o Taiga) | `projects`, `connector_bindings`, `states` | `nomos_list_projects`, `nomos_get_project` | projeto real importado aparece na UI; restore de backup provado | Sonnet medium |
+| S2 | Draft e versões | `workflow_versions` (documento + hash + revision) | `nomos_get_workflow`, `nomos_save_draft` | dois navegadores editando: o segundo recebe conflito, ninguém perde trabalho | Sonnet medium |
+| S3 | Simulação real | — | `nomos_simulate_transition` | mesmo resultado na UI e no MCP | Sonnet medium |
+| S4 | Ativação, sem escrever no Connector | `workflow_activations`, `audit_events` | `nomos_activate_workflow` | versão ativa é imutável; tool direta do Taiga que muda propriedade governada é negada | Sonnet medium |
+| S5 | Actors e permissões | `actors`, `actor_bindings` | `nomos_list_actors` | agente sem permissão é negado com motivo | Sonnet low |
+| S6 | **Execução governada** | `transition_executions`, `execution_journal` | `nomos_get_transitions`, `nomos_execute_transition`, `nomos_resolve_uncertain` | matar o processo no meio não duplica efeito; timeout vira `UNCERTAIN` | **Opus medium** |
+| S7 | SelectionPolicy e limites | configuração na versão | `nomos_next_work_item` | dois agentes simultâneos, limite 1: só um entra | Sonnet medium |
+| S8 | Aplicar workflow ao Connector + Drift | — | incluído na ativação | cria/renomeia status no Taiga com prévia e journal | Sonnet medium |
+| S9 | Templates e padrões de criação | `templates` | `nomos_apply_template` | prévia do que cria/remove; escolha global de rótulos; mudar template não muda projeto existente | Sonnet low |
+| S10 | Tirar o mock de produção + dogfood | — | — | NOMOS governa o próprio projeto; nenhum selo Demo | Sonnet low |
+| S11 | Git capability e runner local | conforme contrato | operações tipadas | branch/commit/merge por transição, sem shell livre | Opus low p/ contrato; Sonnet medium |
+
+Depois, opcional e desligado por padrão: Guard "Sprint só fecha se a história de revisão final estiver Done".
+
+### Regras que valem em todas
+
+- Documento do workflow em `jsonb` validado por zod, com `revision` e hash. Versão ativada nunca é alterada; editar cria draft. Execução grava a ativação usada. Tabelas normalizadas só quando uma consulta real pedir.
+- Execução em andamento termina na versão em que começou; a próxima usa a ativa. NOMOS não migra nada no meio.
+- Conferir limite e escrever fora do lock é corrida garantida. Sequência única, com `withProjectLock`: lock por projeto → releitura do Connector → revalidar seleção e Guards → journal `PENDING` → escrita externa → evidência → resultado → unlock.
+- Timeout não é falha: é **não sei**. Vira `UNCERTAIN` e nunca repete sozinho.
+- O lock serializa execuções do NOMOS; não protege contra quem edita direto no Taiga (risco aceito na arquitetura).
+- Sem espelho autoritativo de work items no PostgreSQL.
+- `audit_events` só recebe insert: quem, quando, o quê, versão, decisão, `request_id`.
+- Log JSON em uma linha com `request_id`; nunca corpo com segredo.
+
+### Tools MCP
+
+- Poucas e por intenção, não uma por endpoint. Nome e descrição dizem quando usar.
+- Entrada com schema fechado; aceita nome quando não houver ambiguidade.
+- `DENY` é resposta normal com motivo e próximo passo. `BUSY` é repetível. `UNCERTAIN` diz que não se deve repetir.
+- O agente recebe os inputs exigidos **antes** de executar e faz uma chamada só.
+- Tools de leitura, execução e administração têm permissões separadas; token de agente não ativa workflow por padrão.
+
+### Testes extras da S6/S7
+
+Queda antes e depois do `PENDING`; timeout com e sem efeito aplicado; duas execuções simultâneas; perda da conexão que segura o lock; repetição com a mesma `Idempotency-Key`; contagem já acima do limite por mudança externa (não piora, não trava). `project-lock.ts` ganha teste próprio aqui.
+
+---
+
+## 9. Riscos
+
+| Risco | Resposta |
+|---|---|
+| Mock diverge do real | mesma suíte de contrato nos dois |
+| UI demo confundida com real em produção | selo Demo data por recurso |
+| Runners reais em número menor | shards configuráveis; medir em F0 |
+| Screenshot instável | imagem Docker única, poucas telas |
+| React Flow limitar o domínio | isolado em `canvas/` |
+| Migration quebrar rollback | só expansão; teste da imagem anterior no schema novo |
+| Segredo no GitHub | scan na CI, `.env` só no host, hosts só no repo privado |
+| UI sem login | allowlist de rede; login vira fatia quando houver acesso de fora da rede |
+
+## 10. Fora do v1
+
+Segundo Connector, LangGraph, linguagem de políticas, pills executáveis pelo usuário, mapping 1:N, Redis/Kafka, microserviços, lock distribuído, saga/compensação genérica, scheduler, multiusuário em tempo real, tema claro, login, Kubernetes.
+
+**Adiado até doer** (não construir "já que estamos aqui"): Focus Path, auto-layout, registry de imagens, relatório de evidência de entrega, papéis separados no banco, tela de Connectors, reforço do lock além do que a S6 testa.
+
+## 11. O que depende do André
+
+| Quando | O quê |
+|---|---|
+| F0 | acesso ao GitLab (token restrito) e ok para push |
+| F2 | chave do túnel |
+| F4 | aprovar a UI |
+| S1 | projeto Taiga descartável para staging |
+
+---
+
+## 12. Base consultada
+
+69 consultas à biblioteca de livros (dez/2026). O que sustentou cada decisão:
+
+| Decisão | Fonte |
+|---|---|
+| Entregas pequenas e frequentes, deploy cedo | *Automating DevOps with GitLab CI/CD Pipelines*; *Software Architecture* (Deployability) |
+| Canvas + paleta + painel de propriedades | *Designing Interfaces* (Canvas Plus Palette) |
+| Tokens, três pesos de botão, contraste em tema escuro, mensagem de erro com solução | *Practical UI*; *Design Systems* |
+| Feedback acima de 400 ms | *Laws of UX* (Doherty) |
+| Desfazer por comandos | *Padrões de Projeto* (editor de documentos); *Head First Design Patterns* |
+| `revision` + conflito | *Patterns of Enterprise Application Architecture* (Optimistic Offline Lock) |
+| Dependências para dentro; teste que barra ciclos | *Clean Architecture*; *Software Architecture* (fitness functions) |
+| Contrato executável entre consumidor e provedor | *Building Microservices* (Consumer-Driven Contracts) |
+| Poucos E2E, por jornada | *Building Microservices* (Test Journeys, Not Stories) |
+| Um artefato, configuração separada; smoke após deploy | *Building Microservices* |
+| Versões convivendo com execuções em andamento | *Practical Process Automation* (Versioning) |
+| Timeout = resultado desconhecido; corrida entre checar e escrever | *Designing Data-Intensive Applications* (Unreliable Networks, Write Skew) |
+| `Idempotency-Key` | *Multi-Agent AI Engineering*; *Practical Process Automation* |
+| Migration de expansão, limpeza depois, testar com dado real | *Release It!* (Phases of Deployment) |
+| Vivo ≠ pronto; id de correlação | *Designing Distributed Systems* |
+| Proteção contra requisição forjada e XSS | *Release It!* (OWASP) |
+| Erro estruturado, cursor, evolução compatível | *Patterns for API Design* |
+| Advisory lock | *Learning PostgreSQL* |
+
+Sem apoio útil na biblioteca, portanto decisão de engenharia a validar na prática: React/React Flow/Vite, teste visual por screenshot, sharding do Playwright, desenho de tools MCP e os valores de cor.
