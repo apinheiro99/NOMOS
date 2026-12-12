@@ -52,9 +52,9 @@ Trocar para Opus 5.5 só em: S6 (execução governada, journal, concorrência) e
 
 Existe e funciona:
 
-- Connector Taiga com 244 tools + `nomos_info`, por stdio e Streamable HTTP (`src/nomos/`);
+- Connector Taiga com 243 tools + `nomos_info`, por stdio e Streamable HTTP (`packages/server/src/`);
 - protótipo estático em `prototype/` (referência visual e de comportamento, **não** será copiado linha a linha);
-- `src/nomos/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
+- `packages/server/src/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
 - CI: validate → tag → release → publish → deploy, onde o deploy só constrói, confere e apaga a imagem;
 - logo em `docs/assets/logo.svg`.
 
@@ -149,7 +149,7 @@ componentes → hooks → NomosApi (interface) ┬─ MockApi   (memória, fixtu
 - Usar o endereço do socket; ignorar `X-Forwarded-For`.
 - Escrita em `/api` exige `Content-Type: application/json` e `Origin` igual ao host; `Host` é validado. Sem isso, um site qualquer aberto no navegador autorizado poderia disparar ações.
 - CSP `default-src 'self'`, sem script inline; `frame-ancestors 'none'`; `nosniff`.
-- **Corrigir em F1:** hoje, sem `NOMOS_MCP_TOKEN`, o `/mcp` aceita qualquer um (`src/nomos/http.ts`, `authorized`). Em bind não-loopback sem token, o `/mcp` não deve subir. Teste de regressão obrigatório.
+- **Corrigir em F1:** hoje, sem `NOMOS_MCP_TOKEN`, o `/mcp` aceita qualquer um (`packages/server/src/http.ts`, `authorized`). Em bind não-loopback sem token, o `/mcp` não deve subir. Teste de regressão obrigatório.
 
 ### 3.5 Contrato da API
 
@@ -380,12 +380,12 @@ Pré-voo (cada item falho vira bloqueio registrado aqui, não gambiarra):
 
 Workspace:
 
-- [ ] npm workspaces com `packages/shared` e `packages/server`; mover `src/nomos/` e testes com `git mv`, sem mudar comportamento;
-- [ ] teste de direção de imports;
-- [ ] dividir o job `Tests`;
-- [ ] atualizar Dockerfile, `check:package`, `scripts/release.ts`; `NOMOS_HTTP_PORT` padrão 8800.
+- [x] npm workspaces com `packages/shared` e `packages/server`; mover `src/nomos/` e testes com `git mv`, sem mudar comportamento;
+- [x] teste de direção de imports;
+- [x] dividir o job `Tests`;
+- [x] atualizar Dockerfile, `check:package`, `scripts/release.ts`; `NOMOS_HTTP_PORT` padrão 8800.
 
-**Aceite:** mesmos testes verdes, mesmas 245 tools listadas por stdio e HTTP, antes e depois.
+**Aceite:** mesmos testes verdes, mesmas 244 tools listadas por stdio e HTTP, antes e depois.
 
 ### F1 — Casca da UI
 

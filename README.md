@@ -364,13 +364,12 @@ Feature branches validate only. Only a green `main` is tagged, released and publ
 ## Repository layout
 
 ```text
-src/nomos/            MCP server composition root
-src/nomos/connectors/ Connector contract and the Taiga Connector
-src/nomos/db/         PostgreSQL advisory lock and transaction helpers
+packages/shared/      Contracts shared by server and UI (zod schemas, pure validation)
+packages/server/      HTTP, MCP, Connectors and PostgreSQL helpers
 prototype/            Interactive workflow-editor prototype
 docs/                 Architecture and implementation plan
 scripts/              CI gates, release and public-surface scan
-test/                 Behavioral tests
+tests/                CI, release and architecture tests
 ```
 
 ---

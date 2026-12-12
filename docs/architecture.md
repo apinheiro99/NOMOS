@@ -374,20 +374,20 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    subgraph SURFACE["src/nomos surface"]
+    subgraph SURFACE["packages/server surface"]
         ENTRY["bootstrap / transport"]
         SERVER["composition root"]
         ADMISSION["admission"]
     end
 
-    subgraph CORE["src/nomos/core"]
+    subgraph CORE["packages/server/src/engine"]
         ENGINE["engine"]
         SELECTION["selection"]
         WORKFLOW["workflow model"]
         JOURNAL["journal / audit"]
     end
 
-    subgraph CONNECTORS["src/nomos/connectors"]
+    subgraph CONNECTORS["packages/server/src/connectors"]
         CONTRACT["connector contract"]
         TAIGA["taiga/*"]
     end

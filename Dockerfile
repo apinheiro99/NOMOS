@@ -2,13 +2,9 @@ FROM node:24-alpine AS builder
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
-
-COPY tsconfig.json ./
-COPY src/ ./src/
-
-RUN npm run build
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/ ./packages/
+RUN npm ci && npm run build
 
 FROM node:24-alpine
 
@@ -23,7 +19,10 @@ ENV NOMOS_BUILD=$NOMOS_BUILD \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/server/package.json ./packages/server/
 RUN npm ci --omit=dev
 
-COPY --from=builder /app/dist ./dist
-ENTRYPOINT ["node", "dist/nomos/http-index.js"]
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder /app/packages/server/dist ./packages/server/dist
+ENTRYPOINT ["node", "packages/server/dist/http-index.js"]

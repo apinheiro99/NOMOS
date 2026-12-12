@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/nomos/http.js";
-import { createNomosServer } from "../dist/nomos/server.js";
-import { createTaigaConnector } from "../dist/nomos/connectors/taiga/connector.js";
+import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
+import { createNomosServer } from "../dist/server.js";
+import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 
 test("NOMOS HTTP defaults are loopback + /mcp and external bind needs opt-in", () => {
-  assert.deepEqual(parseNomosHttpConfig({}), { host: "127.0.0.1", port: 8787, path: "/mcp", allowNonLoopback: false, allowedOrigins: [] });
+  assert.deepEqual(parseNomosHttpConfig({}), { host: "127.0.0.1", port: 8800, path: "/mcp", allowNonLoopback: false, allowedOrigins: [] });
   assert.throws(() => parseNomosHttpConfig({ NOMOS_HTTP_HOST: "0.0.0.0" }), /non-loopback/);
   assert.equal(parseNomosHttpConfig({ NOMOS_HTTP_HOST: "0.0.0.0", NOMOS_HTTP_ALLOW_NON_LOOPBACK: "1" }).host, "0.0.0.0");
 });
