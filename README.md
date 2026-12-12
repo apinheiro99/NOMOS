@@ -398,6 +398,8 @@ GitLab variables, one set for each of the environments `staging` and `production
 | `NOMOS_ALLOWED_HOSTS` | host names browsers use, such as the one of the reverse proxy |
 | `NOMOS_TUNNEL` | `on` to run the MCP tunnel; off by default |
 
+The server trusts the certificates of its host (`/etc/ssl/certs/ca-certificates.crt`). To connect a tool that uses an internal CA, install that CA on the host (`update-ca-certificates`) and deploy again.
+
 The staging E2E installs a disposable Taiga beside the server, connects it in Config, imports and activates a project in it, and removes it.
 
 </details>
