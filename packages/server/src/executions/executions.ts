@@ -3,9 +3,8 @@ import { DEFAULT_ACTOR, simulate, type Actor, type ActorDirectory, type Simulati
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
-import { Problem, idempotencyKeyRequired } from "../problem.js";
+import { Problem, idempotencyKeyRequired, pick } from "../problem.js";
 import type { ConnectorTask, ProjectSource, createProjects } from "../projects/projects.js";
-import { pick } from "../workflows/simulation.js";
 import type { Workflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors> };

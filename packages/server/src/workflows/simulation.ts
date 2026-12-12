@@ -1,21 +1,11 @@
 import { simulate, type ItemType, type Simulation } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
-import { Problem } from "../problem.js";
+import { pick } from "../problem.js";
 import type { Workflows } from "./workflows.js";
 
 export type SimulationRequest = { from: string; to: string; actor: string; owner?: string; itemType: ItemType; version?: number };
 /** `destinations`: where the workflow lets an item go from that State, so that a refusal also says what is possible. */
 export type SimulationAnswer = Simulation & { version: number; destinations: string[] };
-
-/** Finds by id or by name, ignoring case. A name that fits nothing, or two things, is refused with the names that exist. */
-export function pick<T extends { id: string; name: string }>(items: readonly T[], wanted: string, what: "state" | "actor"): T {
-  const same = (name: string) => name.trim().toLowerCase() === wanted.trim().toLowerCase();
-  const found = items.filter((x) => x.id === wanted);
-  const matches = found.length > 0 ? found : items.filter((x) => same(x.name));
-  if (matches.length === 1) return matches[0];
-  const names = items.map((x) => x.name).join(", ");
-  throw new Problem(422, `unknown-${what}`, `Unknown ${what}`, matches.length > 1 ? `More than one ${what} is called "${wanted}". Use its id.` : `There is no ${what} "${wanted}". Choose one of: ${names}.`);
-}
 
 /** Answers with the same rules the editor uses: both call `simulate` of shared. It writes nothing. */
 export const createSimulation = (workflows: Workflows, actors: ReturnType<typeof createActors>) =>

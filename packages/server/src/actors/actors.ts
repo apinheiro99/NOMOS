@@ -2,8 +2,7 @@ import type pg from "pg";
 import { ActorDirectory, type Actor, type Permission } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
-import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
-import { pick } from "../workflows/simulation.js";
+import { Problem, parseInput, pick, projectNotFound, revisionConflict } from "../problem.js";
 
 export const createActors = (pool: pg.Pool) => ({
   async get(projectId: string): Promise<ActorDirectory> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ItemType, NewProject, WorkflowDocument } from "@nomos/shared";
+import { ActorDirectory, ItemType, NewProject, WorkflowDocument } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -55,4 +55,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
     { project_id, actor: administrator, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await actors.agent(a.project_id, a.actor, "administer")).name)));
   server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));
+  server.tool("nomos_save_actors", "Replace the list of people and agents of a project, with their permissions and the default actor of each item type. Read it with nomos_list_actors, change what you need and send everything back. It fails if the list changed after the revision you read.",
+    { project_id, actor: administrator, revision: version.describe("Revision you read"), actors: ActorDirectory.shape.actors, defaults: ActorDirectory.shape.defaults },
+    (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults }, a.revision, (await actors.agent(a.project_id, a.actor, "administer")).name)));
 }
