@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -65,17 +65,23 @@ test("publish: an older pipeline can never overwrite a newer publication", async
   assert.equal(run(github, "rev-parse", "refs/heads/main"), newer);
 });
 
-test("deploy contract: pipeline has five stages and the Docker image embeds release version + commit", async () => {
-  const { readFileSync } = await import("node:fs");
-  const root = path.resolve(import.meta.dirname, "../..");
-  const ci = readFileSync(path.join(root, ".gitlab-ci.yml"), "utf8");
-  const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
-  assert.match(ci, /stages:\s*\n\s*- validate\s*\n\s*- tag\s*\n\s*- release\s*\n\s*- publish\s*\n\s*- deploy/);
-  assert.match(ci, /"Deploy Image Contract":/);
-  assert.match(ci, /NOMOS_BUILD="\$BUILD_VERSION"/);
-  assert.match(ci, /NOMOS_BUILD_COMMIT="\$BUILD_COMMIT"/);
-  assert.match(dockerfile, /ARG NOMOS_BUILD=dev/);
-  assert.match(dockerfile, /ARG NOMOS_BUILD_COMMIT=/);
-  assert.match(dockerfile, /org\.opencontainers\.image\.version=\$NOMOS_BUILD/);
-  assert.match(dockerfile, /org\.opencontainers\.image\.revision=\$NOMOS_BUILD_COMMIT/);
+test("delivery contract: no host is touched unless deployment is enabled, and production comes after the staging E2E", () => {
+  const ci = readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");
+  const job = (name: string) => ci.split(`\n${name}:\n`)[1].split(/\n(?=[".\w])/)[0];
+  assert.deepEqual(/^stages:\n((?: {2}- .*\n)+)/m.exec(ci)![1].match(/\w+/g), ["validate", "tag", "release", "deploy_staging", "verify_staging", "e2e_staging", "deploy_production"]);
+  assert.match(job(".delivery"), /\$NOMOS_DEPLOY_ENABLED == "1"/);
+  for (const name of [".staging", ".production"]) assert.match(job(name), /extends: \.delivery/);
+  for (const name of ["Deploy Staging", "Staging Gate", "Staging E2E"]) assert.match(job(`"${name}"`), /extends: \.staging/);
+  assert.match(job('"Deploy Production"'), /extends: \.production[\s\S]*job: "Staging E2E"/);
+  const rollback = job('"Rollback Production"');
+  assert.match(rollback, /extends: \.production[\s\S]*\$NOMOS_DEPLOY_ENABLED == "1"'\n\s+when: manual\n\s+allow_failure: true/);
+  assert.equal(ci.match(/remote-deploy\.ts/g)!.length, 3);
+});
+
+test("delivery contract: every image is pinned by digest, and CI tests the PostgreSQL that is deployed", () => {
+  const read = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../..", file), "utf8");
+  const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
+  assert.equal(images.length, 3);
+  for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
+  assert.ok(read(".gitlab-ci.yml").includes(images.find((image) => image.startsWith("postgres:"))!));
 });
