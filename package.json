@@ -1,14 +1,12 @@
 {
   "name": "nomos",
   "version": "1.0.0",
-  "description": "NOMOS \u2014 deterministic workflow governance for humans and AI agents with pluggable connectors",
+  "description": "NOMOS — deterministic workflow governance for humans and AI agents with pluggable connectors",
   "type": "module",
   "main": "dist/nomos/index.js",
   "bin": {
     "nomos": "dist/nomos/index.js",
-    "nomos-http": "dist/nomos/http-index.js",
-    "taiga-mcp": "dist/index.js",
-    "taiga-mcp-governance": "dist/governance-cli.js"
+    "nomos-http": "dist/nomos/http-index.js"
   },
   "files": [
     "dist"
@@ -17,8 +15,6 @@
     "build": "tsc",
     "start": "node dist/nomos/index.js",
     "dev": "tsx src/nomos/index.ts",
-    "auth:keygen": "node scripts/auth-keygen.ts",
-    "gitgate": "node ../gitgate/bin/gitgate.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=120000 \"test/*.test.ts\"",
     "check:public-surface": "node scripts/public-surface.ts",
@@ -28,9 +24,7 @@
     "start:nomos": "node dist/nomos/index.js",
     "dev:nomos": "tsx src/nomos/index.ts",
     "start:nomos:http": "node dist/nomos/http-index.js",
-    "prototype": "node scripts/prototype-server.mjs",
-    "start:legacy": "node dist/index.js",
-    "dev:legacy": "tsx src/index.ts"
+    "prototype": "node scripts/prototype-server.mjs"
   },
   "keywords": [
     "nomos",

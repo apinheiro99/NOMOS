@@ -298,6 +298,12 @@ Exemplos:
 ---
 
 
+### P11 — Sem duplicação (regra inviolável)
+
+Cada objeto canônico tem uma única responsabilidade e é reutilizado. Nunca dois componentes fazendo a mesma coisa; nunca uma função nova quando já existe uma reutilizável. Antes de criar, procurar o que já existe.
+
+---
+
 ## 3A. Visões arquiteturais — Mermaid
 
 Os diagramas abaixo são visões normativas da arquitetura aprovada. O texto continua sendo a fonte de verdade quando uma ferramenta de renderização não suportar algum detalhe Mermaid.

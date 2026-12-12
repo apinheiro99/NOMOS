@@ -64,44 +64,17 @@ default:
   script:
     - node scripts/ci-gate.ts "Type Check" npm run typecheck
 
-# The suite is split in three named groups so the jobs run in parallel instead of one ~2 minute job.
 .tests:
   extends:
     - .branch-push-only
     - .validation-summary
   stage: validate
 
-"Tests: Workflow":
+"Tests":
   extends: .tests
   script:
     - npm run build
-    - 'node scripts/ci-gate.ts "Tests: Workflow" node scripts/run-tests.ts workflow'
-
-"Tests: Tools":
-  extends: .tests
-  script:
-    - npm run build
-    - 'node scripts/ci-gate.ts "Tests: Tools" node scripts/run-tests.ts tools'
-
-"Tests: Core":
-  extends: .tests
-  script:
-    - npm run build
-    - 'node scripts/ci-gate.ts "Tests: Core" node scripts/run-tests.ts core'
-
-# The policy database tests run against their own PostgreSQL service container: no external server and no secret. The password below belongs
-# to a container that exists only for this job. Each test file creates and drops its own taiga_test_ database.
-"Tests: Policy DB":
-  extends: .tests
-  services:
-    - name: postgres:19
-      alias: postgres
-  variables:
-    POSTGRES_HOST_AUTH_METHOD: trust
-    DATABASE_URL: postgresql://postgres@postgres:5432/postgres
-  script:
-    - npm run build
-    - 'node scripts/ci-gate.ts "Tests: Policy DB" node scripts/run-tests.ts db'
+    - 'node scripts/ci-gate.ts "Tests" npm test'
 
 "Package Check":
   extends:
@@ -165,10 +138,7 @@ ci-tag-red:
     - "Public Release Check"
     - "Lint"
     - "Type Check"
-    - "Tests: Workflow"
-    - "Tests: Tools"
-    - "Tests: Core"
-    - "Tests: Policy DB"
+    - "Tests"
     - "Package Check"
     - "Release Check"
   script:

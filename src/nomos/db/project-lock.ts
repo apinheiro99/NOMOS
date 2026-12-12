@@ -1,6 +1,6 @@
 import pg from "pg";
 
-// A project's policy is changed by one process at a time. The lock is a PostgreSQL session advisory lock on the project id.
+// A project is changed by one process at a time. The lock is a PostgreSQL session advisory lock on the project id.
 export class ProjectLockBusyError extends Error {
   constructor(public readonly projectId: string) {
     super(`project ${projectId} is being changed by another request`);
@@ -16,11 +16,11 @@ const limit = (name: string, fallback: number): number => {
 };
 
 // Bounded pool and timeouts: a slow or unreachable database fails the request, it never hangs it. The three operational limits are set by
-// TAIGA_MCP_DB_POOL_MAX, TAIGA_MCP_DB_CONNECT_TIMEOUT_MS and TAIGA_MCP_DB_STATEMENT_TIMEOUT_MS; the defaults are the previous constants.
-export function createPool(connectionString: string, max = limit("TAIGA_MCP_DB_POOL_MAX", 10)): pg.Pool {
-  const pool = new pg.Pool({ connectionString, max, connectionTimeoutMillis: limit("TAIGA_MCP_DB_CONNECT_TIMEOUT_MS", 5_000), idleTimeoutMillis: 30_000, statement_timeout: limit("TAIGA_MCP_DB_STATEMENT_TIMEOUT_MS", 10_000) });
+// NOMOS_DB_POOL_MAX, NOMOS_DB_CONNECT_TIMEOUT_MS and NOMOS_DB_STATEMENT_TIMEOUT_MS; the defaults are the previous constants.
+export function createPool(connectionString: string, max = limit("NOMOS_DB_POOL_MAX", 10)): pg.Pool {
+  const pool = new pg.Pool({ connectionString, max, connectionTimeoutMillis: limit("NOMOS_DB_CONNECT_TIMEOUT_MS", 5_000), idleTimeoutMillis: 30_000, statement_timeout: limit("NOMOS_DB_STATEMENT_TIMEOUT_MS", 10_000) });
   // An idle connection that the server closed is dropped by the pool; without a listener Node would treat the event as a crash.
-  pool.on("error", (e) => process.stderr.write(`policy pool: idle connection lost: ${e.message}\n`));
+  pool.on("error", (e) => process.stderr.write(`nomos pool: idle connection lost: ${e.message}\n`));
   return pool;
 }
 
