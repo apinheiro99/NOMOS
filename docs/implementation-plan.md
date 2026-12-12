@@ -415,12 +415,12 @@ Workspace:
 
 ### F3 — Editor mockado
 
-- [ ] documento de workflow e validação em `shared`;
-- [ ] reducer + desfazer/refazer, com testes de propriedade simples (desfazer tudo volta ao início; refazer tudo volta ao fim);
-- [ ] canvas, paleta, inspetor, Problems;
-- [ ] Simulate, excluir com prévia;
-- [ ] autosave e conflito via cenário do mock;
-- [ ] jornada completa só com teclado.
+- [x] documento de workflow e validação em `shared`;
+- [x] reducer + desfazer/refazer, com testes de propriedade simples (desfazer tudo volta ao início; refazer tudo volta ao fim);
+- [x] canvas, paleta, inspetor, Problems;
+- [x] Simulate, excluir com prévia;
+- [x] autosave e conflito via cenário do mock;
+- [x] jornada completa só com teclado.
 
 **Aceite:** partindo do projeto vazio, desenhar To Do → In Progress → Done com volta, colocar `Owner Required`, simular um `ALLOW` e um `DENY` e desfazer tudo — com mouse e, em outro teste, só com teclado.
 

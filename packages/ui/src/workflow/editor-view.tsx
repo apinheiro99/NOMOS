@@ -1,0 +1,192 @@
+import { hasErrors, validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
+import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useApi } from "../api/context.ts";
+import { Dialog } from "../components/dialog.tsx";
+import { Icon } from "../components/icons.tsx";
+import { useToast } from "../components/toast.tsx";
+import { Badge, Button, messageOf } from "../components/ui.tsx";
+import { newId } from "../new-id.ts";
+import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
+import { DraftSaver, type SaveStatus } from "./draft-saver.ts";
+import { editorReducer, freeSpot, startHistory, touches, type Edit } from "./editor.ts";
+import { Inspector } from "./inspector.tsx";
+import { Palette, droppedTool } from "./palette.tsx";
+import { SimulationPanel } from "./simulation-panel.tsx";
+import "./workflow.css";
+
+const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
+
+type Props = {
+  project: Project;
+  version: WorkflowVersion;
+  directory: ActorDirectory;
+  /** The server stored a new revision (or a new draft). */
+  onSaved: (version: WorkflowVersion) => void;
+  onReload: () => void;
+  /** Rendered at the end of the toolbar, once the draft is saved and has no errors. */
+  activate: (version: WorkflowVersion, ready: boolean) => ReactNode;
+};
+
+export function EditorView({ project, version: opened, directory, onSaved, onReload, activate }: Props) {
+  const api = useApi();
+  const toast = useToast();
+  const [history, dispatch] = useReducer(editorReducer, opened.document, startHistory);
+  const document = history.present;
+  const [selection, setSelection] = useState<Target | null>(null);
+  const [tab, setTab] = useState<"problems" | "simulation">("problems");
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [save, setSave] = useState<{ status: SaveStatus; version: WorkflowVersion }>({ status: "saved", version: opened });
+  const saver = useRef<DraftSaver | null>(null);
+  const saved = useRef(onSaved);
+  useEffect(() => { saved.current = onSaved; });
+
+  useEffect(() => {
+    const current = new DraftSaver({
+      api: api.workflows, projectId: project.id, version: opened,
+      onChange: (status, version) => {
+        setSave({ status, version });
+        if (status === "saved") saved.current(version);
+      },
+    });
+    saver.current = current;
+    const online = () => void current.flush();
+    addEventListener("online", online);
+    return () => { removeEventListener("online", online); current.dispose(); };
+    // One saver per opened version: it follows the revisions by itself from there.
+    // `opened` changes identity on every save, and must not restart it.
+  }, [api, project.id]);
+
+  useEffect(() => { saver.current?.push(document); }, [document]);
+  useEffect(() => {
+    // On the window: an undo can remove the focused control, and the next one must still work.
+    const shortcuts = (e: globalThis.KeyboardEvent) => {
+      const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
+      const key = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y") || typing || window.document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      dispatch({ type: key === "y" || e.shiftKey ? "redo" : "undo" });
+    };
+    addEventListener("keydown", shortcuts);
+    return () => removeEventListener("keydown", shortcuts);
+  }, []);
+  useEffect(() => {
+    if (save.status === "saved") return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [save.status]);
+
+  const problems = useMemo(() => validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id) }), [document, project]);
+  const broken = useMemo(() => new Set(problems.flatMap((p) => (p.severity === "error" && p.target ? [p.target.id] : []))), [problems]);
+  // After an undo the selected item may not exist anymore.
+  const selected = selection && (selection.type === "state" ? document.states : document.transitions).some((x) => x.id === selection.id) ? selection : null;
+
+  const edit = (e: Edit) => dispatch(e);
+  const addState = (at: { x: number; y: number }) => {
+    const id = newId();
+    edit({ type: "add-state", id, ...at });
+    setSelection({ type: "state", id });
+  };
+  const connect = (from: string, to: string) => {
+    const existing = document.transitions.find((t) => t.from === from && t.to === to);
+    if (existing) toast("This Transition already exists");
+    const id = existing?.id ?? newId();
+    if (from === to) return toast("A State cannot move to itself");
+    edit({ type: "connect", id, from, to });
+    setSelection({ type: "transition", id });
+  };
+  const addPill = (pill: Pill, transitionId: string) => {
+    edit({ type: "add-pill", transitionId, kind: pill.kind, use: { id: newId(), pill: pill.id, version: pill.version, params: {} } });
+    setSelection({ type: "transition", id: transitionId });
+  };
+  const addPillToSelected = (pill: Pill) => { if (selected?.type === "transition") addPill(pill, selected.id); };
+  const requestDelete = () => {
+    if (selected?.type === "transition") edit({ type: "remove-transition", id: selected.id });
+    else if (selected) setDeleting(selected.id);
+  };
+  const errors = problems.filter((p) => p.severity === "error").length;
+  return (
+    <div className="editor">
+      <div className="toolbar">
+        <p className="row"><strong>{save.version.status === "draft" ? "Draft" : "Active"} v{save.version.number}</strong><span role="status" aria-label="Save status" className="muted">{STATUS[save.status]}</span></p>
+        <Button weight="tertiary" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" />Undo</Button>
+        <Button weight="tertiary" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" />Redo</Button>
+        <Button onClick={() => setTab("simulation")}>Simulate</Button>
+        {activate(save.version, save.status === "saved" && save.version.status === "draft" && !hasErrors(problems))}
+        {save.status === "conflict" && (
+          <div className="banner" role="alert">
+            <Icon name="warning" />
+            <div>Someone else changed this draft. Your work is still here and nothing was overwritten.</div>
+            <Button onClick={() => void saver.current?.keepAsNewDraft().then(() => toast("Your work is now a new draft"), (e: unknown) => toast(messageOf(e)))}>Keep mine as a new draft</Button>
+            <Button weight="destructive" onClick={onReload}>Discard mine and reload</Button>
+          </div>
+        )}
+      </div>
+
+      <div className="workbench">
+        <Palette capabilities={project.capabilities} canAddPill={selected?.type === "transition"} onAddState={() => addState(freeSpot(document))} onAddPill={addPillToSelected} />
+        <WorkflowCanvas
+          document={document} selected={selected} broken={broken} onSelect={setSelection} onMove={(moves) => edit({ type: "move-states", moves })} onConnect={connect} onDelete={requestDelete}
+          onDropTool={(data, at, transitionId) => {
+            const tool = droppedTool(data);
+            if (tool?.kind === "state") addState(at);
+            else if (tool && transitionId) addPill(tool.pill, transitionId);
+            else if (tool) toast(`Drop ${tool.pill.name} on a Transition`);
+          }}
+        />
+        <Inspector document={document} project={project} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} />
+      </div>
+
+      <section className="drawer" aria-label="Checks">
+        <Tabs current={tab} onChange={setTab} tabs={{ problems: `Problems (${problems.length})`, simulation: "Simulation" }} />
+        <div role="tabpanel" id="checks-panel" aria-label={tab === "problems" ? "Problems" : "Simulation"} tabIndex={0}>
+          {tab === "simulation" ? <SimulationPanel document={document} directory={directory} /> : problems.length === 0 ? <p className="muted">No problems. This workflow can be activated.</p> : (
+            <ul className="problems">
+              {problems.map((p, i) => (
+                <li key={i} className="row">
+                  <Badge tone={p.severity === "error" ? "bad" : "warn"}>{p.severity === "error" ? "Error" : "Warning"}</Badge>
+                  {p.target ? <Button weight="tertiary" onClick={() => setSelection(p.target)}>{p.message}</Button> : <span>{p.message}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {errors > 0 && <p className="sr-only" role="status">{errors} {errors === 1 ? "error blocks" : "errors block"} activation</p>}
+      </section>
+
+      {deleting && (
+        <Dialog title={`Delete ${document.states.find((s) => s.id === deleting)?.name}?`} onClose={() => setDeleting(null)}>
+          <DeletePreview names={document.transitions.filter((t) => touches(t, deleting)).map((t) => `${document.states.find((s) => s.id === t.from)?.name} → ${document.states.find((s) => s.id === t.to)?.name}`)} />
+          <footer>
+            <Button autoFocus onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button weight="destructive" onClick={() => { edit({ type: "remove-state", id: deleting }); setDeleting(null); }}>Delete State</Button>
+          </footer>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+const DeletePreview = ({ names }: { names: string[] }) => (
+  <div className="body">
+    <p>{names.length === 0 ? "Nothing else is affected." : "These Transitions go with it, with their Guards and Effects:"}</p>
+    {names.length > 0 && <ul className="list">{names.map((n) => <li key={n}>{n}</li>)}</ul>}
+    <p className="muted">You can undo this.</p>
+  </div>
+);
+
+function Tabs<T extends string>({ current, onChange, tabs }: { current: T; onChange: (tab: T) => void; tabs: Record<T, string> }) {
+  const ids = Object.keys(tabs) as T[];
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    const next = (ids.indexOf(current) + step + ids.length) % ids.length;
+    onChange(ids[next]);
+    (e.currentTarget.children[next] as HTMLElement).focus();
+  };
+  return (
+    <div className="tabs" role="tablist" aria-label="Checks" onKeyDown={move}>
+      {ids.map((id) => <button key={id} type="button" role="tab" aria-selected={id === current} aria-controls="checks-panel" tabIndex={id === current ? 0 : -1} onClick={() => onChange(id)}>{tabs[id]}</button>)}
+    </div>
+  );
+}

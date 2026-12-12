@@ -1,0 +1,31 @@
+.editor { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--s-3); height: calc(100vh - 124px); min-height: 600px; }
+.editor > .toolbar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.toolbar > :first-child { margin-right: auto; }
+.workbench { display: grid; grid-template-columns: 200px minmax(0, 1fr) 280px; min-height: 0; border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); overflow: hidden; }
+.palette, .inspector { min-height: 0; padding: var(--s-4); overflow-y: auto; }
+.palette { border-right: 1px solid var(--c-border); }
+.inspector { border-left: 1px solid var(--c-border); }
+.inspector .button { white-space: normal; }
+.tool { display: flex; align-items: center; gap: var(--s-2); padding: 7px 10px; border: 1px dashed var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); cursor: grab; list-style: none; }
+.tool[draggable="false"] { cursor: default; color: var(--c-muted); }
+.tool.guard, h3.guard, .pill-card.guard strong { color: var(--c-guard); }
+.tool.effect, h3.effect, .pill-card.effect strong { color: var(--c-effect); }
+details > div { padding: var(--s-3) var(--s-1) 0; }
+.pill-card { padding: var(--s-3); border: 1px solid var(--c-border); border-radius: var(--radius-s); background: var(--c-elevated); }
+.drawer { padding: var(--s-3) var(--s-4); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); }
+.drawer [role="tabpanel"] { max-height: 190px; margin-top: var(--s-2); overflow-y: auto; }
+.tabs { display: flex; gap: var(--s-2); }
+.tabs button { padding: var(--s-1) var(--s-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--c-muted); font-weight: 600; cursor: pointer; }
+.tabs button[aria-selected="true"] { border-color: var(--c-accent); color: var(--c-text); }
+.problems button { text-align: left; }
+.simulation { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-5); }
+.simulation form { align-items: end; }
+.simulation .field { flex: 1 1 130px; }
+@media (max-width: 1100px) {
+  .workbench { grid-template-columns: 170px minmax(0, 1fr) 240px; }
+  .simulation { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 820px) {
+  .editor { height: auto; }
+  .workbench { grid-template: auto 420px auto / minmax(0, 1fr); }
+}

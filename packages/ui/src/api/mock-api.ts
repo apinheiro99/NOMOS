@@ -83,7 +83,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
           id: newId(), name, connector: "taiga", connectorProject, statuses: source.statuses, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
         const states = start === "blank" ? [] : source.statuses.map((s, i): WorkflowState => ({
-          id: newId(), name: s.name, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 300, y: 160,
+          id: newId(), name: s.name, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 240, y: 160,
         }));
         const created: ProjectData = { project, versions: [], directory: emptyDirectory(), audit: [], drift: null };
         addVersion(created, { ...emptyWorkflow(), states }, null);
