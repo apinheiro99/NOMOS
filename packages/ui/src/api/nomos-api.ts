@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, Drift, NewProject, Project,
+  ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, CreatedAgentToken, Drift, NewProject, Project,
   StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -28,6 +28,13 @@ export interface NomosApi {
     get(projectId: string): Promise<ActorDirectory>;
     /** Rejects with 412 when the directory changed since it was read. */
     save(projectId: string, directory: ActorDirectory): Promise<ActorDirectory>;
+  };
+  /** The agents that may call MCP, each with its own token. */
+  agents: {
+    list(): Promise<AgentToken[]>;
+    /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
+    create(name: string): Promise<CreatedAgentToken>;
+    revoke(id: string): Promise<AgentToken>;
   };
   activations: {
     plan(projectId: string, number: number): Promise<ActivationPlan>;

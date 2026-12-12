@@ -1,9 +1,9 @@
-import { ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, Drift, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, CreatedAgentToken, Drift, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
 
-type Send = { method?: "POST" | "PUT"; body?: unknown; revision?: number; key?: string };
+type Send = { method?: "POST" | "PUT" | "DELETE"; body?: unknown; revision?: number; key?: string };
 
 /** The real backend. `origin` is only for tests, a browser uses its own. */
 export function createHttpApi(origin = ""): NomosApi {
@@ -43,6 +43,11 @@ export function createHttpApi(origin = ""): NomosApi {
     actors: {
       get: (id) => call(ActorDirectory, `${of(id)}/actors`),
       save: (id, { revision, ...body }) => call(ActorDirectory, `${of(id)}/actors`, { method: "PUT", body, revision }),
+    },
+    agents: {
+      list: () => call(z.array(AgentToken), "/agents"),
+      create: (name) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name } }),
+      revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
     },
     activations: {
       plan: (id, number) => call(ActivationPlan, `${of(id)}/workflow-versions/${number}/activation-plan`),

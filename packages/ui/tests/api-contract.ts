@@ -79,6 +79,18 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.ok(!JSON.stringify(status).includes(login.password));
   });
 
+  test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
+    const api = await create();
+    const { token, ...agent } = await api.agents.create("Claude");
+    assert.ok(token.length > 20);
+    assert.deepEqual(await api.agents.list(), [agent]);
+    await rejectsWith(409, () => api.agents.create("claude"));
+    await api.agents.revoke(agent.id);
+    assert.deepEqual(await api.agents.list(), []);
+    await rejectsWith(404, () => api.agents.revoke(agent.id));
+    assert.notEqual((await api.agents.create("Claude")).token, token);
+  });
+
   test(`${name}: the template is edited once per revision and a new project is born from it`, options, async () => {
     const api = await create();
     const stored = await api.template.get();

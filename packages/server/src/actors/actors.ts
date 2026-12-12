@@ -12,8 +12,7 @@ export const createActors = (pool: pg.Pool) => ({
   },
 
   /**
-   * Who is calling through MCP. Every agent shares one token, so the caller says its name: it may be an agent of the project, never a person.
-   * Otherwise any agent would get the permissions of the Product Owner by asking in their name. People act in the UI.
+   * The agent of the project with this name, with the permission the action needs. Never a person: people act in the UI.
    */
   async agent(projectId: string, name: string, permission?: Permission): Promise<Actor> {
     const actor = pick((await this.get(projectId)).actors, name, "actor");

@@ -9,7 +9,7 @@ import { createPool } from "./db/project-lock.js";
 import { createNomosServer } from "./server.js";
 import { createUseCases, type UseCases } from "./use-cases.js";
 
-export type Nomos = { mcpServer: () => Promise<McpServer>; pool?: pg.Pool; useCases?: UseCases };
+export type Nomos = { mcpServer: (caller?: string) => Promise<McpServer>; pool?: pg.Pool; useCases?: UseCases };
 
 /** NOMOS with everything wired, the same over HTTP and stdio. The login of the Connector lives in the database, so without one there is no Connector. */
 export async function composeNomos(databaseUrl: string | undefined): Promise<Nomos> {
@@ -21,6 +21,6 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
   const useCases = createUseCases(pool, taigaProjectSource(taiga), settings);
   await useCases.templates.get(); // the database is born with the template
   // Without a login there is nothing to offer: the Taiga tools appear once it is connected.
-  const mcpServer = async () => createNomosServer((await settings.read()) ? [createTaigaConnector(await taiga())] : [], useCases);
+  const mcpServer = async (caller?: string) => createNomosServer((await settings.read()) ? [createTaigaConnector(await taiga())] : [], useCases, caller);
   return { mcpServer, pool, useCases };
 }

@@ -136,6 +136,35 @@ test("the Connector is connected from Config, and a refused account changes noth
   await expect(connection).toContainText("https://taiga.example.org · account helper");
 });
 
+test("an agent token is created in Config, shown once and revoked", async ({ page }) => {
+  await page.goto("/#/config");
+  const panel = page.getByRole("region", { name: "Agents that use MCP" });
+  await expect(panel).toContainText("No agent has its own token yet");
+  const submit = async (name: string) => {
+    await page.getByRole("textbox", { name: /^Agent/ }).fill(name);
+    await page.getByRole("button", { name: "Create token" }).click();
+  };
+  const open = panel.getByRole("button", { name: "New token" });
+  await open.click();
+  await submit(" ");
+  await expect(page.getByRole("dialog")).toContainText("Enter the name of the agent");
+  await submit("Claude");
+  const shown = page.getByRole("dialog", { name: "Token of Claude" });
+  await expect(shown.getByLabel("Token", { exact: true })).toHaveValue(/^nomos_/);
+  await expectAccessible(page);
+  await shown.getByRole("button", { name: "I copied it" }).click();
+  await expect(panel.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByLabel("Token", { exact: true })).toHaveCount(0);
+  await open.click();
+  await submit("claude");
+  await expect(page.getByRole("alert")).toContainText("already has a token");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await panel.getByRole("button", { name: "Revoke the token of Claude" }).click();
+  await page.getByRole("button", { name: "Revoke token" }).click();
+  await expect(page.getByText("Token of Claude revoked")).toBeVisible();
+  await expect(panel).toContainText("No agent has its own token yet");
+});
+
 test("the template is edited in Config and the next project is born from it, ready to activate", async ({ page }) => {
   await page.goto("/#/config");
   const panel = page.getByRole("region", { name: "Project template" });
