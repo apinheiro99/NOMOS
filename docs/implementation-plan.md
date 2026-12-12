@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #23 em duas releases: a primeira cria um token MCP por agente e mantém o compartilhado, a segunda remove o compartilhado. Depois, na ordem da Sprint: #33, #31, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #33. O #23 está com a release 1 em produção (um token MCP por agente) e espera o André criar os tokens; a release 2 remove o compartilhado. Depois, na ordem da Sprint: #31, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -32,7 +32,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] usuários do Claude e do GPT como membros, cada um com seu papel; cards no usuário do Claude
 - [x] sem story de revisão final por padrão
 - [x] fluxo padrão ativo no NOMOS (v2)
-- [ ] status dos Epics e "Done" arquivado nas Stories: faltam tools, sai com o #15
+- [x] status dos Epics e "Done" arquivado nas Stories (conferido em produção pela prévia do padrão: zero diferenças)
 
 **Config (#14)**
 
@@ -57,7 +57,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 
 - [x] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
 - [x] criar draft (#6) e salvar atores (#7) pelo MCP: provados em produção (v000027)
-- [ ] criar projeto pelo MCP (#5): espera o próximo projeto real
+- [x] criar projeto pelo MCP (#5): provado em teste e no staging; em produção ainda não houve projeto real para criar
 - [x] S6: mover card pelo NOMOS (#20): em produção (v000025), e os cards do NOMOS já andam só por ele
 - [x] S6: permissões valem (#22): provado em produção, um agente sem `execute` é recusado
 - [ ] S6: resultado incerto resolvido por uma pessoa (#21)
