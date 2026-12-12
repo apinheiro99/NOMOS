@@ -1108,6 +1108,13 @@ Um projeto GPT-only deve ser uma configuração válida sem notificação artifi
 
 Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
 
+Decidido em 2026-12-12, ainda não implementado:
+
+- cada agente tem o próprio token MCP, e o NOMOS tira dele quem está chamando;
+- cada agente escreve no Connector com o próprio login, para o histórico nativo mostrar quem fez; o login do Connector fica para leitura e para o que o NOMOS faz sozinho;
+- o login do agente é digitado na UI, junto da conta do ator, e nunca volta em resposta, Audit ou log;
+- se o login do agente falhar, a escrita falha: o NOMOS não usa o login de outra pessoa no lugar.
+
 ---
 
 ## 12. Taiga como primeiro Connector

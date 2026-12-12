@@ -4,11 +4,18 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: S6 (execução governada, story #8): #25 (artefato tipado em cada movimento), depois #27, #26, #28, #21, #24 e #23. #16 (barreira) provado em produção em 2026-12-12.** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: provar em produção #6, #7 e #22 (o Claude já tem a permissão de administrar). Depois, na ordem da Sprint: #30, #31, #23, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
 O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que nenhum pedido se perca; `#n` é o card. Só recebe `[x]` o que foi conferido funcionando.
+
+**Pedidos de 2026-12-12, à tarde**
+
+- [ ] a permissão `administer` passa a se chamar `administrator` em todo lugar (#30)
+- [ ] no staging ninguém mexe à mão: o agente que testa já nasce administrador e o E2E prova tudo (#31)
+- [ ] cada agente entra no Taiga com o próprio login, e o Taiga mostra quem fez; a senha é digitada na UI, junto da conta do ator (#32; antes, um token MCP por agente, #23)
+- [x] Human Decision só recebe card que precisa do André; o resto espera em Validation
 
 **Projeto NOMOS no Taiga, igual aos outros**
 
@@ -25,7 +32,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 
 - [x] sem card Server, conexão visível, login só no banco (em dev)
 - [x] em produção (v000023)
-- [ ] depois disso, apagar as variáveis `TAIGA_*` dos hosts e do repositório privado
+- [ ] depois disso, apagar as variáveis `TAIGA_*` dos hosts e do repositório privado (#29)
 
 **Padrão de projeto (#15): todo projeto nasce assim e pode ser alterado depois**
 
