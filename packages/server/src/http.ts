@@ -6,8 +6,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BuildInfo } from "@nomos/shared";
 import { createNomosServer } from "./server.js";
 import { createTaigaConnector } from "./connectors/taiga/connector.js";
+import { handleApi } from "./api.js";
+import type { Projects } from "./projects/projects.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
-import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
+import { refuseForgedWrite, sendJson, serveUi } from "./web.js";
 
 export type NomosHttpConfig = {
   host: string;
@@ -106,6 +108,7 @@ export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
   serverFactory: () => McpServer = () => createNomosServer([createTaigaConnector()]),
   checkDatabase?: () => Promise<unknown>,
+  projects?: Projects,
 ): Promise<Server> {
   const isAdmin = parseAllowlist(config.adminAllowFrom);
 
@@ -124,7 +127,7 @@ export function startNomosHttpServer(
     if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
     if (pathname.startsWith("/api/v1/")) {
       if (refuseForgedWrite(req, res)) return;
-      return sendProblem(res, 404, "not-found", "Not found", `There is no ${req.method} ${pathname} in this version of the API.`);
+      return void handleApi(projects, pathname, req, res);
     }
     void serveUi(config.uiRoot, pathname, req, res);
   });

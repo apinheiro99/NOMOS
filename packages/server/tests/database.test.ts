@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,26 +8,15 @@ import test from "node:test";
 import { migrate } from "../dist/db/migrate.js";
 import { createPool } from "../dist/db/project-lock.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
-import { connect, createTestDatabase, needsDatabase } from "./support/pg.ts";
+import { connect, needsDatabase, withDatabase } from "./support/pg.ts";
 
 const MIGRATIONS = path.resolve(import.meta.dirname, "../migrations");
-
-/** A database and a pool that are gone when the test ends. */
-async function withDatabase(fn: (pool: ReturnType<typeof createPool>, db: Awaited<ReturnType<typeof createTestDatabase>>) => Promise<void>) {
-  const db = await createTestDatabase();
-  const pool = createPool(db.url);
-  try {
-    await fn(pool, db);
-  } finally {
-    await pool.end();
-    await db.drop();
-  }
-}
+const ALL = readdirSync(MIGRATIONS).sort().map((file) => ({ name: path.basename(file, ".sql") }));
 
 test("migrations: servers that start together migrate an empty database once", needsDatabase, () => withDatabase(async (pool) => {
   await Promise.all([migrate(pool), migrate(pool), migrate(pool)]);
-  const { rows } = await pool.query("SELECT name FROM pgmigrations");
-  assert.deepEqual(rows, [{ name: "0001_projects" }]);
+  const { rows } = await pool.query("SELECT name FROM pgmigrations ORDER BY id");
+  assert.deepEqual(rows, ALL);
 }));
 
 test("migrations: an upgrade keeps the data, and the previous release still starts on the new schema", needsDatabase, () => withDatabase(async (pool) => {
@@ -65,7 +54,7 @@ test("the server migrates before it opens the port, then /readyz reports the dat
       server.once("exit", (code) => reject(new Error(`the server exited with ${code}`)));
     });
     const client = await connect(db.url);
-    assert.equal((await client.query("SELECT count(*)::int AS n FROM pgmigrations")).rows[0].n, 1);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM pgmigrations")).rows[0].n, ALL.length);
     await client.end();
     assert.equal((await (await fetch(`http://127.0.0.1:${port}/readyz`)).json()).database, "ok");
   } finally {
