@@ -4,7 +4,9 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: F0.**
+**NEXT: ligar o deploy (F2) e aprovar a UI (gate da F4).** F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
+
+Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`). **Não começar a S1 antes da aprovação da UI.**
 
 ---
 
@@ -55,10 +57,10 @@ Existe e funciona:
 - Connector Taiga com 243 tools + `nomos_info`, por stdio e Streamable HTTP (`packages/server/src/`);
 - UI completa em `packages/ui`, com dados demo;
 - `packages/server/src/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
-- CI: validate → tag → release → publish → deploy, onde o deploy só constrói, confere e apaga a imagem;
+- CI: validate → tag → release (com GitHub e prova da imagem); staging e produção escritos e desligados até `NOMOS_DEPLOY_ENABLED=1`;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: banco, Engine, API REST, deploy real, staging.
+Não existe: Engine, API REST, deploy real, staging. O banco sobe com a stack, mas nenhuma tela o usa antes da S1.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
@@ -360,6 +362,9 @@ Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando seg
 | `NOMOS_DEPLOY_KNOWN_HOSTS` | arquivo |
 | `NOMOS_PRIVATE_PATH`, `NOMOS_BIND` | texto |
 | `NOMOS_ADMIN_ALLOW_FROM` | texto; em staging inclui os runners |
+| `NOMOS_ALLOWED_HOSTS` | texto; nome usado no navegador, atrás do proxy |
+| `NOMOS_TUNNEL` | `on`/`off`; desligado por padrão |
+| `NOMOS_DEPLOY_ENABLED` | `1` liga os jobs de host; vale para todos os ambientes |
 
 Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
 
@@ -401,13 +406,13 @@ Workspace:
 
 ### F2 — Staging e produção
 
-- [ ] `deploy/prod/`: `compose.yaml`, `compose.tunnel.yaml`, `deploy.ts`, `entrypoint.ts`, `healthcheck.ts`;
-- [ ] adaptar `remote-deploy.ts`, `staging-gate.ts`, `staging-e2e` e seus testes;
-- [ ] PostgreSQL no ar desde já; primeira migration mínima; `/readyz` confere o banco;
+- [x] `deploy/prod/`: `compose.yaml`, `compose.tunnel.yaml`, `deploy.ts`, `build-image.ts` (`entrypoint.ts` e `healthcheck.ts` não foram necessários);
+- [x] adaptar `remote-deploy.ts`, `staging-gate.ts`, `staging-e2e` e seus testes;
+- [x] PostgreSQL na stack; primeira migration mínima; `/readyz` confere o banco;
 - [ ] diretórios e `.env` nos hosts; variáveis no GitLab;
-- [ ] pipeline completo de §6;
+- [ ] pipeline completo de §6 (escrito; os jobs de host só existem com `NOMOS_DEPLOY_ENABLED=1`, falta rodar de verdade);
 - [ ] primeiro deploy de produção com túnel desligado; ligar quando a chave for fornecida;
-- [ ] ensaiar em staging: deploy com server quebrado volta sozinho; rollback manual funciona; recriar containers preserva o banco.
+- [ ] ensaiar em staging: deploy com server quebrado volta sozinho; rollback manual funciona; recriar containers preserva o banco (os três passaram em Docker local com `npm run test:rehearsal`; falta staging).
 
 **Aceite:** push na `main` chega a produção sem intervenção; a UI mostra a versão da tag; `docker ps` mostra só os nomes de §6.3; três ensaios registrados.
 
@@ -491,6 +496,7 @@ Queda antes e depois do `PENDING`; timeout com e sem efeito aplicado; duas execu
 - Remover ator usado em Transition vira erro no editor e impede ativar.
 - `simulate` e o diff de versões moram em `shared`, para UI e server darem a mesma resposta.
 - Dados demo vivem na memória do navegador: recarregar a página volta ao exemplo original.
+- O teste "a conflict keeps the work" falhou uma vez localmente e passou nas 72 repetições seguintes; causa não encontrada. Se voltar na CI, guardar o trace.
 - `NOMOS_ALLOWED_HOSTS` foi criado: atrás de proxy com nome, o nome precisa estar na lista. Com o proxy na allowlist de rede, quem acessa o proxy acessa a UI.
 
 ---
