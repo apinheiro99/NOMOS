@@ -59,8 +59,12 @@ export const emptyWorkflow = (): WorkflowDocument => ({
   artifacts: [],
 });
 
+/** What a person calls a version. Blank means no name. */
+export const WorkflowName = z.object({ name: z.string().trim().max(60).nullable().transform((name) => name || null) });
+
 export const WorkflowVersion = z.object({
   number: z.number().int().positive(),
+  name: z.string().nullable(),
   status: z.enum(["draft", "active", "archived"]),
   /** Optimistic concurrency token: it changes on every save (ETag / If-Match). */
   revision: z.number().int().positive(),

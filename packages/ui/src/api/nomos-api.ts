@@ -23,6 +23,10 @@ export interface NomosApi {
     /** Rejects with 412 when `revision` is not the current one. */
     saveDraft(projectId: string, number: number, document: WorkflowDocument, revision: number): Promise<WorkflowVersion>;
     createDraft(projectId: string, document: WorkflowDocument, basedOn: number | null): Promise<WorkflowVersion>;
+    /** Any version, in force or not. Blank: no name. */
+    rename(projectId: string, number: number, name: string): Promise<WorkflowVersion>;
+    /** Rejects with 409 when the version is or was in force, or is the only one. */
+    deleteDraft(projectId: string, number: number): Promise<WorkflowVersion>;
   };
   actors: {
     get(projectId: string): Promise<ActorDirectory>;

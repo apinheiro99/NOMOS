@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, ItemType, NewProject, WorkflowDocument, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, ItemType, NewProject, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -63,6 +63,10 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     }));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, caller ?? AUTHOR)));
+  server.tool("nomos_rename_workflow", "Name a workflow version, in force or not. The workflow itself does not change.",
+    { project_id, actor: acting, version, name: WorkflowName.shape.name.describe("null: no name") }, (a) => answer(async () => workflows.rename(a.project_id, a.version, { name: a.name }, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_delete_draft", "Delete a workflow draft for good. A version that is or was in force cannot be deleted.",
+    { project_id, actor: acting, version }, (a) => answer(async () => workflows.deleteDraft(a.project_id, a.version, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));

@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #33. O #23 está com a release 1 em produção (um token MCP por agente) e espera o André criar os tokens; a release 2 remove o compartilhado. Depois, na ordem da Sprint: #31, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #37 (workflow de cada projeto: nome, renomear, editar antigos, apagar, limite). Depois, na ordem da Sprint: #32, #27, #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #33 está em produção e espera o André ver a Auditoria mudar sozinha. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -18,6 +18,8 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] as telas com dados que mudam se atualizam sozinhas, sem refresh, como no REACH; tela estática não precisa (#33)
 - [ ] o token do agente já sai copiado, com botão de copiar e o comando pronto para o Claude Code (#35)
 - [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
+- [ ] cada projeto com o próprio workflow e o próprio limite de cards ativos (NOMOS 3, REACH 1): dar nome, renomear, editar os antigos e apagar (#37)
+- [x] gastar menos tokens sem perder ritmo
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
 - [ ] um NOMOS novo percebe que nada está configurado e abre num guia de configuração, como o Resume Matcher; para depois (#36)
 - [ ] este arquivo deixa de guardar trabalho: o que está aberto passa para o Taiga, pelo NOMOS, e o Taiga vira a fonte de verdade e de execução (#34)
@@ -55,7 +57,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
 - [x] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): feito no projeto NOMOS em produção (v000025)
-- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; faltam o modelo de card com 9 seções (#26), o artefato em cada mudança de status (#25), o responsável que troca junto com o status (#27) e a Story que acompanha suas Tasks (#28)
+- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; o artefato em cada mudança de status está em produção (#25); faltam o modelo de card com 9 seções (#26), o responsável que troca junto com o status (#27) e a Story que acompanha suas Tasks (#28)
 
 **Depois, nesta ordem**
 

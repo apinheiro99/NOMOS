@@ -1,15 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-export type Route = { page: string; projectId: string | null };
+export type Route = { page: string; projectId: string | null; version: number | null };
 
-/** `#/workflow/gpt-only` → page and project. The project stays in the address, so reloading and sharing keep it. */
+/** `#/workflow/gpt-only/3` → page, project and, in the editor, the version. The project stays in the address, so reloading and sharing keep it. */
 export function parseRoute(hash: string): Route {
-  const [page = "", projectId = ""] = hash.replace(/^#\/?/, "").split("/");
-  return { page, projectId: projectId ? decodeURIComponent(projectId) : null };
+  const [page = "", projectId = "", version = ""] = hash.replace(/^#\/?/, "").split("/");
+  return { page, projectId: projectId ? decodeURIComponent(projectId) : null, version: /^[1-9]\d{0,8}$/.test(version) ? Number(version) : null };
 }
 
-export const hrefTo = (page: string, projectId?: string | null): string => `#/${page}${projectId ? `/${encodeURIComponent(projectId)}` : ""}`;
-export const navigate = (page: string, projectId?: string | null): void => { location.hash = hrefTo(page, projectId); };
+export const hrefTo = (page: string, projectId?: string | null, version?: number): string => `#/${page}${projectId ? `/${encodeURIComponent(projectId)}${version ? `/${version}` : ""}` : ""}`;
+export const navigate = (...to: Parameters<typeof hrefTo>): void => { location.hash = hrefTo(...to); };
 
 const subscribe = (notify: () => void) => {
   addEventListener("hashchange", notify);

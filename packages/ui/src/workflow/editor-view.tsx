@@ -118,7 +118,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   return (
     <div className="editor">
       <div className="toolbar">
-        <p className="row"><strong>{save.version.status === "draft" ? "Draft" : "Active"} v{save.version.number}</strong><span role="status" aria-label="Save status" className="muted">{STATUS[save.status]}</span></p>
+        <p className="row"><strong>{save.version.status === "draft" ? "Draft" : "Active"} v{save.version.number}</strong>{save.version.name && <span>{save.version.name}</span>}<span role="status" aria-label="Save status" className="muted">{STATUS[save.status]}</span></p>
         <Button weight="tertiary" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" />Undo</Button>
         <Button weight="tertiary" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" />Redo</Button>
         <Button onClick={() => setTab("simulation")}>Simulate</Button>
@@ -126,7 +126,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         {save.status === "conflict" && (
           <div className="banner" role="alert">
             <Icon name="warning" />
-            <div>Someone else changed this draft. Your work is still here and nothing was overwritten.</div>
+            <div>Someone else changed this draft or deleted it. Your work is still here and nothing was overwritten.</div>
             <Button onClick={() => void saver.current?.keepAsNewDraft().then(() => toast("Your work is now a new draft"), (e: unknown) => toast(messageOf(e)))}>Keep mine as a new draft</Button>
             <Button weight="destructive" onClick={onReload}>Discard mine and reload</Button>
           </div>

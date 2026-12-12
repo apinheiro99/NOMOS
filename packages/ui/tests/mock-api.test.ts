@@ -46,6 +46,7 @@ test("an uncertain effect is settled once", async () => {
 });
 
 test("routes survive ids that need escaping", () => {
-  assert.deepEqual(parseRoute(hrefTo("workflow", "a/b c")), { page: "workflow", projectId: "a/b c" });
-  assert.deepEqual(parseRoute(""), { page: "", projectId: null });
+  assert.deepEqual(parseRoute(hrefTo("workflow", "a/b c")), { page: "workflow", projectId: "a/b c", version: null });
+  assert.deepEqual(parseRoute(hrefTo("workflow", "a/b c", 3)), { page: "workflow", projectId: "a/b c", version: 3 });
+  assert.deepEqual(parseRoute(""), { page: "", projectId: null, version: null });
 });

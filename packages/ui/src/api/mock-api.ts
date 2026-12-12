@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
+  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
@@ -49,7 +49,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const contextOf = ({ project, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
   const addVersion = (p: ProjectData, document: WorkflowDocument, basedOn: number | null): WorkflowVersion => {
     const version: WorkflowVersion = {
-      number: Math.max(0, ...p.versions.map((v) => v.number)) + 1, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
+      number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
     };
     p.versions.unshift(version);
     return version;
@@ -101,6 +101,22 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         return Object.assign(version, { document: WorkflowDocument.parse(document), revision: revision + 1, author: "You", updatedAt: now() });
       }),
       createDraft: (projectId, document, basedOn) => answer(() => addVersion(find(projectId), document, basedOn)),
+      rename: (projectId, number, name) => answer(() => {
+        const p = find(projectId);
+        const version = Object.assign(findVersion(p, number), WorkflowName.parse({ name }));
+        record(p, { type: "configuration", summary: `Workflow v${number} renamed`, steps: [{ name: "Rename", outcome: "done", detail: version.name ?? "No name" }] });
+        return version;
+      }),
+      deleteDraft: (projectId, number) => answer(() => {
+        const p = find(projectId);
+        const version = findVersion(p, number);
+        if (version.status !== "draft") throw problem(409, "version-used", "This version cannot be deleted", "It is or was in force, so it stays in the history. Only drafts can be deleted.");
+        if (p.versions.length === 1) throw problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
+        p.versions = p.versions.filter((v) => v !== version).map((v) => (v.basedOn === number ? { ...v, basedOn: null } : v));
+        p.lastDeleted = Math.max(p.lastDeleted ?? 0, number);
+        record(p, { type: "configuration", summary: `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
+        return version;
+      }),
     },
     actors: {
       get: (projectId) => answer(() => find(projectId).directory),

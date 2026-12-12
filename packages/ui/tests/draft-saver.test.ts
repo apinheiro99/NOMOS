@@ -57,6 +57,18 @@ test("a conflict stops saving, keeps later edits and can become a new draft with
   assert.deepEqual(await stored(api, projectId), [6, 1]);
 });
 
+test("a draft deleted elsewhere keeps the work, which becomes a new draft", async () => {
+  const { api, saver, seen, version, projectId } = await setup();
+  await api.workflows.createDraft(projectId, version.document, version.number);
+  await api.workflows.deleteDraft(projectId, version.number);
+  saver.push(limit(version.document, 5));
+  await saver.flush();
+  assert.equal(seen.at(-1), "conflict");
+  await saver.keepAsNewDraft();
+  assert.equal(seen.at(-1), "saved");
+  assert.equal((await stored(api, projectId))[0], 5);
+});
+
 test("editing an active version starts a new draft and leaves the active one alone", async () => {
   const api = createMockApi();
   const active = (await api.workflows.versions("gpt-only")).find((v) => v.status === "active")!;

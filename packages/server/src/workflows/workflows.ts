@@ -1,21 +1,24 @@
 import type pg from "pg";
-import { WorkflowDocument, WorkflowVersion } from "@nomos/shared";
+import { WorkflowDocument, WorkflowName, WorkflowVersion } from "@nomos/shared";
+import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
 
-const COLUMNS = "number, status, revision, based_on, author, updated_at, activated_at, document";
+const COLUMNS = "number, name, status, revision, based_on, author, updated_at, activated_at, document";
 const toVersion = (row: Record<string, unknown>): WorkflowVersion => WorkflowVersion.parse({
-  number: row.number, status: row.status, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
+  number: row.number, name: row.name, status: row.status, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
   updatedAt: (row.updated_at as Date).toISOString(), activatedAt: (row.activated_at as Date | null)?.toISOString() ?? null,
 });
 export const versionImmutable = () => new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited or activated. Create a new draft from it.");
 const versionNotFound = (number: number) => new Problem(404, "version-not-found", "Version not found", `There is no version ${number} in this project.`);
 
-/** Adds a draft with the next number. The caller holds the project row, so two drafts never get the same one. */
+/** Adds a draft with the next number, never one already used, and the name of the version it starts from. The caller holds the project row, so two drafts never get the same one. */
 export async function insertDraft(client: pg.PoolClient, projectId: string, document: WorkflowDocument, basedOn: number | null, author: string): Promise<WorkflowVersion> {
   const { rows } = await client.query(
-    `INSERT INTO workflow_versions (project_id, number, status, based_on, author, document)
-     SELECT $1, coalesce(max(number), 0) + 1, 'draft', $2, $3, $4 FROM workflow_versions WHERE project_id = $1 RETURNING ${COLUMNS}`,
+    `INSERT INTO workflow_versions (project_id, number, name, status, based_on, author, document)
+     SELECT p.id, greatest(p.last_deleted_version, (SELECT coalesce(max(number), 0) FROM workflow_versions WHERE project_id = p.id)) + 1,
+       (SELECT name FROM workflow_versions WHERE project_id = p.id AND number = $2), 'draft', $2, $3, $4
+     FROM projects p WHERE p.id = $1 RETURNING ${COLUMNS}`,
     [projectId, basedOn, author, JSON.stringify(document)],
   );
   return toVersion(rows[0]);
@@ -23,6 +26,20 @@ export async function insertDraft(client: pg.PoolClient, projectId: string, docu
 
 /** The use cases of workflow versions, shared by the API and MCP. A draft may be incomplete: only its shape is checked here, its rules on activation. */
 export function createWorkflows(pool: pg.Pool) {
+  /** Runs alone in the project: a draft, an activation and a deletion never happen at once. */
+  async function locked<T>(projectId: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    try {
+      return await withTransaction(client, async () => {
+        const { rowCount } = await client.query("SELECT 1 FROM projects WHERE id::text = $1 FOR UPDATE", [projectId]);
+        if (rowCount === 0) throw projectNotFound();
+        return work(client);
+      });
+    } finally {
+      client.release();
+    }
+  }
+
   return {
     /** Newest first. */
     async versions(projectId: string, db: pg.Pool | pg.PoolClient = pool): Promise<WorkflowVersion[]> {
@@ -42,17 +59,45 @@ export function createWorkflows(pool: pg.Pool) {
 
     async createDraft(projectId: string, input: unknown, basedOn: number | null, author: string): Promise<WorkflowVersion> {
       const document = parseInput(WorkflowDocument, input, "workflow");
-      const client = await pool.connect();
-      try {
-        return await withTransaction(client, async () => {
-          const { rowCount } = await client.query("SELECT 1 FROM projects WHERE id::text = $1 FOR UPDATE", [projectId]);
-          if (rowCount === 0) throw projectNotFound();
-          if (basedOn !== null && (await client.query("SELECT 1 FROM workflow_versions WHERE project_id = $1 AND number = $2", [projectId, basedOn])).rowCount === 0) throw versionNotFound(basedOn);
-          return insertDraft(client, projectId, document, basedOn, author);
+      return locked(projectId, async (client) => {
+        if (basedOn !== null && (await client.query("SELECT 1 FROM workflow_versions WHERE project_id = $1 AND number = $2", [projectId, basedOn])).rowCount === 0) throw versionNotFound(basedOn);
+        return insertDraft(client, projectId, document, basedOn, author);
+      });
+    },
+
+    /** Any version can be renamed. It is not a change of the workflow, so the revision stays. */
+    async rename(projectId: string, number: number, input: unknown, author: string): Promise<WorkflowVersion> {
+      const { name } = parseInput(WorkflowName, input, "name");
+      return locked(projectId, async (client) => {
+        const all = await this.versions(projectId, client);
+        const version = all.find((v) => v.number === number);
+        if (!version) throw versionNotFound(number);
+        if (version.name === name) return version;
+        await client.query("UPDATE workflow_versions SET name = $3 WHERE project_id = $1 AND number = $2", [projectId, number, name]);
+        await recordEvent(client, projectId, {
+          actor: author, type: "configuration", summary: `Workflow v${number} renamed`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
+          steps: [{ name: "Rename", outcome: "done", detail: `${version.name ?? "No name"} → ${name ?? "No name"}` }],
         });
-      } finally {
-        client.release();
-      }
+        return { ...version, name };
+      });
+    },
+
+    /** Only a draft goes away. A version that was in force is history, and its number is never used again. */
+    async deleteDraft(projectId: string, number: number, author: string): Promise<WorkflowVersion> {
+      return locked(projectId, async (client) => {
+        const all = await this.versions(projectId, client);
+        const version = all.find((v) => v.number === number);
+        if (!version) throw versionNotFound(number);
+        if (version.status !== "draft") throw new Problem(409, "version-used", "This version cannot be deleted", "It is or was in force, so it stays in the history. Only drafts can be deleted.");
+        if (all.length === 1) throw new Problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
+        await client.query("DELETE FROM workflow_versions WHERE project_id = $1 AND number = $2", [projectId, number]);
+        await client.query("UPDATE projects SET last_deleted_version = greatest(last_deleted_version, $2) WHERE id = $1", [projectId, number]);
+        await recordEvent(client, projectId, {
+          actor: author, type: "configuration", summary: `Workflow draft v${number} deleted`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
+          steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }],
+        });
+        return version;
+      });
     },
 
     async saveDraft(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
