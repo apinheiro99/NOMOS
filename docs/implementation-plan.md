@@ -6,7 +6,9 @@ Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.
 
 **NEXT: ligar o deploy (F2) e aprovar a UI (gate da F4).** F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
 
-Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`). **Não começar a S1 antes da aprovação da UI.**
+**`main` vermelha desde a pipeline 1090:** só "Tests: Server" falha, porque o PostgreSQL do job não consegue gravar no runner ("No space left on device"; root grava, usuário comum não, o que indica disco cheio até a reserva do root). Os mesmos testes passam localmente com PostgreSQL 18. Liberar espaço no runner e repetir o job.
+
+Bloqueios, todos do André: liberar disco no runner, criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`). **Não começar a S1 antes da aprovação da UI.**
 
 ---
 
