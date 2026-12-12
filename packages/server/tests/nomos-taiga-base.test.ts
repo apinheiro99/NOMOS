@@ -1,22 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { credentialsFromEnv } from "../dist/connectors/taiga/client.js";
 import { safeDiagnostics } from "../dist/connectors/taiga/errors.js";
 import { sanitizeResponse } from "../dist/connectors/taiga/sanitize.js";
 import { UUID_RE, isReservedName, uuidv7 } from "../dist/connectors/taiga/identity.js";
-
-test("Taiga connector credentials keep actor suffix behavior without workflow imports", () => {
-  const env = {
-    TAIGA_URL: "https://taiga.example.com",
-    TAIGA_USERNAME_GPT: "gpt-user",
-    TAIGA_PASSWORD_GPT: "<your-password>",
-  };
-  assert.deepEqual(credentialsFromEnv(env, "gpt"), {
-    url: "https://taiga.example.com",
-    username: "gpt-user",
-    password: "<your-password>",
-  });
-});
 
 test("Taiga connector sanitizer preserves the proven response contract", () => {
   assert.deepEqual(sanitizeResponse({ id: 1, description: "x", description_html: "<p>x</p>", backlog_order: 9 }), { id: 1, description: "x" });

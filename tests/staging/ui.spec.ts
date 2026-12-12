@@ -17,11 +17,16 @@ test.describe("with a real Taiga", () => {
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
     await page.goto("/#/config");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
+    // Staging keeps its database, so from the second run on it is already connected.
+    const change = taiga.getByRole("button", { name: "Change connection" });
+    await expect(change.or(taiga.getByLabel("Address"))).toBeVisible();
+    if (await change.isVisible()) await change.click();
     await taiga.getByLabel("Address").fill("http://nomos-taiga:8000");
     await taiga.getByLabel("Account").fill("nomos");
     await taiga.getByLabel("Password").fill("disposable");
     await taiga.getByRole("button", { name: "Test and save" }).click();
     await expect(page.getByText("Taiga connected")).toBeVisible();
+    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
     await page.goto("/#/projects");
     await page.getByRole("button", { name: "New project" }).first().click();

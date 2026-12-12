@@ -2,15 +2,6 @@ import type { ConnectorLogin } from "@nomos/shared";
 import { sanitizeResponse } from "./sanitize.js";
 import { safeApiError } from "./errors.js";
 
-// Credentials of the process (TAIGA_URL/USERNAME/PASSWORD) or, with a role, of that actor's own Taiga account (TAIGA_USERNAME_GPT, TAIGA_PASSWORD_GPT...).
-export function credentialsFromEnv(env: NodeJS.ProcessEnv = process.env, role?: string): ConnectorLogin {
-  const suffix = role ? `_${role.toUpperCase()}` : "";
-  const names = ["TAIGA_URL", `TAIGA_USERNAME${suffix}`, `TAIGA_PASSWORD${suffix}`] as const;
-  const [url, username, password] = names.map((n) => env[n]);
-  if (!url || !username || !password) throw new Error(`Missing required environment variables: ${names.join(", ")}`);
-  return { url, username, password };
-}
-
 export class TaigaClient {
   private baseUrl: string;
   private username: string;
@@ -19,7 +10,7 @@ export class TaigaClient {
   private refreshToken: string | null = null;
   private username_: string | null = null;
 
-  constructor({ url, username, password }: ConnectorLogin = credentialsFromEnv()) {
+  constructor({ url, username, password }: ConnectorLogin) {
     this.baseUrl = url.replace(/\/+$/, "");
     if (!this.baseUrl.includes("/api/v1")) {
       this.baseUrl += "/api/v1";

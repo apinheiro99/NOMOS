@@ -1,5 +1,5 @@
 import type { NomosConnector } from "../connector.js";
-import { TaigaClient } from "./client.js";
+import type { TaigaClient } from "./client.js";
 import { registerSearchTools } from "./tools/search.js";
 import { registerResolverTools } from "./tools/resolver.js";
 import { registerUserTools } from "./tools/users.js";
@@ -20,7 +20,7 @@ import { registerHistoryTools } from "./tools/history.js";
 import { registerMoveTools } from "./tools/move.js";
 import { registerMilestoneTools } from "./tools/milestones.js";
 
-export function createTaigaConnector(client: TaigaClient = new TaigaClient()): NomosConnector {
+export function createTaigaConnector(client: TaigaClient): NomosConnector {
   return {
     id: "taiga",
     register(server) {

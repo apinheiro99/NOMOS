@@ -351,7 +351,7 @@ npm run test:ui           # Playwright against the production build
 
 With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
 
-Connect your Taiga in the **Config** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD` are an optional starting point until something is saved there, and the only source over stdio or without a database. [`.env.example`](.env.example) lists the settings needed to accept other machines.
+Connect your Taiga in the **Config** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. MCP over stdio uses the same login when it runs with the same `DATABASE_URL`. [`.env.example`](.env.example) lists the settings needed to accept other machines.
 
 ---
 

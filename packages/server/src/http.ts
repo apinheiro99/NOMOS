@@ -5,7 +5,6 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BuildInfo } from "@nomos/shared";
 import { createNomosServer } from "./server.js";
-import { createTaigaConnector } from "./connectors/taiga/connector.js";
 import { handleApi } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
@@ -106,7 +105,7 @@ async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer
 
 export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
-  serverFactory: () => McpServer | Promise<McpServer> = () => createNomosServer([createTaigaConnector()]),
+  serverFactory: () => McpServer | Promise<McpServer> = () => createNomosServer(),
   checkDatabase?: () => Promise<unknown>,
   useCases?: UseCases,
 ): Promise<Server> {
