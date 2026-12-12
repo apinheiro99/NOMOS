@@ -90,9 +90,8 @@ default:
     POSTGRES_HOST_AUTH_METHOD: trust
     DATABASE_URL: postgres://postgres@postgres:5432/postgres
   script:
-    # The PostgreSQL service shares this disk and does not write as root, so free space is checked the way it sees it.
-    - df -h / && df -i / && stat -f /
-    - su node -c 'f=$(mktemp) && head -c 64M /dev/zero > "$f" && rm "$f"' || echo "an ordinary user cannot write 64 MiB on this runner"
+    # The PostgreSQL service shares this disk: a full runner shows here instead of as a connection error.
+    - df -h /
     - npm run build
     - 'node scripts/ci-gate.ts "Tests: Server" npm run test:server'
 
