@@ -288,92 +288,47 @@ That prototype is intended to become implementation material, not disposable art
 
 ---
 
-## Current implementation status
+## Status
 
-NOMOS is now in active migration/implementation.
+NOMOS is under active development. The architecture is approved and documented; the implementation proceeds in small vertical slices, each backed by tests.
 
-Already established:
+| Area | State |
+|---|---|
+| Architecture and invariants | Approved ([`docs/architecture.md`](docs/architecture.md)) |
+| MCP server with a pluggable Connector contract | Working |
+| Taiga Connector (~244 tools, persistent UUIDv7 identity) | Working, behavior-tested |
+| Visual workflow editor | Interactive prototype; real UI with a Mock Adapter is next |
+| Workflow Engine, SelectionPolicy, journal on PostgreSQL | Designed, not yet built |
+| Git capability | Contract designed, not yet built |
 
-- approved architecture after adversarial review;
-- independent technical audit incorporated;
-- new NOMOS MCP composition root, independent from the legacy policy/workflow bootstrap;
-- pluggable Connector contract;
-- Taiga client extracted into the NOMOS namespace;
-- Taiga UUIDv7 identity subsystem extracted;
-- canonical UUID/reference resolver extracted without the legacy workflow renderer;
-- direct Taiga tool families already migrating with behavioral tests;
-- feature branches run validation only;
-- default-branch release flow is five stages: `validate → tag → release → publish → deploy`;
-- release version + commit identity are injected into the deploy image contract.
-
-Still being migrated before DOGFOOD-0:
-
-- primary Taiga CRUD families;
-- project/history/milestone separation from legacy policy hooks;
-- minimal parity required for real NOMOS → Taiga use.
-
-After DOGFOOD-0, the next major deliverable is the executable visual prototype, followed by the generic Core.
-
-The canonical live checklist is [`docs/implementation-plan.md`](docs/implementation-plan.md).
+The live checklist is [`docs/implementation-plan.md`](docs/implementation-plan.md).
 
 ---
 
-## CI/CD contract
+## Delivery pipeline
+
+Every push runs the full validation stage: lint, type check, tests, package check and a **public-surface secret scan** that blocks keys, tokens and credentials before anything can reach a public repository.
 
 ```mermaid
-flowchart TD
-    B[Feature branch push] --> V[Validate]
-    V -->|green| CONT[Continue development / merge]
-
-    M[Main push / merge] --> MV[Validate]
-    MV --> T[Tag tested SHA]
-    T --> R[Build release manifest]
-    R --> P[Publish]
-    P --> D[Deploy exact release identity]
+flowchart LR
+    V[Validate] --> T[Tag tested SHA] --> R[Build release] --> P[Publish] --> D[Deploy]
 ```
 
-Feature branches **validate only**. They do not create tags, releases, publications or deployments.
-
-Only validated `main` progresses through release/deploy stages.
+Feature branches validate only. Only a green `main` is tagged, released and published, and the release identity (version and commit) is injected into the deployed image.
 
 ---
 
-## Migration philosophy
-
-The existing Taiga MCP codebase is treated as **source material, not architecture that must survive**.
-
-Strong candidates for extraction:
-
-- Taiga API client;
-- native Taiga tools;
-- UUIDv7 identity;
-- canonical references;
-- proven readback/error patterns;
-- selected concurrency/recovery primitives when the new Core reaches that phase.
-
-Strong candidates for replacement/removal:
-
-- legacy `server.ts` / `http.ts` / `index.ts` composition;
-- GPT/Claude-specific workflow logic;
-- global canonical status assumptions;
-- legacy policy runtime;
-- continuation/notification/merge obligations unless real NOMOS dogfood proves they are needed.
-
-KISS/YAGNI is binding.
-
----
-
-## Repository layout during migration
+## Repository layout
 
 ```text
-workspace/
-├── taiga-mcp/          # temporary legacy source/reference
-├── taiga-private/      # temporary legacy private runtime
-├── nomos/              # active NOMOS implementation worktree
-└── nomos-private/      # NOMOS private/persistent state
+src/nomos/            MCP server composition root
+src/nomos/connectors/ Connector contract and the Taiga Connector
+src/nomos/db/         PostgreSQL advisory lock and transaction helpers
+prototype/            Interactive workflow-editor prototype
+docs/                 Architecture and implementation plan
+scripts/              CI gates, release and public-surface scan
+test/                 Behavioral tests
 ```
-
-The final runtime will contain only NOMOS public code + NOMOS private/persistent state. Legacy directories disappear after parity, dogfood and cutover gates pass.
 
 ---
 
@@ -403,7 +358,7 @@ The final runtime will contain only NOMOS public code + NOMOS private/persistent
 
 - [`docs/architecture.md`](docs/architecture.md) — canonical architecture and invariants.
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) — live execution guide/checklist for agents and humans.
-- [`docs/connector-parity-baseline.md`](docs/connector-parity-baseline.md) — real 257-tool Taiga baseline used to prevent silent migration loss.
+- [`docs/connector-parity-baseline.md`](docs/connector-parity-baseline.md) — Taiga tool baseline used to prevent silent loss during the migration.
 
 ---
 
