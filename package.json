@@ -10,6 +10,7 @@
   },
   "files": [
     "packages/*/dist/**",
+    "packages/server/migrations/**",
     "packages/*/package.json"
   ],
   "scripts": {
@@ -24,6 +25,8 @@
     "check:public-surface": "node scripts/public-surface.ts",
     "check:package": "npm run build && node scripts/check-package-contents.ts",
     "check:release": "node --test \"tests/release/*.test.ts\"",
+    "test:staging": "playwright test -c tests/staging",
+    "test:rehearsal": "npm run build && node --test \"tests/rehearsal/*.test.ts\"",
     "lint": "eslint .",
     "test:ui": "npm run build && npm run test:e2e -w @nomos/ui --",
     "test:ui:snapshots": "docker run --rm --ipc=host -u $(id -u):$(id -g) -e HOME=/tmp -v \"$PWD\":/work -w /work/packages/ui mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test"

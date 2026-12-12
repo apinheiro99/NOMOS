@@ -1,4 +1,4 @@
-// Package-content proof: `npm pack --dry-run` may list only compiled packages and npm metadata,
+// Package-content proof: `npm pack --dry-run` may list only compiled packages, SQL migrations and npm metadata,
 // and every file the manifest names as an entry point (main, bin) must be in that pack list.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const [pack] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }));
 const files: string[] = pack.files.map((f: { path: string }) => f.path);
 
-const allowed = (p: string) => /^packages\/[a-z]+\/(dist\/|package\.json$)/.test(p) || ["package.json", "README.md", "LICENSE"].includes(p);
+const allowed = (p: string) => /^packages\/[a-z]+\/(dist\/|package\.json$)/.test(p) || /^packages\/server\/migrations\/[\w-]+\.sql$/.test(p) || ["package.json", "README.md", "LICENSE"].includes(p);
 const entryPoints = [manifest.main, ...Object.values(manifest.bin ?? {})].map((p) => String(p).replace(/^\.\//, ""));
 
 let failed = false;

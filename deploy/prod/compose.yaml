@@ -1,0 +1,57 @@
+# The NOMOS stack. deploy/prod/deploy.ts is what runs it: it supplies NOMOS_IMAGE and the deployment variables, and reads the secrets from the
+# private .env of the host. Compose never builds. Every container name is fixed; NOMOS_STACK only exists so that a rehearsal can run beside a real stack.
+x-service: &service
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  nomos-server:
+    <<: *service
+    container_name: ${NOMOS_STACK:-nomos}-server
+    image: ${NOMOS_IMAGE:?the image built by build-image.ts}
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      nomos-postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      NOMOS_ADMIN_ALLOW_FROM: ${NOMOS_ADMIN_ALLOW_FROM:?networks that may use the UI}
+      NOMOS_ALLOWED_HOSTS: ${NOMOS_ALLOWED_HOSTS:-}
+      NOMOS_MCP_TOKEN: ${NOMOS_MCP_TOKEN:-}
+      TAIGA_URL: ${TAIGA_URL:-}
+      TAIGA_USERNAME: ${TAIGA_USERNAME:-}
+      TAIGA_PASSWORD: ${TAIGA_PASSWORD:-}
+    ports:
+      - "${NOMOS_BIND:?host address of the UI and API port}:${NOMOS_PORT:-8800}:8800"
+    networks: [default, data]
+
+  nomos-postgres:
+    <<: *service
+    container_name: ${NOMOS_STACK:-nomos}-postgres
+    image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    # The official entrypoint starts as root, hands the data directory to the postgres user and drops to it.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: nomos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      # Since 18 the image keeps its data in /var/lib/postgresql/<major>/docker, so the mount is the parent directory.
+      - ${NOMOS_PRIVATE_PATH:?private directory of the host}/postgres:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, nomos]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    networks: [data]
+
+networks:
+  default:
+  # No way out and nobody else in: only the server talks to the database.
+  data:
+    internal: true
