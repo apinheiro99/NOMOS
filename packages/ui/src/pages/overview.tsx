@@ -4,6 +4,7 @@ import { keys, useApi, useDrift, useSystem, useVersions } from "../api/context.t
 import { Result } from "../components/result.tsx";
 import { Badge, LinkButton, Loaded, Panel, When } from "../components/ui.tsx";
 import { hrefTo } from "../router.ts";
+import { currentDraft } from "../workflow/current-draft.ts";
 
 export function Overview({ project }: { project: Project }) {
   const api = useApi();
@@ -19,7 +20,7 @@ export function Overview({ project }: { project: Project }) {
       <div className="grid">
         <Loaded query={versions}>{(list) => {
           const active = list.find((v) => v.status === "active");
-          const draft = list.find((v) => v.status === "draft");
+          const draft = currentDraft(list);
           return (
             <Panel title="Workflow" actions={<LinkButton weight="tertiary" href={hrefTo("workflow", project.id)}>Open editor</LinkButton>}>
               <p className="stat">{active ? `v${active.number} active` : "No active version"}</p>

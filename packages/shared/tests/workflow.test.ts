@@ -7,7 +7,7 @@ const edge = (from: string, to: string, patch: Partial<Transition> = {}): Transi
 const pill = (id: string, params: Record<string, string> = {}, version = 1): PillUse => ({ id, pill: id, version, params });
 const doc = (states: WorkflowState[], transitions: Transition[] = []): WorkflowDocument => ({ ...emptyWorkflow(), states, transitions });
 
-const context = { capabilities: ["work_item.read", "work_item.assign"], statuses: ["new", "closed"] };
+const context = { capabilities: ["work_item.read", "work_item.assign"], statuses: ["new", "closed"], actors: ["x"] };
 const codes = (d: WorkflowDocument, c = context) => validateWorkflow(d, c).map((p) => p.code);
 
 const good = doc([state("a", { initial: true, connectorStatus: "new" }), state("b", { terminal: true })], [edge("a", "b", { guards: [pill("owner-required")], effects: [pill("assign-actor", { actor: "x" })] })]);
@@ -29,6 +29,7 @@ test("each error is found", () => {
   assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("owner-required", {}, 9)] }))).includes("pill-unknown"));
   assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("assign-actor", { actor: "x" })] }))).includes("pill-unknown"));
   assert.ok(codes(withEdges(edge("a", "b", { effects: [pill("assign-actor")] }))).includes("pill-params"));
+  assert.ok(codes(good, { ...context, actors: [] }).includes("actor-unknown"));
   assert.ok(codes(good, { ...context, capabilities: [] }).includes("capability-missing"));
   assert.ok(codes(doc([{ ...a, connectorStatus: "gone" }, b])).includes("mapping-missing"));
   assert.ok(codes(doc([a, { ...b, connectorStatus: "new" }])).includes("mapping-duplicate"));

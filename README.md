@@ -308,26 +308,15 @@ bind a stable UUID to the human-friendly Taiga reference and fail closed on mism
 
 NOMOS is designed to make methodology visible rather than burying it in code.
 
-The approved UI model is:
+States are drawn on a canvas, Transitions connect them, and each Transition carries its Guards and Effects. Everything done by dragging can also be done with buttons and the keyboard.
 
-```text
-┌──────────────┬──────────────────────────────────┬─────────────────────┐
-│   TOOLBOX    │              CANVAS              │      INSPECTOR      │
-│              │                                  │                     │
-│ States       │  [To Do] ───▶ [In Progress]     │ Transition          │
-│ Guards       │                    │             │                     │
-│ Effects      │                    ▼             │ Guards              │
-│ Connectors   │              [Validation]        │  [Owner]            │
-│              │                    │             │  [CI Pass]          │
-│              │                    ▼             │                     │
-│              │                 [Done]           │ Effects             │
-│              │                                  │  [Notify]           │
-└──────────────┴──────────────────────────────────┴─────────────────────┘
-```
+![Workflow editor with a selected Transition](packages/ui/e2e/editor.spec.ts-snapshots/editor-1440-linux.png)
 
-The UI will first be built as a **real executable HTML/CSS/JavaScript prototype**, not as a generated screenshot. Navigation, graph editing, inspector behavior, pills and simulation will be interactive/mock-backed. Screenshots will be captured only after the HTML contract is approved.
+Simulation answers `ALLOW` or `DENY`, step by step, without writing anything.
 
-That prototype is intended to become implementation material, not disposable artwork.
+![Simulation denying a move because the work item has no owner](packages/ui/e2e/editor.spec.ts-snapshots/simulation-1440-linux.png)
+
+These images are the visual-regression snapshots of the test suite, so they always match the code. They show example data.
 
 ---
 
@@ -340,7 +329,7 @@ NOMOS is under active development. The architecture is approved and documented; 
 | Architecture and invariants | Approved ([`docs/architecture.md`](docs/architecture.md)) |
 | MCP server with a pluggable Connector contract | Working |
 | Taiga Connector (~244 tools, persistent UUIDv7 identity) | Working, behavior-tested |
-| Web UI | Shell, Overview, System and the workflow editor, with demo data |
+| Web UI | Every screen working on demo data; real data arrives slice by slice |
 | Workflow Engine, SelectionPolicy, journal on PostgreSQL | Designed, not yet built |
 | Git capability | Contract designed, not yet built |
 
@@ -383,7 +372,6 @@ Feature branches validate only. Only a green `main` is tagged, released and publ
 packages/shared/      Contracts shared by server and UI (zod schemas, pure validation)
 packages/server/      HTTP, MCP, Connectors and PostgreSQL helpers
 packages/ui/          Web application (React), served by the server
-prototype/            Interactive workflow-editor prototype
 docs/                 Architecture and implementation plan
 scripts/              CI gates, release and public-surface scan
 tests/                CI, release and architecture tests

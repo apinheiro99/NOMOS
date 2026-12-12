@@ -43,7 +43,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const checkRevision = (current: number, sent: number) => {
     if (current !== sent) throw problem(412, "revision-conflict", "Changed by someone else", "This was saved elsewhere after you opened it. Reload it, or keep your work as a new draft.", { revision: current });
   };
-  const contextOf = (project: Project) => ({ capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id) });
+  const contextOf = ({ project, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
   const addVersion = (p: ProjectData, document: WorkflowDocument, basedOn: number | null): WorkflowVersion => {
     const version: WorkflowVersion = {
       number: Math.max(0, ...p.versions.map((v) => v.number)) + 1, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
@@ -124,7 +124,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const version = findVersion(p, number);
         if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot be activated", "Only drafts can be activated. Restore it as a new draft first.");
         checkRevision(version.revision, revision);
-        if (hasErrors(validateWorkflow(version.document, contextOf(p.project)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
+        if (hasErrors(validateWorkflow(version.document, contextOf(p)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
         const { replaces, connectorWrites } = plan(p, number);
         for (const s of version.document.states) s.connectorStatus ??= s.id;
         const kept = p.project.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
