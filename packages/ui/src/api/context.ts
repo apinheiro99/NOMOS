@@ -14,6 +14,7 @@ export function useApi(): NomosApi {
 export const keys = {
   system: ["system"],
   template: ["template"],
+  agents: ["agents"],
   projects: ["projects"],
   available: ["projects", "available"],
   versions: (projectId: string) => ["workflows", projectId],
@@ -41,6 +42,10 @@ export function useDrift(projectId: string) {
 export function useSystem() {
   const api = useApi();
   return useQuery({ queryKey: keys.system, queryFn: () => api.system.status() });
+}
+export function useAgents() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
 }
 export function useTemplate() {
   const api = useApi();

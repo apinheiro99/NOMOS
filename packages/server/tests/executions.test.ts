@@ -132,3 +132,20 @@ test("through MCP an agent does only what its permissions say, and never in the 
   await move("GPT");
   assert.equal(stateOf(1), "In Progress");
 }));
+
+test("an agent with its own token acts as itself, and cannot pass as another", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, stateOf } = await governed(pool);
+  const call = await mcpCaller(use, "claude");
+  const move = (args: object) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", idempotency_key: JSON.stringify(args), ...args });
+
+  for (const actor of ["GPT", "Product Owner"]) assert.ok(["not-you", "not-an-agent"].includes((await move({ actor })).code), actor);
+  assert.equal(state.writes, 0);
+  assert.equal((await move({})).decision, "ALLOW");
+  assert.equal(stateOf(1), "In Progress");
+  assert.equal((await use.audit.list(id, { type: "transition" })).items[0].actor, "Claude");
+  // The permission still comes from the project, and the name of the token may be written again.
+  assert.equal((await call("nomos_activate_workflow", { project_id: id, actor: "Claude", version: 1, revision: 1, idempotency_key: "x" })).code, "permission-denied");
+
+  assert.equal((await (await mcpCaller(use, "Stranger"))("nomos_execute_transition", { project_id: id, item: 1, to: "Validation", idempotency_key: "s" })).code, "unknown-actor");
+  assert.equal((await (await mcpCaller(use))("nomos_execute_transition", { project_id: id, item: 1, to: "Validation", idempotency_key: "n" })).code, "actor-required");
+}));

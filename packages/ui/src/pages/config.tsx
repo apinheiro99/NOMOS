@@ -5,6 +5,7 @@ import { keys, useApi, useSystem } from "../api/context.ts";
 import { Icon } from "../components/icons.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { AgentsPanel } from "./agents.tsx";
 import { TemplatePanel } from "./template.tsx";
 
 type Connector = SystemStatus["connector"];
@@ -14,6 +15,7 @@ export function Config() {
     <Loaded query={useSystem()}>{({ connector, database }) => (
       <>
         <ConnectorPanel connector={connector} />
+        <AgentsPanel />
         <TemplatePanel />
         <div className="grid">
           <Panel title={`What ${connector.name} offers`}>

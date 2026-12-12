@@ -1,6 +1,6 @@
 import {
-  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewProject, ProjectTemplate, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
-  type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
+  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
+  type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
@@ -18,6 +18,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const answered = new Map<string, unknown>();
   let system = SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
+  let agents: AgentToken[] = [];
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
@@ -109,6 +110,21 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         p.directory = { ...ActorDirectory.parse(directory), revision: directory.revision + 1 };
         record(p, { type: "configuration", summary: "Actors changed", steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
         return p.directory;
+      }),
+    },
+    agents: {
+      list: () => answer(() => agents),
+      create: (input) => answer(() => {
+        const agent = { id: newId(), name: NewAgentToken.parse({ name: input }).name, createdAt: now() };
+        if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
+        agents = [...agents, agent];
+        return { ...agent, token: ["nomos", "example", agent.id].join("_") };
+      }),
+      revoke: (id) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        agents = agents.filter((a) => a !== agent);
+        return agent;
       }),
     },
     activations: {
