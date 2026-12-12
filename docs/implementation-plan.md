@@ -13,9 +13,12 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 **Pedidos de 2026-12-12, à tarde**
 
 - [x] a permissão `administer` passa a se chamar `administrator` em todo lugar (#30)
-- [ ] no staging ninguém mexe à mão: o agente que testa já nasce administrador e o E2E prova tudo (#31)
+- [x] no staging ninguém mexe à mão: o agente que testa já nasce administrador e o E2E prova tudo (#31)
 - [ ] cada agente entra no Taiga com o próprio login, e o Taiga mostra quem fez; a senha é digitada na UI, junto da conta do ator (#32; antes, um token MCP por agente, #23)
 - [ ] as telas com dados que mudam se atualizam sozinhas, sem refresh, como no REACH; tela estática não precisa (#33)
+- [ ] o token do agente já sai copiado, com botão de copiar e o comando pronto para o Claude Code (#35)
+- [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
+- [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
 - [ ] este arquivo deixa de guardar trabalho: o que está aberto passa para o Taiga, pelo NOMOS, e o Taiga vira a fonte de verdade e de execução (#34)
 - [ ] com o Blueprint completo no card, agentes mais baratos escrevem o código, em paralelo quando os cards são independentes, e outro agente revisa; o Claude planeja, valida e sobe
 - [ ] usar o Taiga MCP anterior como guia, sem reinventar: o que funcionou lá é lido antes de desenhar cada card; dúvida se pergunta

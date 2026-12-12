@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NewAgentToken, type AgentToken } from "@nomos/shared";
-import { useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -66,15 +66,7 @@ function TokenDialog({ onClose }: { onClose: () => void }) {
     setSubmitted(true);
     if (parsed.success) create.mutate(parsed.data.name);
   };
-  if (create.data) return (
-    <Dialog title={`Token of ${create.data.name}`} onClose={onClose}>
-      <div className="body">
-        <p>Copy it now: it is not shown again. The agent sends it as the Bearer token of MCP.</p>
-        <Field label="Token">{(c) => <input {...c} readOnly autoFocus value={create.data.token} onFocus={(e) => e.target.select()} />}</Field>
-        <footer><Button weight="primary" onClick={onClose}>I copied it</Button></footer>
-      </div>
-    </Dialog>
-  );
+  if (create.data) return <CreatedToken {...create.data} onClose={onClose} />;
   return (
     <Dialog title="New agent token" onClose={onClose}>
       <form onSubmit={submit} noValidate>
@@ -84,5 +76,41 @@ function TokenDialog({ onClose }: { onClose: () => void }) {
         <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>Create token</Button></footer>
       </form>
     </Dialog>
+  );
+}
+
+/** The token arrives already copied. */
+function CreatedToken({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
+  return (
+    <Dialog title={`Token of ${name}`} onClose={onClose}>
+      <div className="body">
+        <p>It is not shown again. The agent sends it as the Bearer token of MCP.</p>
+        <CopyField label="Token" value={token} now />
+        <CopyField label="Command for Claude Code" value={`claude mcp add --scope user --transport http nomos ${location.origin}/mcp --header "Authorization: Bearer ${token}"`} />
+        <footer><Button weight="primary" onClick={onClose}>Done</Button></footer>
+      </div>
+    </Dialog>
+  );
+}
+
+/** execCommand, because NOMOS may be opened over http, where navigator.clipboard does not exist. */
+function CopyField({ label, value, now = false }: { label: string; value: string; now?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState<boolean>();
+  const copy = () => {
+    input.current?.focus();
+    input.current?.select();
+    setCopied(document.execCommand("copy"));
+  };
+  const first = useEffectEvent(() => { if (now) copy(); });
+  useEffect(() => first(), []);
+  return (
+    <div>
+      <Field label={label}>{(c) => <input {...c} ref={input} readOnly value={value} onFocus={(e) => e.target.select()} />}</Field>
+      <div className="row">
+        <Button aria-label={`Copy ${label}`} onClick={copy}>Copy</Button>
+        <span role="status" className="muted small">{copied === undefined ? "" : copied ? `${label} copied` : "The browser did not copy it. It is selected: copy it with the keyboard."}</span>
+      </div>
+    </div>
   );
 }
