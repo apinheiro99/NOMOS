@@ -7,7 +7,7 @@ import { migrate } from "../dist/db/migrate.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
 import { createNomosServer } from "../dist/server.js";
 import { createUseCases } from "../dist/use-cases.js";
-import { emptyWorkflow } from "@nomos/shared";
+import { emptyWorkflow, simulate } from "@nomos/shared";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { fakeTaiga } from "./support/taiga.ts";
 
@@ -78,6 +78,24 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   assert.equal((await call("nomos_save_draft", save)).body.revision, 2);
   const stale = await call("nomos_save_draft", save);
   assert.deepEqual([stale.isError, stale.body.code, stale.body.revision], [true, "revision-conflict", 2]);
+
+  // The same question through MCP and through the function the editor calls gives the same answer.
+  const active = await useCases.workflows.createDraft(created.id, { ...draft.document, transitions: [{ id: "go", from: draft.document.states[0].id, to: draft.document.states[1].id, guards: [{ id: "g", pill: "owner-required", version: 1, params: {} }], effects: [] }] }, 1, "test");
+  await useCases.activations.activate(created.id, active.number, active.revision, "k", "test");
+  await useCases.workflows.createDraft(created.id, emptyWorkflow(), null, "test");
+  const directory = await useCases.actors.get(created.id);
+  const ask = { project_id: created.id, from: "to do", to: "Done", actor: "Product Owner" };
+  for (const owner of [undefined, "owner"]) {
+    const { version, destinations, ...answer } = (await call("nomos_simulate_transition", { ...ask, owner })).body;
+    assert.deepEqual([version, destinations], [active.number, ["Done"]]);
+    assert.deepEqual(answer, simulate(active.document, directory, { stateId: draft.document.states[0].id, toId: draft.document.states[1].id, actorId: "owner", itemType: "task", ownerId: owner ?? null }));
+    assert.equal(answer.decision, owner ? "ALLOW" : "DENY");
+  }
+  const back = await call("nomos_simulate_transition", { ...ask, from: "Done", to: "To Do" });
+  assert.deepEqual([back.isError, back.body.decision, back.body.destinations], [false, "DENY", []]);
+  const unknown = await call("nomos_simulate_transition", { ...ask, to: "Nowhere" });
+  assert.deepEqual([unknown.isError, unknown.body.code], [true, "unknown-state"]);
+  assert.match(unknown.body.detail, /Choose one of: To Do, Done/);
   await client.close();
 }));
 
