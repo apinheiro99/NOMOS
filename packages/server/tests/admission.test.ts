@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
+import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
+import { migrate } from "../dist/db/migrate.js";
+import { createNomosServer } from "../dist/server.js";
+import { createUseCases } from "../dist/use-cases.js";
+import { needsDatabase, withDatabase } from "./support/pg.ts";
+import { memoryTaiga } from "./support/taiga.ts";
+
+test("every tool that writes says what it changes", () => {
+  const tools = new Map<string, string>();
+  const connector = createTaigaConnector({} as never);
+  connector.register({ tool: (...args: unknown[]) => { assert.equal(args.length, 4, String(args[0])); tools.set(String(args[0]), String(args[3])); } } as never);
+  const writing = [...tools].filter(([, handler]) => /client\s*\.(post|put|patch|delete|postMultipart)\b|\bbulk\(/.test(handler)).map(([name]) => name);
+  assert.ok(writing.length > 100);
+  assert.deepEqual(Object.keys(connector.mutates).sort(), writing.sort());
+});
+
+test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { tables, state, client: taiga } = memoryTaiga();
+  const use = createUseCases(pool, taigaProjectSource(async () => taiga));
+  const { id } = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
+  const project = tables.projects[0].id;
+  const status = (name: string) => tables["task-statuses"].find((s) => s.project === project && s.name === name)!.id;
+  const task = { id: 1001, ref: 1, version: 1, project, subject: "One", status: status("To Do") };
+  tables.tasks = [task, { ...task, id: 1002, project: 999 }];
+  tables.projects.push({ id: 999, name: "Free", default_task_status: 5 });
+
+  const client = new Client({ name: "test", version: "1" });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await Promise.all([createNomosServer([createTaigaConnector(taiga)], use).connect(far), client.connect(near)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const before = state.writes;
+    const result = await client.callTool({ name, arguments: args });
+    return { text: (result.content as { text: string }[])[0].text, wrote: state.writes > before, refused: !!result.isError };
+  };
+  const passes = async (name: string, args: Record<string, unknown>) => assert.deepEqual({ ...(await call(name, args)), text: "" }, { text: "", wrote: true, refused: false }, name);
+  const denied = async (name: string, args: Record<string, unknown>, why: RegExp) => {
+    const { text, wrote, refused } = await call(name, args);
+    assert.deepEqual([JSON.parse(text).code, wrote, refused], ["governed-property", false, true], name);
+    assert.match(JSON.parse(text).detail, why);
+  };
+
+  // Without an active workflow nothing is governed.
+  await passes("taiga_tasks_update", { id: 1001, version: 1, status: status("Done") });
+  await use.activations.activate(id, 1, 1, "a", "test");
+  tables.tasks[0].status = status("To Do");
+
+  await denied("taiga_tasks_update", { id: 1001, version: 1, subject: "Other", status: status("Done") }, /nomos_execute_transition/);
+  assert.deepEqual([tables.tasks[0].subject, tables.tasks[0].status], ["One", status("To Do")]);
+  await passes("taiga_tasks_update", { id: 1001, version: 1, subject: "Other" });
+  await passes("taiga_tasks_update", { id: 1002, version: 1, status: 5 });
+
+  await passes("taiga_tasks_create", { project, subject: "New", status: status("To Do") });
+  await denied("taiga_tasks_create", { project, subject: "New", status: status("Done") }, /starts every Task in To Do/);
+  tables.projects[0].default_task_status = status("Done");
+  await denied("taiga_tasks_create", { project, subject: "New" }, /starts every Task in To Do/);
+  await denied("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" }, /starts every Task in To Do/);
+  tables.projects[0].default_task_status = status("To Do");
+  await passes("taiga_tasks_create", { project, subject: "New" });
+  await passes("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" });
+  await denied("taiga_task_statuses_delete", { id: status("Done") }, /governs the status/);
+
+  const events = (await use.audit.list(id, { result: "deny" })).items;
+  assert.equal(events.length, 5);
+  assert.deepEqual([events.at(-1)!.actor, events.at(-1)!.summary, events.at(-1)!.workflowVersion], ["MCP", "Direct call refused: taiga_tasks_update", 1]);
+  await client.close();
+}));

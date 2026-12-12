@@ -8,13 +8,14 @@ import type { UseCases } from "./use-cases.js";
 /** Author of what has no actor yet: a project being created, and drafts, which change nothing until activated. */
 const AUTHOR = "MCP";
 
+export const toolError = ({ code, message: detail, revision }: Problem) => ({ isError: true, content: [{ type: "text" as const, text: JSON.stringify({ code, detail, revision }) }] });
+
 async function answer(work: () => Promise<unknown>) {
   try {
     return { content: [{ type: "text" as const, text: JSON.stringify(await work()) }] };
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
-    const { code, message: detail, revision } = error;
-    return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ code, detail, revision }) }] };
+    return toolError(error);
   }
 }
 
