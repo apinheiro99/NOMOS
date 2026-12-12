@@ -11,6 +11,7 @@ import { fakeTaiga } from "./support/taiga.ts";
 import { createTestDatabase, needsDatabase } from "./support/pg.ts";
 
 // The UI's own adapter against the real server and PostgreSQL: the same promises the example data keeps.
+process.env.NOMOS_SECRET_KEY ??= Buffer.alloc(32, 7).toString("base64");
 apiContract("HttpApi", async () => {
   const db = await createTestDatabase();
   const pool = createPool(db.url);

@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #37 (workflow de cada projeto: nome, renomear, editar antigos, apagar, limite). Depois, na ordem da Sprint: #32, #27, #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #33 está em produção e espera o André ver a Auditoria mudar sozinha. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #32 (login de cada agente) e #27 (quem recebe o card). Depois: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #33, o #35 e o #37 estão em produção. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -15,10 +15,12 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] a permissão `administer` passa a se chamar `administrator` em todo lugar (#30)
 - [x] no staging ninguém mexe à mão: o agente que testa já nasce administrador e o E2E prova tudo (#31)
 - [ ] cada agente entra no Taiga com o próprio login, e o Taiga mostra quem fez; a senha é digitada na UI, junto da conta do ator (#32; antes, um token MCP por agente, #23)
-- [ ] as telas com dados que mudam se atualizam sozinhas, sem refresh, como no REACH; tela estática não precisa (#33)
-- [ ] o token do agente já sai copiado, com botão de copiar e o comando pronto para o Claude Code (#35)
+- [x] as telas com dados que mudam se atualizam sozinhas, sem refresh, como no REACH; tela estática não precisa (#33)
+- [x] o token do agente já sai copiado, com botão de copiar e o comando pronto para o Claude Code (#35)
 - [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
-- [ ] cada projeto com o próprio workflow e o próprio limite de cards ativos (NOMOS 3, REACH 1): dar nome, renomear, editar os antigos e apagar (#37)
+- [x] cada projeto com o próprio workflow e o próprio limite de cards ativos (NOMOS 3, REACH 1): dar nome, renomear, editar os antigos e apagar (#37)
+- [ ] editar um projeto na página Projects: nome e workflow em vigor, escolhido ali; um rascunho pode partir do workflow de outro projeto ou do template (#39)
+- [ ] o login do Connector cifrado no banco, como o dos agentes (#38)
 - [x] gastar menos tokens sem perder ritmo
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
 - [ ] um NOMOS novo percebe que nada está configurado e abre num guia de configuração, como o Resume Matcher; para depois (#36)

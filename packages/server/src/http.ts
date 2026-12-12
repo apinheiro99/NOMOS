@@ -70,7 +70,8 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
 /** Reachable from other machines with no way to tell who calls would mean open to anyone: in that case /mcp does not exist. */
 export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "bearerToken" | "databaseUrl">): boolean => isLoopback(config.host) || Boolean(config.bearerToken ?? config.databaseUrl);
 
-type McpFactory = (caller?: string) => McpServer | Promise<McpServer>;
+/** `caller`: name of the agent that holds the token; `agent`: its id, which its own Connector login hangs from. */
+type McpFactory = (caller?: string, agent?: string) => McpServer | Promise<McpServer>;
 type Agents = Pick<UseCases["agents"], "holder">;
 
 const same = (a: string, b: string) => {
@@ -79,13 +80,13 @@ const same = (a: string, b: string) => {
 };
 
 /** Who calls, by the token of the request. The shared token has no name: its callers say who they are. Null: refused. */
-async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string } | null> {
+async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
   if (header === undefined) return isLoopback(config.host) && !config.bearerToken ? {} : null;
   const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
   if (!sent) return null;
   if (config.bearerToken && same(sent, config.bearerToken)) return {};
-  const caller = await agents?.holder(sent);
-  return caller === undefined ? null : { caller };
+  const holder = await agents?.holder(sent);
+  return holder ? { caller: holder.name, agent: holder.id } : null;
 }
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
@@ -98,7 +99,7 @@ async function handleMcp(config: NomosHttpConfig, serverFactory: McpFactory, age
   try {
     const identity = await identify(config, req.headers.authorization, agents);
     if (!identity) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
-    server = await serverFactory(identity.caller);
+    server = await serverFactory(identity.caller, identity.agent);
   } catch {
     return text(res, 500, "Internal error");
   }

@@ -15,7 +15,7 @@ export function Config() {
     <Loaded query={useSystem()}>{({ connector, database }) => (
       <>
         <ConnectorPanel connector={connector} />
-        <AgentsPanel />
+        <AgentsPanel connector={connector} />
         <TemplatePanel />
         <div className="grid">
           <Panel title={`What ${connector.name} offers`}>

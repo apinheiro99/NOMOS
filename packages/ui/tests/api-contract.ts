@@ -113,6 +113,19 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.notEqual((await api.agents.create("Claude")).token, token);
   });
 
+  test(`${name}: an agent login is saved only when the Connector accepts it, and never comes back`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const agent = await api.agents.create("Claude");
+    await rejectsWith(422, () => api.agents.setLogin(agent.id, { username: "claude", password: "wrong" }));
+    assert.equal((await api.agents.list())[0].account, null);
+    const saved = await api.agents.setLogin(agent.id, { username: "claude", password: "<agent-password>" });
+    assert.equal(saved.account, "claude");
+    assert.ok(!JSON.stringify(await api.agents.list()).includes("<agent-password>"));
+    assert.equal((await api.agents.removeLogin(agent.id)).account, null);
+    await rejectsWith(404, () => api.agents.setLogin("00000000-0000-7000-8000-000000000000", { username: "claude", password: "x" }));
+  });
+
   test(`${name}: the template is edited once per revision and a new project is born from it`, options, async () => {
     const api = await create();
     const stored = await api.template.get();

@@ -91,7 +91,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       };
     },
 
-    async execute(projectId: string, { item, to: wanted, actor, artifact }: Request, key: string | undefined): Promise<ExecutionAnswer> {
+    async execute(projectId: string, { item, to: wanted, actor, artifact }: Request, key: string | undefined, agent?: string): Promise<ExecutionAnswer> {
       if (!key || key.length > 200) throw idempotencyKeyRequired();
       const { id } = await projects.get(projectId);
       try {
@@ -136,13 +136,14 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           let timer: NodeJS.Timeout | undefined;
           const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), writeLimitMs); });
           try {
-            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account, comment: written?.text }), limit]);
+            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account, comment: written?.text }, agent), limit]);
           } catch (error) {
             const { status = 0, message } = error as Error & { status?: number };
             process.stderr.write(`nomos executions: ${source.name} did not move #${item}: ${message}\n`);
             // Only an answer that refuses the request proves that nothing was written.
-            const refused = status >= 400 && status < 500;
-            const detail = refused ? `${source.name} refused the change. The item probably changed a moment ago: read it and try again.` : `${source.name} did not say whether it moved the item.`;
+            // A login that failed before the write (Problem) proves it too.
+            const refused = error instanceof Problem || (status >= 400 && status < 500);
+            const detail = error instanceof Problem ? message : refused ? `${source.name} refused the change. The item probably changed a moment ago: read it and try again.` : `${source.name} did not say whether it moved the item.`;
             const failed = refused ? answer("DENY", detail, [...passed, { name: "Connector", outcome: "fail", detail }]) : { ...unknown, reason: `${detail} Do not repeat it: the next move reads the Connector and settles it.` };
             await settle(client, id, rows[0].id, refused ? "FAILED" : "UNCERTAIN", failed, who.name);
             return failed;

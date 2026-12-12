@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
@@ -19,6 +19,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   let system = SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
+  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
@@ -131,7 +132,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
     agents: {
       list: () => answer(() => agents),
       create: (input) => answer(() => {
-        const agent = { id: newId(), name: NewAgentToken.parse({ name: input }).name, createdAt: now() };
+        const agent = { id: newId(), name: NewAgentToken.parse({ name: input }).name, createdAt: now(), account: null };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
@@ -140,7 +141,20 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
         agents = agents.filter((a) => a !== agent);
-        return agent;
+        return { ...agent, account: null };
+      }),
+      setLogin: (id, input) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga, and then type the login of the agent.");
+        const { username, password } = AgentLogin.parse(input);
+        if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
+        return setAccount(agent, username);
+      }),
+      removeLogin: (id) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        return setAccount(agent, null);
       }),
     },
     activations: {
