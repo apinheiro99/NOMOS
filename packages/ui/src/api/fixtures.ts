@@ -7,6 +7,8 @@ import {
 
 export type ProjectData = {
   project: Project;
+  /** What the Connector has now. */
+  statuses: ConnectorStatus[];
   versions: WorkflowVersion[];
   lastDeleted?: number;
   directory: ActorDirectory;
@@ -115,24 +117,26 @@ const directory = (agents: string[]): ActorDirectory => ({
   defaults: { story: "owner", task: "gpt", issue: "gpt" },
 });
 
-const project = (id: string, name: string, statuses: ConnectorStatus[], activeVersion: number | null): Project => ({
-  id, name, connector: "taiga", connectorProject: name, statuses, capabilities: CAPABILITIES, activeVersion, createdAt: at(0),
+const project = (id: string, name: string, activeVersion: number | null): Project => ({
+  id, name, connector: "taiga", connectorProject: name, capabilities: CAPABILITIES, activeVersion, createdAt: at(0),
 });
 
 export const seed = (): ProjectData[] => {
   const before: WorkflowDocument = { ...gptOnly, transitions: gptOnly.transitions.filter((t) => t.id !== "rework") };
   return [
     {
-      project: project("gpt-only", "GPT-only delivery", statusesOf(gptOnly), 2),
+      project: project("gpt-only", "GPT-only delivery", 2),
+      statuses: statusesOf(gptOnly),
       versions: [version(3, "draft", gptOnly, 10), version(2, "active", gptOnly, 8), version(1, "archived", before, 2)],
       directory: directory(["GPT"]), audit: audit(), drift: null,
     },
     {
-      project: project("gpt-claude", "GPT + Claude delivery", statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)), 1),
+      project: project("gpt-claude", "GPT + Claude delivery", 1),
+      statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)),
       versions: [version(2, "draft", gptClaude, 10), version(1, "active", gptClaude, 5)],
       directory: directory(["GPT", "Claude"]), audit: [],
       drift: { detectedAt: at(10, 20), differences: ['Status "Validation" was renamed to "QA" in Taiga.'] },
     },
-    { project: project("empty", "Empty project", [], null), versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
+    { project: project("empty", "Empty project", null), statuses: [], versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
   ];
 };

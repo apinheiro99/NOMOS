@@ -41,7 +41,7 @@ test("a project from the template is born complete in the Connector, with a work
   const project = await use.projects.get(done[0].id);
   const { document } = await use.workflows.get(project.id);
   const directory = await use.actors.get(project.id);
-  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: (await use.projects.liveStatuses(project.id)).map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "robot"));
   assert.equal((await use.activations.activate(project.id, 1, 1, "a", "test")).status, "active");
 }));
@@ -104,7 +104,7 @@ test("an existing project is brought to the template only after a dry run says w
   for (const change of ["kanban: turn on", "task-statuses: rename New to To Do", "epic-statuses: create Archived"]) assert.ok(preview.changes.includes(change), change);
   const applied = await use.projects.applyTemplate(id, { dryRun: false }, "test");
   assert.deepEqual([applied.ok, applied.failures], [true, []]);
-  assert.deepEqual((await use.projects.get(id)).statuses.map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
+  assert.deepEqual((await use.projects.liveStatuses(id)).map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
   assert.equal(tables.projects[0].is_epics_activated, true);
   assert.deepEqual((await use.projects.applyTemplate(id, { dryRun: true }, "test")).changes, []);
 }));

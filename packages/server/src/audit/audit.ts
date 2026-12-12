@@ -3,19 +3,19 @@ import type pg from "pg";
 import { AuditEvent, AuditFilter, type AuditPage } from "@nomos/shared";
 import { parseInput } from "../problem.js";
 
-type NewEvent = Pick<AuditEvent, "actor" | "type" | "summary" | "steps" | "workflowVersion"> & Partial<Pick<AuditEvent, "result">>;
+type NewEvent = Pick<AuditEvent, "actor" | "type" | "summary" | "steps" | "workflowVersion"> & Partial<Pick<AuditEvent, "result">> & { executionId?: string };
 
 /** Written in the same transaction as the change it tells about, so one never exists without the other. */
 export async function recordEvent(client: pg.PoolClient, projectId: string, e: NewEvent): Promise<void> {
   await client.query(
-    "INSERT INTO audit_events (project_id, actor, type, result, summary, workflow_version, request_id, steps) VALUES ($1, $2, $3, $8, $4, $5, $6, $7)",
-    [projectId, e.actor, e.type, e.summary, e.workflowVersion, randomUUID(), JSON.stringify(e.steps), e.result ?? "allow"],
+    "INSERT INTO audit_events (project_id, actor, type, result, summary, workflow_version, request_id, steps, execution_id) VALUES ($1, $2, $3, $8, $4, $5, $6, $7, $9)",
+    [projectId, e.actor, e.type, e.summary, e.workflowVersion, randomUUID(), JSON.stringify(e.steps), e.result ?? "allow", e.executionId ?? null],
   );
 }
 
-const toEvent = (row: Record<string, unknown>): AuditEvent => AuditEvent.parse({
+export const toEvent = (row: Record<string, unknown>): AuditEvent => AuditEvent.parse({
   id: row.id, at: (row.at as Date).toISOString(), actor: row.actor, type: row.type, result: row.result, summary: row.summary,
-  workflowVersion: row.workflow_version, requestId: row.request_id, steps: row.steps, resolution: null,
+  workflowVersion: row.workflow_version, requestId: row.request_id, steps: row.steps, resolution: row.resolution ?? null,
 });
 
 export const createAudit = (pool: pg.Pool) => ({

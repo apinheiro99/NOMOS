@@ -6,12 +6,12 @@ const DONE = { id: 12, name: "Done", is_closed: true };
 /** A Taiga that answers only what the import may read. */
 export function fakeTaiga() {
   const memory = memoryTaiga().client;
-  const state = { down: false, todo: TODO.name };
+  const state = { down: false, todo: TODO.name, list: undefined as unknown[] | undefined };
   const read = async (url: string, params?: Record<string, unknown>) => {
     if (state.down) throw new Error("connection refused");
     if (url === "/users/me") return { id: 7 };
     if (url === "/projects" && params?.member === 7) return [{ id: 1, name: "Website" }, { id: 2, name: "Mobile" }];
-    if (url === "/task-statuses") return String(params?.project) === "1" ? [{ ...TODO, name: state.todo }, DONE] : [TODO];
+    if (url === "/task-statuses") return String(params?.project) === "1" ? state.list ?? [{ ...TODO, name: state.todo }, DONE] : String(params?.project) === "2" ? [TODO] : memory.get(url, params);
     throw new Error(`unexpected read ${url}`);
   };
   const check = async ({ password }: { password: string }) => {

@@ -32,8 +32,6 @@ export const Project = z.object({
   name: z.string(),
   connector: z.string(),
   connectorProject: z.string(),
-  /** Statuses that exist today in the Connector project. */
-  statuses: z.array(ConnectorStatus),
   capabilities: z.array(z.string()),
   activeVersion: z.number().int().positive().nullable(),
   createdAt: z.iso.datetime(),

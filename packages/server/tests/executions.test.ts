@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type pg from "pg";
 import { DEFAULT_TEMPLATE, type ArtifactInput } from "@nomos/shared";
+import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createExecutions } from "../dist/executions/executions.js";
@@ -99,19 +100,86 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
   assert.equal(state.writes, 1);
   assert.deepEqual(await open(), ["SUCCEEDED"]);
 
-  // Not written. Until a late write is impossible the item waits, and it keeps its place in the limit.
+  // The write is late: the Connector may still take it. Time alone proves nothing, so the item waits and keeps its place in the limit.
   assert.equal((await move(1, "Validation")).decision, "ALLOW");
-  state.move = async () => new Promise(() => {});
+  let late: Parameters<typeof real.moveTask> | undefined;
+  state.move = async (...args) => { late = args; return new Promise(() => {}); };
   assert.equal((await move(2, "In Progress", "never", hurried)).decision, "UNCERTAIN");
   state.move = real.moveTask;
   assert.match((await move(2, "Cancelled")).reason, /still unknown/);
   assert.match((await move(1, "In Progress")).reason, /#2 already is/);
   await pool.query("UPDATE transition_executions SET started_at = now() - interval '2 minutes' WHERE idempotency_key = 'never'");
-  assert.equal((await move(1, "In Progress")).decision, "ALLOW");
-  assert.equal((await move(2, "In Progress", "never")).decision, "DENY");
-  assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), ["FAILED"]);
-  assert.equal((await use.audit.list(id, { result: "uncertain" })).items.length, 2);
+  assert.match((await move(1, "In Progress")).reason, /#2 already is/);
+  assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), ["UNCERTAIN"]);
+  await real.moveTask(...late!);
+  assert.equal((await move(1, "Cancelled")).decision, "ALLOW");
+  assert.equal((await move(2, "In Progress", "never")).decision, "ALLOW");
+  assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), []);
+  // What the Connector proved has nothing left for a person to settle.
+  assert.deepEqual((await use.audit.list(id, { result: "uncertain" })).items.map((e) => e.resolution?.outcome), ["succeeded", "succeeded"]);
 }));
+
+test("a person settles an uncertain move once, and never by writing in the Connector", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, real, state, stateOf, patches, open, move } = await governed(pool);
+  const hurried = createExecutions(pool, source, use, 50);
+  const uncertain = async () => (await use.audit.list(id, { result: "uncertain" })).items[0];
+  const settle = async (outcome: "succeeded" | "failed", key: string) => use.executions.resolve(id, (await uncertain()).id, { outcome, note: "Looked in Taiga" }, key);
+
+  // The process stopped in PENDING: the next move that reads the journal makes it UNCERTAIN, never FAILED.
+  state.move = async () => new Promise(() => {});
+  await move(1, "In Progress", "a", hurried);
+  await pool.query("UPDATE transition_executions SET status = 'PENDING'");
+  state.move = real.moveTask;
+  await move(3, "Cancelled");
+  assert.deepEqual((await open()).slice(0, 1), ["UNCERTAIN"]);
+  assert.equal((await use.audit.list(id, { result: "uncertain" })).items.length, 2);
+
+  // Settled as failed: once, the same key answers the same, and the item can move again.
+  const failed = await settle("failed", "s1");
+  assert.equal(failed.resolution?.outcome, "failed");
+  assert.deepEqual(await settle("failed", "s1"), failed);
+  await assert.rejects(settle("succeeded", "s2"), { code: "already-settled" });
+  assert.equal((await pool.query("SELECT answer->>'decision' AS d FROM transition_executions WHERE idempotency_key = 'a'")).rows[0].d, "DENY");
+  assert.equal((await move(1, "In Progress", "b")).decision, "ALLOW");
+  assert.equal(patches.length, 2, "settling wrote nothing in the Connector: only the two moves did");
+
+  // The write landed but its answer did not: failed is refused, succeeded is accepted.
+  await move(1, "Validation");
+  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  await move(2, "In Progress", "c", hurried);
+  assert.equal(stateOf(2), "In Progress");
+  await assert.rejects(settle("failed", "s3"), { code: "connector-shows-it" });
+  assert.equal((await settle("succeeded", "s4")).resolution?.outcome, "succeeded");
+  assert.equal((await move(2, "In Progress", "c")).decision, "ALLOW");
+
+  // An event of an older version has no journal row.
+  await pool.query("INSERT INTO audit_events (project_id, actor, type, result, summary, request_id, steps) VALUES ($1, 'x', 'transition', 'uncertain', 'old', 'r', '[]')", [id]);
+  await assert.rejects(settle("failed", "s5"), { code: "not-settleable" });
+  await assert.rejects(use.executions.resolve(id, "999999", { outcome: "failed", note: "" }, "s6"), { code: "event-not-found" });
+}));
+
+test("what failed before the PATCH is a refusal, what may have reached Taiga is not", async () => {
+  const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1 };
+  const move = (client: object) => taigaProjectSource(async () => client as never).moveTask("1", task, { status: "2", owner: "owner" }, undefined);
+  const down = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  await assert.rejects(move({ getAll: async () => { throw new DOMException("timeout", "TimeoutError"); } }), { code: "connector-unreachable" });
+  await assert.rejects(move({ getAll: async () => [{ id: 7, username: "owner" }], patch: async () => { throw down; } }), { code: "connector-unreachable" });
+  await assert.rejects(move({ getAll: async () => [{ id: 7, username: "owner" }], patch: async () => { throw new DOMException("timeout", "TimeoutError"); } }), (e) => e instanceof DOMException);
+});
+
+test("every JSON request of the Connector client can be aborted, uploads keep the default", async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => { signals.push(init?.signal); return new Response("{\"auth_token\":\"t\"}"); }) as typeof fetch;
+  try {
+    const taiga = new TaigaClient({ url: "http://taiga.invalid", username: "u", password: "p" });
+    await taiga.get("/tasks");
+    await taiga.postMultipart("/attachments", new FormData());
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.deepEqual(signals.map(Boolean), [true, true, false]);
+});
 
 
 test("through MCP an agent does only what its permissions say, and never in the name of a person", needsDatabase, () => withDatabase(async (pool) => {

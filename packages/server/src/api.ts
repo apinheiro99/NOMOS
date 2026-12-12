@@ -63,6 +63,7 @@ const ROUTES: Route[] = [
   ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteDraft(id, Number(number), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
+  ["GET", /^\/projects\/([^/]+)\/statuses$/, 200, (use, { params: [id] }) => use.projects.liveStatuses(id)],
   ["GET", /^\/projects\/([^/]+)\/drift$/, 200, (use, { params: [id] }) => use.activations.drift(id)],
   ["GET", /^\/projects\/([^/]+)\/actors$/, 200, (use, { params: [id] }) => use.actors.get(id)],
   ["PUT", /^\/projects\/([^/]+)\/actors$/, 200, async (use, { req, params: [id] }) => {
@@ -73,6 +74,7 @@ const ROUTES: Route[] = [
     const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
+  ["POST", /^\/projects\/([^/]+)\/audit-events\/([^/]+)\/resolution$/, 200, async (use, { req, params: [id, eventId] }) => use.executions.resolve(id, eventId, await readBody(req), key(req))],
 ];
 
 /** Routes of /api/v1. They only translate HTTP: every rule lives in the use cases. The caller already checked network, Host and Origin. */

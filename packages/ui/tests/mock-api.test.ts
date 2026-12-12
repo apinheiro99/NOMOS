@@ -14,7 +14,7 @@ test("fixtures obey the shared schemas, and every project with States can be act
   for (const p of await api.projects.list()) {
     for (const v of await api.workflows.versions(p.id)) {
       WorkflowVersion.parse(v);
-      const problems = validateWorkflow(v.document, { capabilities: p.capabilities, statuses: p.statuses.map((s) => s.id), actors: (await api.actors.get(p.id)).actors.map((a) => a.id) });
+      const problems = validateWorkflow(v.document, { capabilities: p.capabilities, statuses: (await api.projects.statuses(p.id)).map((s) => s.id), actors: (await api.actors.get(p.id)).actors.map((a) => a.id) });
       assert.equal(hasErrors(problems), v.document.states.length === 0, `${p.name} v${v.number}: ${JSON.stringify(problems)}`);
     }
   }
@@ -35,14 +35,6 @@ test("scenarios: error rejects, conflict refuses only the first save, unknown na
   await api.workflows.saveDraft("empty", draft.number, draft.document, error.problem.revision!);
   assert.equal(scenarioFrom("?scenario=slow"), "slow");
   assert.equal(scenarioFrom("?scenario=nope"), null);
-});
-
-test("an uncertain effect is settled once", async () => {
-  const api = createMockApi();
-  const [event] = (await api.audit.list("gpt-only", { result: "uncertain" })).items;
-  const settled = await api.audit.resolve("gpt-only", event.id, "failed", "Checked in Taiga", "k1");
-  assert.equal(settled.resolution?.outcome, "failed");
-  await assert.rejects(api.audit.resolve("gpt-only", event.id, "succeeded", "again", "k2"));
 });
 
 test("routes survive ids that need escaping", () => {

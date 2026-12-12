@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, CreatedAgentToken, Drift, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -28,6 +28,7 @@ export function createHttpApi(origin = ""): NomosApi {
   return {
     projects: {
       list: () => call(z.array(Project), "/projects"),
+      statuses: (id) => call(z.array(ConnectorStatus), `${of(id)}/statuses`),
       available: () => call(z.array(ConnectorProject), "/connector-projects"),
       create: (body, key) => call(Project, "/projects", { method: "POST", body, key }),
     },

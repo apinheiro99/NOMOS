@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { diffWorkflows, hasErrors, validateWorkflow, type Project, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
-import { keys, useActors, useApi, useVersions } from "../api/context.ts";
+import { keys, useActors, useApi, useStatuses, useVersions } from "../api/context.ts";
 import { ActivateButton, ChangeList } from "../components/activation.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Dialog } from "../components/dialog.tsx";
@@ -19,6 +19,7 @@ export function Versions({ project }: { project: Project }) {
   const toast = useToast();
   const versions = useVersions(project.id);
   const actors = useActors(project.id);
+  const statuses = useStatuses(project.id);
   const [changing, setChanging] = useState<{ what: "name" | "delete"; version: WorkflowVersion } | null>(null);
   const edit = useMutation({
     mutationFn: (v: WorkflowVersion) => api.workflows.createDraft(project.id, v.document, v.number),
@@ -29,8 +30,8 @@ export function Versions({ project }: { project: Project }) {
     },
     onError: (error) => toast(messageOf(error)),
   });
-  const canActivate = (v: WorkflowVersion) => actors.data && !hasErrors(validateWorkflow(v.document, {
-    capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: actors.data.actors.map((a) => a.id),
+  const canActivate = (v: WorkflowVersion) => actors.data && statuses.data && !hasErrors(validateWorkflow(v.document, {
+    capabilities: project.capabilities, statuses: statuses.data.map((s) => s.id), actors: actors.data.actors.map((a) => a.id),
   }));
 
   return (
