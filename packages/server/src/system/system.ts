@@ -26,8 +26,15 @@ export function createSystem(pool: pg.Pool, source: ProjectSource, settings: Con
 
   return {
     async status(): Promise<SystemStatus> {
-      const login = await settings.read();
-      return describe(login, login && (await refusal(source, login)));
+      try {
+        const login = await settings.read();
+        return await describe(login, login && (await refusal(source, login)));
+      } catch (error) {
+        // A saved password that does not open: Config still answers, so the login can be typed again.
+        if (!(error instanceof Problem)) throw error;
+        const status = await describe(null, null);
+        return { ...status, connector: { ...status.connector, status: "down", detail: error.message } };
+      }
     },
 
     /** Saves the login only after the Connector accepted it, so a typing mistake never replaces one that works. */
