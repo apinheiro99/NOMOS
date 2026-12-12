@@ -44,7 +44,7 @@ export interface ProjectSource {
   check(login: ConnectorLogin): Promise<unknown>;
 }
 
-const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_project, b.statuses,
+const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_project,
   (SELECT number FROM workflow_versions v WHERE v.project_id = p.id AND v.status = 'active') AS active_version
   FROM projects p JOIN connector_bindings b ON b.project_id = p.id`;
 const UNIQUE_VIOLATION = "23505";
@@ -52,7 +52,7 @@ const UNIQUE_VIOLATION = "23505";
 /** The use cases of projects. The API and MCP are two doors to these same functions. */
 export function createProjects(pool: pg.Pool, source: ProjectSource, templates: Templates, account: () => Promise<string | undefined>) {
   const toProject = (row: Record<string, unknown>): Project => Project.parse({
-    id: row.id, name: row.name, connector: row.connector, connectorProject: row.connector_project, statuses: row.statuses,
+    id: row.id, name: row.name, connector: row.connector, connectorProject: row.connector_project,
     capabilities: source.capabilities, activeVersion: row.active_version, createdAt: (row.created_at as Date).toISOString(),
   });
   const byKey = async (key: string) => (await pool.query(`${SELECT} WHERE p.idempotency_key = $1`, [key])).rows.map(toProject)[0];
@@ -97,11 +97,9 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       const { template } = await templates.get();
       const report = await ask(() => source.applyTemplate(connectorProject, template, options));
       if (options.dryRun || report.blockers.length > 0) return report;
-      const statuses = await ask(() => source.statuses(connectorProject));
       const client = await pool.connect();
       try {
         await withTransaction(client, async () => {
-          await client.query("UPDATE connector_bindings SET statuses = $2 WHERE project_id::text = $1", [id, JSON.stringify(statuses)]);
           await recordEvent(client, id, { actor: author, type: "configuration", summary: "Template applied to the Connector project", workflowVersion: null, steps: [{ name: "Connector", outcome: report.ok ? "done" : "fail", detail: [...report.changes, ...report.failures].join(". ") || "Nothing to change." }] });
         });
       } finally {
@@ -143,7 +141,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     try {
       await withTransaction(client, async () => {
         const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, key]);
-        await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses) VALUES ($1, $2, $3, $4)", [rows[0].id, source.connector, found.id, JSON.stringify(found.statuses)]);
+        await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project) VALUES ($1, $2, $3)", [rows[0].id, source.connector, found.id]);
         const draft = await insertDraft(client, rows[0].id, document, null, author);
         const { revision, ...directory } = people;
         await client.query("INSERT INTO actor_directories (project_id, revision, directory) VALUES ($1, $2, $3)", [rows[0].id, revision, JSON.stringify(directory)]);

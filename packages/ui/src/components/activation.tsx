@@ -40,7 +40,7 @@ function ActivationDialog({ project, version, onClose, onActivated }: Props & { 
   const activate = useMutation({
     mutationFn: (p: { version: number; revision: number }) => api.activations.activate(project.id, p, key),
     onSuccess: async () => {
-      await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.statuses(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
       toast(`Workflow v${version} is active`);
       onClose();
       onActivated?.();

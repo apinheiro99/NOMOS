@@ -47,7 +47,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const checkRevision = (current: number, sent: number) => {
     if (current !== sent) throw problem(412, "revision-conflict", "Changed by someone else", "This was saved elsewhere after you opened it. Reload it, or keep your work as a new draft.", { revision: current });
   };
-  const contextOf = ({ project, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
+  const contextOf = ({ project, statuses, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
   const addVersion = (p: ProjectData, document: WorkflowDocument, basedOn: number | null): WorkflowVersion => {
     const version: WorkflowVersion = {
       number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
@@ -58,11 +58,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const record = (p: ProjectData, event: Pick<AuditEvent, "summary" | "type" | "steps">) =>
     p.audit.unshift({ id: `event-${newId()}`, at: now(), actor: "You", result: "allow", workflowVersion: p.project.activeVersion, requestId: `req-${newId()}`, resolution: null, ...event });
 
-  const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.project.statuses);
+  const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.statuses);
 
   return {
     projects: {
       list: () => answer(() => [...data.values()].map((p) => p.project)),
+      statuses: (projectId) => answer(() => find(projectId).statuses),
       available: () => answer(() => AVAILABLE.filter((a) => ![...data.values()].some((p) => p.project.connectorProject === a.id))),
       create: (input, key) => answer(() => once(key, () => {
         const { name, connectorProject, start } = NewProject.parse(input);
@@ -70,10 +71,10 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const source = fromTemplate ? { id: newId(), statuses: template.template.taskStatuses.map(({ id, name, closed }) => ({ id, name, closed })) } : AVAILABLE.find((a) => a.id === connectorProject);
         if (!source) throw problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
         const project: Project = {
-          id: newId(), name, connector: "taiga", connectorProject: source.id, statuses: source.statuses, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
+          id: newId(), name, connector: "taiga", connectorProject: source.id, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
         const document = fromTemplate ? templateWorkflow(template.template, source.statuses) : firstWorkflow(start, source.statuses, newId);
-        const created: ProjectData = { project, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
+        const created: ProjectData = { project, statuses: source.statuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
         record(created, { type: "configuration", summary: `Project ${name} created`, steps: [{ name: "Import", outcome: "done", detail: `${document.states.length} States imported.` }] });
@@ -167,8 +168,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         if (hasErrors(validateWorkflow(version.document, contextOf(p)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
         const { replaces, connectorWrites } = plan(p, number);
         for (const s of version.document.states) s.connectorStatus ??= s.id;
-        const kept = p.project.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
-        p.project.statuses = [...version.document.states.map((s) => ({ id: s.connectorStatus!, name: s.name, closed: s.terminal })), ...kept];
+        const kept = p.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
+        p.statuses = [...version.document.states.map((s) => ({ id: s.connectorStatus!, name: s.name, closed: s.terminal })), ...kept];
         for (const v of p.versions) if (v.status === "active") v.status = "archived";
         Object.assign(version, { status: "active", activatedAt: now() });
         p.project.activeVersion = number;

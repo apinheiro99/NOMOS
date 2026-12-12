@@ -19,7 +19,7 @@ export function Projects() {
           <ul className="list">
             {list.map((p) => (
               <li key={p.id}>
-                <div><strong>{p.name}</strong><div className="muted small">Taiga · {p.connectorProject} · {p.statuses.length} statuses</div></div>
+                <div><strong>{p.name}</strong><div className="muted small">Taiga · {p.connectorProject}</div></div>
                 <Badge tone={p.activeVersion ? "ok" : "neutral"}>{p.activeVersion ? `v${p.activeVersion} active` : "Not active"}</Badge>
                 <LinkButton weight="tertiary" href={hrefTo("workflow", p.id)}>Open workflow<span className="sr-only"> of {p.name}</span></LinkButton>
               </li>
