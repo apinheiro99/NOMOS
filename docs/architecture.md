@@ -1494,11 +1494,15 @@ nomos-private/  # credenciais, configuração privada, dados persistentes/ops
 
 A localização física final é decisão de deploy posterior.
 
-Credenciais são tratadas pela UI, sem copiar para arquivo:
+Credenciais de produto são administradas pela UI sempre que o NOMOS pode possuí-las com segurança; configuração operacional de arquivo tem **um único dono físico**: `nomos-private/.env`.
 
-- token MCP de um agente: criado em Config, já copiado e mostrado uma vez; o banco guarda só o hash, porque a UI não tem login e um token legível ficaria exposto a quem alcança a tela;
-- senha que o NOMOS usa para entrar em outro sistema (Taiga): guardada cifrada, com a chave fora do banco (#32);
-- `.env` do host: encolhe até a senha do banco e essa chave.
+- token MCP de um agente: criado em Config e mostrado uma vez; o banco guarda só o hash. Quando um cliente externo precisa reusar o valor em runtime (GPT/Claude/tunnel), a única cópia file-backed permitida fica em `nomos-private/.env`;
+- senha que o NOMOS usa para entrar em outro sistema (Taiga): fica cifrada no banco com `NOMOS_SECRET_KEY`; não volta para `.env`;
+- senha do PostgreSQL, `DATABASE_URL`, `NOMOS_SECRET_KEY`, credenciais do tunnel-client e configuração privada de publicação que realmente precisem de arquivo vivem no mesmo `nomos-private/.env`, com nomes explícitos por ambiente quando necessário;
+- não existem `runtime/*.env`, `config/*.env`, `.env.staging`, `.env.prod` ou arquivos por agente. Launchers/deploy recebem somente as variáveis que consomem, derivadas desse arquivo canônico;
+- mover um valor para o banco elimina sua cópia file-backed assim que todos os consumidores migram.
+
+O `.env` é `0600`, nunca entra em Git, nunca é impresso e não é uma segunda configuração de produto: ele contém somente bootstrap/secrets que não podem ser derivados do banco.
 
 **Futuro (pedido do André em 2026-12-12): autorização OAuth do MCP.** O agente pede acesso, o NOMOS abre a tela e a pessoa clica em Aprovar, sem token para copiar. Exige login de pessoa na UI. Fica fora até ser pedido.
 
@@ -1570,7 +1574,7 @@ Os nomes e scripts podem mudar; os invariantes não.
 
 **Não reescrever tudo. Não preservar tudo. Avaliar seletivamente.**
 
-O código atual é fonte de comportamento comprovado e padrões úteis, não blueprint obrigatório do NOMOS. A classificação canônica de execução vive em `docs/implementation-plan.md` e no parity baseline.
+O código atual é fonte de comportamento comprovado e padrões úteis, não blueprint obrigatório do NOMOS. Trabalho e classificação de execução vivem nos cards do Taiga; este documento retém somente decisões arquiteturais duráveis.
 
 ### Candidatos fortes a extrair/reutilizar
 
@@ -1762,20 +1766,37 @@ O protótipo não é um mock descartável em imagem: ele é a **especificação 
 
 ## 21. Primeira experiência dogfood
 
-Assim que o Taiga Connector mínimo estiver utilizável:
+O dogfood começa quando o próprio trabalho do NOMOS deixa de depender de listas paralelas em Markdown. A partir da consolidação operacional:
 
-> O projeto NOMOS passa a ser administrado pelo próprio NOMOS/Taiga Connector.
+> **Taiga é a verdade operacional do trabalho; `architecture.md` é a verdade arquitetural durável; código/testes são a verdade da implementação.**
 
-Fluxo esperado:
+```mermaid
+flowchart LR
+  PO[Product Owner] -->|decisão real| T[Taiga: Epic / Story / Task]
+  GPT[ChatGPT] -->|planeja, cria, ordena, valida| T
+  T -->|Blueprint + assignment| C[Claude Code]
+  C -->|implementa + Handoff| T
+  T -->|Validation| GPT
+  GPT -->|Approval / Correction| T
+  T -->|current work state| N[NOMOS Engine]
+  A[architecture.md] -->|invariantes e boundaries| GPT
+  A --> C
+  R[repo + tests + CI] -->|evidência de implementação| T
+```
 
-1. criar/configurar projeto NOMOS;
-2. criar Epics/Stories/Tasks por MCP;
-3. usar o Connector direto para operações administrativas;
-4. usar o Engine para transitions já suportadas;
-5. registrar todo gap real encontrado;
-6. somente criar nova pill quando um caso real exigir.
+Regras operacionais:
 
-Isso evita projetar capabilities imaginárias.
+1. backlog, ordem, dependências, status, responsáveis e evidência de execução vivem em Taiga;
+2. `architecture.md` guarda somente decisões duráveis, invariantes, boundaries e diagramas — nunca `NEXT`, checklist de trabalho ou status corrente;
+3. auditorias, inventories, migration plans e parity baselines temporários são consumidos: cada decisão durável vai para `architecture.md`, cada ação sobrevivente vira card e o arquivo temporário é removido;
+4. Connector direto é permitido para CRUD administrativo; mudança de propriedade governada passa pelo Engine;
+5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais;
+6. GPT pode manter até três Tasks independentes em execução quando o workflow do projeto permitir; paralelismo nunca substitui dependências explícitas;
+7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
+8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
+9. só criar nova Pill/capability quando um caso real exigir.
+
+O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
 ---
 
