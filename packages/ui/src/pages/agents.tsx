@@ -105,7 +105,7 @@ function CopyField({ label, value, now = false }: { label: string; value: string
   const first = useEffectEvent(() => { if (now) copy(); });
   useEffect(() => first(), []);
   return (
-    <div>
+    <div className="field">
       <Field label={label}>{(c) => <input {...c} ref={input} readOnly value={value} onFocus={(e) => e.target.select()} />}</Field>
       <div className="row">
         <Button aria-label={`Copy ${label}`} onClick={copy}>Copy</Button>
