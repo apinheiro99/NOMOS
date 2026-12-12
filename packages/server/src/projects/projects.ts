@@ -21,6 +21,9 @@ export interface TemplateReport {
   failures: string[];
 }
 
+/** A Task as the Connector has it now. `version` goes back with the write, so a change made meanwhile makes it fail. */
+export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
+
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
   readonly connector: string;
@@ -34,6 +37,9 @@ export interface ProjectSource {
   create(name: string, template: ProjectTemplate): Promise<ConnectorProject>;
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
+  tasks(connectorProject: string): Promise<ConnectorTask[]>;
+  /** One write, status and owner together. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
+  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string }): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
@@ -74,6 +80,8 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       const { connectorProject } = await this.get(id);
       return ask(() => source.statuses(connectorProject));
     },
+
+    liveTasks: (connectorProject: string): Promise<ConnectorTask[]> => ask(() => source.tasks(connectorProject)),
 
     /** Connector projects that are not under NOMOS yet. */
     async available(): Promise<ConnectorProject[]> {

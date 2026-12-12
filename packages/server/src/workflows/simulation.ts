@@ -8,7 +8,7 @@ export type SimulationRequest = { from: string; to: string; actor: string; owner
 export type SimulationAnswer = Simulation & { version: number; destinations: string[] };
 
 /** Finds by id or by name, ignoring case. A name that fits nothing, or two things, is refused with the names that exist. */
-function pick<T extends { id: string; name: string }>(items: readonly T[], wanted: string, what: "state" | "actor"): T {
+export function pick<T extends { id: string; name: string }>(items: readonly T[], wanted: string, what: "state" | "actor"): T {
   const same = (name: string) => name.trim().toLowerCase() === wanted.trim().toLowerCase();
   const found = items.filter((x) => x.id === wanted);
   const matches = found.length > 0 ? found : items.filter((x) => same(x.name));

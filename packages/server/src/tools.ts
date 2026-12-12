@@ -21,7 +21,7 @@ async function answer(work: () => Promise<unknown>) {
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
 
-export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, simulate }: UseCases): void {
+export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
   server.tool("nomos_get_project", "Get one project governed by NOMOS, with the Connector statuses of its last import.", { project_id }, (a) => answer(() => projects.get(a.project_id)));
   server.tool("nomos_create_project", "Put a project under NOMOS. With start=template NOMOS also creates it in the Connector, with the statuses, colors, workflow and actors of the project template. Nothing is in force until you activate the workflow.",
@@ -37,6 +37,13 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       project_id, from: z.string().describe("State the item is in, by name"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who asks: name of an actor of the project"),
       owner: z.string().optional().describe("Owner of the item: name of an actor. Leave it out when the item has no owner"), item_type: ItemType.default("task"), version: version.optional().describe("Default: the active version, or the newest if none is active"),
     }, (a) => answer(() => simulate(a.project_id, { from: a.from, to: a.to, actor: a.actor, owner: a.owner, itemType: a.item_type, version: a.version })));
+  server.tool("nomos_get_transitions", "Where a Task can go now under the active workflow, and why not when it cannot. Read it before moving.",
+    { project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), actor: z.string().describe("Who asks: name of an actor of the project") }, (a) => answer(() => executions.transitions(a.project_id, a)));
+  server.tool("nomos_execute_transition", "Move a Task to another State. This is the way to change the status of a Task. ALLOW: it moved. DENY: nothing was written; it says why and where the Task can go. UNCERTAIN: the Connector did not answer; do not repeat. The error busy can be repeated.",
+    {
+      project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who moves: name of an actor of the project"),
+      idempotency_key: z.string().min(1).max(200).describe("New for each move. Repeat the same key only when retrying"),
+    }, (a) => answer(() => executions.execute(a.project_id, a, a.idempotency_key)));
   server.tool("nomos_create_draft", "Open a new workflow draft, to change a workflow that is in force. It starts as a copy of a version; edit it with nomos_save_draft and put it in force with nomos_activate_workflow.",
     { project_id, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
       const { number, document } = await workflows.get(a.project_id, a.based_on);

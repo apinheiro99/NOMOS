@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: padrão de projeto (card #15).** Depois: terminar a S3, S6 (execução governada, com o card #16) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
+**NEXT: S6 (execução governada, story #8): #20 em produção, depois #22 (permissões), #16 (barreira) e #21 (tela do incerto).** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -24,7 +24,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 **Config (#14)**
 
 - [x] sem card Server, conexão visível, login só no banco (em dev)
-- [ ] em produção
+- [x] em produção (v000023)
 - [ ] depois disso, apagar as variáveis `TAIGA_*` dos hosts e do repositório privado
 
 **Padrão de projeto (#15): todo projeto nasce assim e pode ser alterado depois**
@@ -36,12 +36,15 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] Config: área para editar o padrão (em dev)
 - [x] provado em dev num Taiga 6 descartável: módulos, listas, membros e UUIDv7; repetir não muda nada
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
-- [ ] em produção, com as contas dos agentes preenchidas no padrão
+- [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
+- [ ] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): provado em dev, falta produção
 
 **Depois, nesta ordem**
 
-- [ ] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
+- [x] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
 - [ ] usar tudo só pelo MCP: criar projeto (#5), criar draft (#6), salvar atores (#7)
+- [ ] S6: mover card pelo NOMOS (#20). Provado em dev com Taiga e PostgreSQL reais; falta produção
+- [ ] S6: permissões valem (#22) e resultado incerto resolvido por uma pessoa (#21)
 - [ ] barreira: tool direta do Taiga não muda status governado (#16), junto com a S6 (#8)
 - [ ] S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12), S11 (#13)
 

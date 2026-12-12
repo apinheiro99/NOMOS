@@ -1,0 +1,154 @@
+import type pg from "pg";
+import { DEFAULT_ACTOR, simulate, type Actor, type ActorDirectory, type Simulation, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import type { createActors } from "../actors/actors.js";
+import { recordEvent } from "../audit/audit.js";
+import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
+import { Problem, idempotencyKeyRequired } from "../problem.js";
+import type { ConnectorTask, ProjectSource, createProjects } from "../projects/projects.js";
+import { pick } from "../workflows/simulation.js";
+import type { Workflows } from "../workflows/workflows.js";
+
+type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors> };
+type Request = { item: number; to: string; actor: string };
+/** UNCERTAIN: the Connector did not say whether it wrote. It must not be repeated. */
+export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decision: "ALLOW" | "DENY" | "UNCERTAIN"; item: number; from: string; to: string; workflowVersion: number; destinations: string[]; steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
+type Open = { id: string; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; settled: boolean };
+
+const WRITE_LIMIT_MS = 15_000;
+/** A write that was cut off may still land for a while. Only after this does an untouched item prove that it never will. */
+const LATE_WRITE = "60 seconds";
+
+const destinationsOf = ({ states, transitions }: WorkflowDocument, from: string) => transitions.filter((t) => t.from === from).flatMap((t) => states.filter((s) => s.id === t.to));
+
+/** Moves work items in the Connector under the active workflow. Everything that decides is read again under the project lock. */
+export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
+  async function load(projectId: string) {
+    const project = await projects.get(projectId);
+    if (project.activeVersion === null) throw new Problem(409, "no-active-workflow", "No workflow in force", "Activate a workflow of this project first.");
+    const [{ document, number }, directory, tasks] = await Promise.all([workflows.get(projectId, project.activeVersion), actors.get(projectId), projects.liveTasks(project.connectorProject)]);
+    return { project, document, number, directory, tasks };
+  }
+  const find = (tasks: ConnectorTask[], ref: number) => {
+    const task = tasks.find((t) => t.ref === ref);
+    if (!task) throw new Problem(404, "item-not-found", "Work item not found", `There is no Task #${ref} in the Connector project.`);
+    return task;
+  };
+  const stateOf = (document: WorkflowDocument, task: ConnectorTask): WorkflowState => {
+    const state = document.states.find((s) => s.connectorStatus === task.status);
+    if (!state) throw new Problem(409, "unknown-state", "The item is outside the workflow", `Task #${task.ref} is in a status that no State of the active workflow maps to. Move it in the Connector, or map the status.`);
+    return state;
+  };
+  const judge = (document: WorkflowDocument, directory: ActorDirectory, task: ConnectorTask, from: WorkflowState, to: WorkflowState, actor: Actor) =>
+    simulate(document, directory, { stateId: from.id, toId: to.id, actorId: actor.id, itemType: "task", ownerId: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.id ?? task.owner });
+
+  /** Null when the move keeps the limit. A limit already broken from outside may stay as it is, never get worse. */
+  function overLimit(document: WorkflowDocument, tasks: ConnectorTask[], open: Open[], from: WorkflowState, to: WorkflowState): string | null {
+    const max = document.settings.maxActiveTasks;
+    if (max === null || !to.active || from.active) return null;
+    const active = new Set(document.states.filter((s) => s.active).map((s) => s.connectorStatus));
+    const now = tasks.filter((t) => active.has(t.status)).map((t) => t.ref);
+    const possible = open.filter((o) => active.has(o.to_status) && !now.includes(o.item_ref)).map((o) => o.item_ref);
+    const all = [...now, ...possible];
+    return all.length + 1 <= max ? null : `At most ${max} active Task${max === 1 ? "" : "s"}: ${all.map((r) => `#${r}`).join(", ")} already ${all.length === 1 ? "is" : "are"}. Finish or move ${all.length === 1 ? "it" : "one"} first.`;
+  }
+
+  async function settle(client: pg.PoolClient, projectId: string, id: string, status: "SUCCEEDED" | "FAILED" | "UNCERTAIN", answer: ExecutionAnswer, actor: string): Promise<void> {
+    await withTransaction(client, async () => {
+      await client.query("UPDATE transition_executions SET status = $2, answer = $3, finished_at = now() WHERE id = $1", [id, status, JSON.stringify(answer)]);
+      await recordEvent(client, projectId, {
+        actor, type: "transition", summary: `Task #${answer.item}: ${answer.from} → ${answer.to}`, workflowVersion: answer.workflowVersion, steps: answer.steps,
+        result: ({ SUCCEEDED: "allow", FAILED: "deny", UNCERTAIN: "uncertain" } as const)[status],
+      });
+    });
+  }
+
+  /** Writes whose end nobody saw: what the Connector shows now settles those it can prove, and the others are returned. */
+  async function reconcile(client: pg.PoolClient, projectId: string, tasks: ConnectorTask[]): Promise<Open[]> {
+    const { rows } = await client.query<Open>(`SELECT id, item_ref, item_version, from_state, to_state, to_status, answer, started_at < now() - interval '${LATE_WRITE}' AS settled FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id`, [projectId]);
+    const left: Open[] = [];
+    for (const open of rows) {
+      const task = tasks.find((t) => t.ref === open.item_ref);
+      const proven = task?.status === open.to_status ? "SUCCEEDED" : task?.version === open.item_version && open.settled ? "FAILED" : null;
+      if (!proven) { left.push(open); continue; }
+      const detail = proven === "SUCCEEDED" ? "The Connector shows the item in the new State." : "The Connector shows the item untouched: the write never happened.";
+      await settle(client, projectId, open.id, proven, { ...open.answer, decision: proven === "SUCCEEDED" ? "ALLOW" : "DENY", reason: detail, steps: [...open.answer.steps, { name: "Reconciliation", outcome: proven === "SUCCEEDED" ? "done" : "fail", detail }] }, "NOMOS");
+    }
+    return left;
+  }
+
+  return {
+    /** Where an item can go now, for this actor. It writes nothing. */
+    async transitions(projectId: string, { item, actor }: Omit<Request, "to">) {
+      const { document, number, directory, tasks } = await load(projectId);
+      const task = find(tasks, item), from = stateOf(document, task), who = pick(directory.actors, actor, "actor");
+      return {
+        item, subject: task.subject, state: from.name, owner: task.owner, workflowVersion: number,
+        transitions: destinationsOf(document, from.id).map((to) => {
+          const { decision, reason } = judge(document, directory, task, from, to, who);
+          const full = decision === "ALLOW" ? overLimit(document, tasks, [], from, to) : null;
+          return full ? { to: to.name, decision: "DENY", reason: full } : { to: to.name, decision, reason };
+        }),
+      };
+    },
+
+    async execute(projectId: string, { item, to: wanted, actor }: Request, key: string | undefined): Promise<ExecutionAnswer> {
+      if (!key || key.length > 200) throw idempotencyKeyRequired();
+      const { id } = await projects.get(projectId);
+      try {
+        return await withProjectLock(pool, id, async (client) => {
+          const { project, document, number, directory, tasks } = await load(id);
+          const open = await reconcile(client, id, tasks);
+          const repeated = (await client.query<{ answer: ExecutionAnswer }>("SELECT answer FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, key])).rows[0];
+          if (repeated) return repeated.answer;
+
+          const task = find(tasks, item), from = stateOf(document, task);
+          const to = pick(document.states, wanted, "state"), who = pick(directory.actors, actor, "actor");
+          const verdict = judge(document, directory, task, from, to, who);
+          const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
+            ({ decision, reason, item, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
+          const passed = verdict.steps.filter((s) => s.outcome !== "planned") as ExecutionAnswer["steps"];
+          const pending = open.find((o) => o.item_ref === item);
+          const full = overLimit(document, tasks, open, from, to);
+          const refusal = verdict.decision === "DENY" ? answer("DENY", verdict.reason, passed)
+            : pending ? answer("DENY", "The result of the previous move of this item is still unknown. Look at it in Audit before moving it again.", [...passed, { name: "Previous move", outcome: "fail", detail: `${pending.from_state} → ${pending.to_state} is not settled.` }])
+            : full ? answer("DENY", full, [...passed, { name: "Active limit", outcome: "fail", detail: full }]) : null;
+          if (refusal) {
+            await withTransaction(client, () => recordEvent(client, id, { actor: who.name, type: "transition", result: "deny", summary: `Task #${item}: ${from.name} → ${to.name}`, workflowVersion: number, steps: refusal.steps }));
+            return refusal;
+          }
+
+          const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
+          const assignee = transition.effects.filter((e) => e.pill === "assign-actor").map((e) => (e.params.actor === DEFAULT_ACTOR ? directory.defaults.task : e.params.actor)).map((a) => directory.actors.find((x) => x.id === a)!).at(-1);
+          const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector and settles it.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
+          const { rows } = await client.query<{ id: string }>(
+            `INSERT INTO transition_executions (project_id, idempotency_key, workflow_version, actor, item_ref, item_version, from_state, to_state, to_status, answer)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+            [id, key, number, who.name, item, task.version, from.name, to.name, to.connectorStatus, JSON.stringify(unknown)]);
+
+          let timer: NodeJS.Timeout | undefined;
+          const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), writeLimitMs); });
+          try {
+            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account }), limit]);
+          } catch (error) {
+            const { status = 0, message } = error as Error & { status?: number };
+            process.stderr.write(`nomos executions: ${source.name} did not move #${item}: ${message}\n`);
+            // Only an answer that refuses the request proves that nothing was written.
+            const refused = status >= 400 && status < 500;
+            const detail = refused ? `${source.name} refused the change. The item probably changed a moment ago: read it and try again.` : `${source.name} did not say whether it moved the item.`;
+            const failed = refused ? answer("DENY", detail, [...passed, { name: "Connector", outcome: "fail", detail }]) : { ...unknown, reason: `${detail} Do not repeat it: the next move reads the Connector and settles it.` };
+            await settle(client, id, rows[0].id, refused ? "FAILED" : "UNCERTAIN", failed, who.name);
+            return failed;
+          } finally {
+            clearTimeout(timer);
+          }
+          const done = answer("ALLOW", verdict.reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : [])]);
+          await settle(client, id, rows[0].id, "SUCCEEDED", { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) }, who.name);
+          return { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) };
+        });
+      } catch (error) {
+        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
+        throw error;
+      }
+    },
+  };
+}

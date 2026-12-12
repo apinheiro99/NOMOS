@@ -3,13 +3,13 @@ import type pg from "pg";
 import { AuditEvent, AuditFilter, type AuditPage } from "@nomos/shared";
 import { parseInput } from "../problem.js";
 
-type NewEvent = Pick<AuditEvent, "actor" | "type" | "summary" | "steps" | "workflowVersion">;
+type NewEvent = Pick<AuditEvent, "actor" | "type" | "summary" | "steps" | "workflowVersion"> & Partial<Pick<AuditEvent, "result">>;
 
 /** Written in the same transaction as the change it tells about, so one never exists without the other. */
 export async function recordEvent(client: pg.PoolClient, projectId: string, e: NewEvent): Promise<void> {
   await client.query(
-    "INSERT INTO audit_events (project_id, actor, type, result, summary, workflow_version, request_id, steps) VALUES ($1, $2, $3, 'allow', $4, $5, $6, $7)",
-    [projectId, e.actor, e.type, e.summary, e.workflowVersion, randomUUID(), JSON.stringify(e.steps)],
+    "INSERT INTO audit_events (project_id, actor, type, result, summary, workflow_version, request_id, steps) VALUES ($1, $2, $3, $8, $4, $5, $6, $7)",
+    [projectId, e.actor, e.type, e.summary, e.workflowVersion, randomUUID(), JSON.stringify(e.steps), e.result ?? "allow"],
   );
 }
 
