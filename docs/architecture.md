@@ -1110,11 +1110,11 @@ Um futuro agente novo não ganha autoridade apenas porque uma string foi adicion
 
 Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Enquanto existir, o token compartilhado (`NOMOS_MCP_TOKEN`) não diz quem chama, e quem o usa informa `actor`.
 
-Decidido em 2026-12-12, ainda não implementado:
+Cada agente pode ter o próprio login no Connector, para o histórico nativo mostrar quem fez. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
 
-- cada agente escreve no Connector com o próprio login, para o histórico nativo mostrar quem fez; o login do Connector fica para leitura e para o que o NOMOS faz sozinho;
-- o login do agente é digitado na UI, junto da conta do ator, e nunca volta em resposta, Audit ou log;
-- se o login do agente falhar, a escrita falha: o NOMOS não usa o login de outra pessoa no lugar.
+- com login, a escrita de `nomos_execute_transition` e as ferramentas `taiga_*` do agente usam a sessão dele, uma por agente; sem login, o agente age pela conta do Connector e a Config diz isso. O que o NOMOS faz sozinho (ler Tasks, criar projeto, template, verificações) segue com o login do Connector;
+- se o login do agente falhar (recusado, ilegível, sem chave), a escrita é negada antes de gravar e o erro diz de quem é o login: o NOMOS não usa o login de outra pessoa no lugar. O resto do `/mcp` continua respondendo;
+- o agente precisa ser membro do projeto no Connector. Chave perdida: os logins ficam ilegíveis até serem digitados de novo. O login do próprio Connector ainda fica em texto no banco.
 
 ---
 

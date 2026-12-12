@@ -123,6 +123,32 @@ test("deploy: an older pipeline, an open .env, a missing secret, a full disk, a 
   assert.equal(h.calls.length, before);
 });
 
+test("deploy: the secret key is born once, after the preflight, keeps the rest of .env byte for byte and is never printed", async () => {
+  const h = host();
+  writeFileSync(h.env, "POSTGRES_PASSWORD=placeholder\nDATABASE_URL=placeholder\nNOMOS_MCP_TOKEN=placeholder", { mode: 0o600 }); // no final newline
+  const before = readFileSync(h.env, "utf8");
+  const stderr = process.stderr.write.bind(process.stderr);
+  let printed = "";
+  process.stderr.write = ((chunk: string) => { printed += chunk; return true; }) as never;
+  try {
+    chmodSync(h.env, 0o644);
+    await assert.rejects(deploy(h.target, releaseDir(1), 1, h.deps), /mode 600/);
+    assert.equal(readFileSync(h.env, "utf8"), before, "a refused host is not touched");
+    chmodSync(h.env, 0o600);
+    await deploy(h.target, releaseDir(1), 1, h.deps);
+    const after = readFileSync(h.env, "utf8");
+    const key = /\nNOMOS_SECRET_KEY=(.+)\n$/.exec(after)?.[1];
+    assert.ok(after.startsWith(`${before}\n`) && key && Buffer.from(key, "base64").length === 32);
+    assert.equal(statSync(h.env).mode & 0o777, 0o600);
+    await deploy(h.target, releaseDir(2), 2, h.deps);
+    assert.equal(readFileSync(h.env, "utf8"), after, "an existing key never changes");
+  } finally {
+    process.stderr.write = stderr;
+  }
+  assert.ok(!printed.includes(readFileSync(h.env, "utf8").split("NOMOS_SECRET_KEY=")[1].trim()));
+  assert.ok(!JSON.stringify(h.calls).includes("NOMOS_SECRET_KEY="));
+});
+
 test("deploy: the lock of a deployment that died does not block the next one", async () => {
   const h = host();
   mkdirSync(path.join(h.target.root, "state"));

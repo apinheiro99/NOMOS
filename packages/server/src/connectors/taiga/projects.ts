@@ -22,7 +22,7 @@ async function addMembers(taiga: TaigaClient, project: number, { actors }: Proje
 }
 
 /** The Taiga side of a NOMOS project: which projects exist, the statuses of their tasks, and the birth of a new one. */
-export function taigaProjectSource(client: () => Promise<TaigaClient>): ProjectSource {
+export function taigaProjectSource(client: (agent?: string, verify?: boolean) => Promise<TaigaClient>): ProjectSource {
   const statuses = async (project: string | number): Promise<ConnectorStatus[]> =>
     ((await (await client()).getAll("/task-statuses", { project })) as (Row & { is_closed: boolean })[]).map((s) => ({ id: String(s.id), name: s.name, closed: s.is_closed }));
   return {
@@ -49,8 +49,8 @@ export function taigaProjectSource(client: () => Promise<TaigaClient>): ProjectS
       const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
       return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version }));
     },
-    async moveTask(project, task, { status, owner, comment }) {
-      const taiga = await client();
+    async moveTask(project, task, { status, owner, comment }, agent) {
+      const taiga = await client(agent, true);
       let assigned: { assigned_to?: number } = {};
       if (owner !== undefined) {
         const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);

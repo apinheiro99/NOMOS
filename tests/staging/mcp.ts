@@ -103,9 +103,19 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.equal((await ok<Directory>(gpt, "nomos_list_actors", { project_id: project.id })).revision, before.revision);
   });
 
-  await t.test("Claude creates a Task in Taiga and moves it to In Progress", async () => {
+  await t.test("Claude joins the Taiga project and its own login is saved, a wrong one is refused", async () => {
     const full = await ok<{ connectorProject: string }>(claudeCall, "nomos_get_project", { project_id: project.id });
     taiga = Number(full.connectorProject);
+    // The account must belong to the project, as any Taiga user does. It is added with the account of the Connector, before Claude has a login.
+    const roles = await ok<{ id: number; slug: string }[]>(claudeCall, "taiga_roles_list", { project: taiga });
+    await ok(claudeCall, "taiga_memberships_create", { project: taiga, role: (roles.find((r) => r.slug === "product-owner") ?? roles[0]).id, username: "claude" });
+    const agent = (await api<{ id: string; name: string }[]>("GET", "/agents")).find((a) => a.name === "Claude")!;
+    await assert.rejects(api("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "incorrect" }), /422 agent-login-refused/);
+    assert.equal((await api<{ account: string | null }[]>("GET", "/agents")).find((a) => a.name === "Claude")!.account, null);
+    assert.equal((await api<{ account: string }>("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "disposable" })).account, "claude");
+  });
+
+  await t.test("Claude creates a Task in Taiga and moves it to In Progress, and Taiga records the move in the name of Claude", async () => {
     const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
     task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, assigned_to: me.id });
     const move = (key: string, artifact?: unknown) => ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-${key}`, artifact });
@@ -118,8 +128,10 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const allowed = await move("move", { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) });
     assert.equal(allowed.decision, "ALLOW");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
-    const history = await ok<{ comment?: string }[]>(claudeCall, "taiga_task_history", { id: task.id });
-    const comment = history.find((h) => h.comment?.includes("Schema: Implementation Blueprint"))?.comment ?? "";
+    const history = await ok<{ comment?: string; user?: { username?: string } }[]>(claudeCall, "taiga_task_history", { id: task.id });
+    const entry = history.find((h) => h.comment?.includes("Schema: Implementation Blueprint"));
+    assert.equal(entry?.user?.username, "claude", "the history of the Task names the agent, not the account of the Connector");
+    const comment = entry?.comment ?? "";
     for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.1.0", "Round: 1"]) assert.ok(comment.includes(line), line);
   });
 

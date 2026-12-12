@@ -1,6 +1,6 @@
 # A disposable Taiga, so that the E2E of staging never touches a real one. The Staging E2E job installs it beside the stack and removes it at the end:
 #   NOMOS_E2E_PROJECT=<number> docker compose -p nomos-taiga -f deploy/prod/compose.test-taiga.yaml up -d --wait      (and: down -v)
-# It starts with one account and one project, "E2E <number>". It publishes no port and keeps its data in memory, which is why its password can be
+# It starts with two accounts, nomos and claude (the second one stands for an agent that has its own login), and one project, "E2E <number>", where both are members. It publishes no port and keeps its data in memory, which is why its password can be
 # written here. NOMOS only uses the API, so there is no front end, queue or worker.
 # The E2E connects it in the Config screen: http://nomos-taiga:8000, account nomos, password disposable.
 x-service: &service
@@ -84,6 +84,9 @@ configs:
       number = int(os.environ["NOMOS_E2E_PROJECT"])
       project = Project.objects.create(id=number, name=f"E2E {number}", description="NOMOS E2E", owner=user, creation_template=ProjectTemplate.objects.get(slug="scrum"))
       assert project.memberships.filter(user=user).exists()
+      from taiga.projects.models import Membership
+      agent = get_user_model().objects.create_user("claude", "claude@example.com", "disposable", full_name="Claude")
+      Membership.objects.create(project=project, user=agent, email=agent.email, role=project.roles.first())
       # The same holds for the projects that NOMOS creates here: the numbering starts far from the ids above and apart from other installations.
       from django.db import connection
       with connection.cursor() as cursor:

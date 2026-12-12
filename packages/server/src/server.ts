@@ -15,8 +15,8 @@ function admitting(server: McpServer, connector: NomosConnector, admit: UseCases
   return Object.create(server, { tool: { value: tool } }) as McpServer;
 }
 
-/** `caller`: name of the agent that holds the token of this request. */
-export function createNomosServer(connectors: readonly NomosConnector[] = [], useCases?: UseCases, caller?: string): McpServer {
+/** `caller`: name of the agent that holds the token of this request, `agent` its id. */
+export function createNomosServer(connectors: readonly NomosConnector[] = [], useCases?: UseCases, caller?: string, agent?: string): McpServer {
   const server = new McpServer({
     name: "nomos",
     version: "0.1.0",
@@ -26,7 +26,7 @@ export function createNomosServer(connectors: readonly NomosConnector[] = [], us
     content: [{ type: "text" as const, text: JSON.stringify({ product: "NOMOS", connectors: connectors.map((connector) => connector.id) }) }],
   }));
 
-  if (useCases) registerNomosTools(server, useCases, caller);
+  if (useCases) registerNomosTools(server, useCases, caller, agent);
   for (const connector of connectors) connector.register(useCases ? admitting(server, connector, useCases.admit) : server);
   return server;
 }

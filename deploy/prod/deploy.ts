@@ -6,7 +6,8 @@
 // its exact build and commit. Otherwise the current image comes back. Only images are exchanged: no rollback touches the schema or restores a dump.
 // The result is one JSON object on stdout; everything else goes to stderr. Exit: 0 done, 1 candidate failed, 2 refused before any change.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -110,6 +111,14 @@ function compose(t: Target, deps: Deps, image: string, ...args: string[]) {
   });
 }
 
+/** The key that seals the logins kept by NOMOS is born here, once. An existing one is never touched: a new one would make every saved login unreadable. Nothing prints it. */
+function ensureSecretKey(t: Target) {
+  const env = path.join(t.private, ".env");
+  const text = readFileSync(env, "utf8");
+  if (parseEnv(text).NOMOS_SECRET_KEY) return;
+  appendFileSync(env, `${text === "" || text.endsWith("\n") ? "" : "\n"}NOMOS_SECRET_KEY=${randomBytes(32).toString("base64")}\n`);
+}
+
 /** A dump that pg_restore can read, taken before the candidate may change the schema. The newest seven stay. */
 function backup(t: Target, deps: Deps, image: string, name: string) {
   const data = path.join(t.private, "postgres");
@@ -189,6 +198,7 @@ export function deploy(t: Target, releaseDir: string, order: number, deps: Deps 
     const state = readState(t);
     if (order < state.order) throw new Error(`pipeline ${order} is older than ${state.order}, already deployed here: nothing was changed`);
     preflight(t, deps);
+    ensureSecretKey(t);
     const { buildId: build, repositoryCommit: commit } = readRelease(releaseDir);
     const now = new Date().toISOString();
     const candidate: Deployment = { build, commit, image: `${t.stack}-server:${build}`, deployedAt: now };
@@ -210,6 +220,7 @@ export function rollback(t: Target, deps: Deps = defaultDeps) {
     const state = readState(t);
     if (!state.previous) throw new Error("there is no previous deployment to go back to");
     preflight(t, deps);
+    ensureSecretKey(t);
     const outcome = await replace(t, deps, state.previous, state.current);
     if (!outcome.ok) return { ...outcome, command: "rollback", candidate: state.previous };
     // `order` stays: the pipeline that was undone is not older, but anything before it still is.

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { NewAgentToken, type AgentToken } from "@nomos/shared";
+import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
@@ -7,13 +7,14 @@ import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
 
 /** The MCP token of each agent: created here, shown once, revoked here. */
-export function AgentsPanel() {
+export function AgentsPanel({ connector }: { connector: SystemStatus["connector"] }) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
   const agents = useAgents();
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
+  const [logging, setLogging] = useState<AgentToken | null>(null);
   const revoke = useMutation({
     mutationFn: (id: string) => api.agents.revoke(id),
     onSuccess: ({ name }) => toast(`Token of ${name} revoked`),
@@ -29,12 +30,15 @@ export function AgentsPanel() {
         <ul className="list">
           {list.map((a) => (
             <li key={a.id}>
-              <div><strong>{a.name}</strong><div className="muted small">Token created <When at={a.createdAt} /></div></div>
+              <div><strong>{a.name}</strong><div className="muted small">Token created <When at={a.createdAt} /></div>
+                <div className="muted small">{a.account ? <>Acts in {connector.name} as <strong>{a.account}</strong></> : <>Acts in {connector.name} as <strong>{connector.username ?? "the Connector account"}</strong>, the account of the Connector</>}</div></div>
+              <Button weight="tertiary" aria-label={`Login of ${a.name}`} onClick={() => setLogging(a)}>Login</Button>
               <Button weight="tertiary" aria-label={`Revoke the token of ${a.name}`} onClick={() => setRevoking(a)}>Revoke</Button>
             </li>
           ))}
         </ul>
       )}</Loaded>
+      {logging && <LoginDialog agent={logging} onClose={() => setLogging(null)} />}
       {creating && <TokenDialog onClose={() => setCreating(false)} />}
       {revoking && (
         <Dialog title={`Revoke the token of ${revoking.name}?`} onClose={() => setRevoking(null)}>
@@ -48,6 +52,40 @@ export function AgentsPanel() {
         </Dialog>
       )}
     </Panel>
+  );
+}
+
+/** The account an agent acts with in the Connector. The password only goes in: it is never filled in again. */
+function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => void }) {
+  const api = useApi();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const [form, setForm] = useState({ username: "", password: "" });
+  const [submitted, setSubmitted] = useState(false);
+  const done = (message: string) => () => { toast(message); void queries.invalidateQueries({ queryKey: keys.agents }); onClose(); };
+  const save = useMutation({ mutationFn: (login: AgentLogin) => api.agents.setLogin(agent.id, login), onSuccess: done(`Login of ${agent.name} saved`) });
+  const remove = useMutation({ mutationFn: () => api.agents.removeLogin(agent.id), onSuccess: done(`${agent.name} acts with the account of the Connector again`) });
+  const parsed = AgentLogin.safeParse(form);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (parsed.success) save.mutate(parsed.data);
+  };
+  const error = (name: "username" | "password") => (submitted && !parsed.success ? parsed.error.issues.find((i) => i.path[0] === name)?.message : undefined);
+  return (
+    <Dialog title={`Login of ${agent.name}`} onClose={onClose}>
+      <form onSubmit={submit} noValidate>
+        <Field label="Account" error={error("username")}>{(c) => <input {...c} autoFocus autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />}</Field>
+        <Field label="Password" error={error("password")}>{(c) => <input {...c} type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}</Field>
+        <p className="muted small">What {agent.name} writes through NOMOS is recorded by the Connector in this account, which must be a member of the project. It is saved only after the Connector accepts it, and the password is never shown again.</p>
+        {(save.isError || remove.isError) && <p role="alert">{messageOf(save.error ?? remove.error)}</p>}
+        <footer>
+          <Button onClick={onClose}>Cancel</Button>
+          {agent.account && <Button weight="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove</Button>}
+          <Button type="submit" weight="primary" disabled={save.isPending}>Save</Button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
 

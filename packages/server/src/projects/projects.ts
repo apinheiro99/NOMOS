@@ -38,8 +38,8 @@ export interface ProjectSource {
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
-  /** One write, status and owner together. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
-  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string }): Promise<void>;
+  /** One write, status and owner together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
+  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string }, agent?: string): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
