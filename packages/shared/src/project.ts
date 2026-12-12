@@ -3,7 +3,7 @@ import { z } from "zod";
 export const ItemType = z.enum(["story", "task", "issue"]);
 export type ItemType = z.infer<typeof ItemType>;
 
-export const Permission = z.enum(["read", "execute", "administer"]);
+export const Permission = z.enum(["read", "execute", "administrator"]);
 export type Permission = z.infer<typeof Permission>;
 
 export const Actor = z.object({
@@ -12,7 +12,8 @@ export const Actor = z.object({
   kind: z.enum(["person", "agent"]),
   /** Account of this actor in the Connector. */
   account: z.string().trim().min(1).max(60),
-  permissions: z.array(Permission),
+  /** "administer" is the old name of "administrator", still found in stored data. It is only read. */
+  permissions: z.array(z.preprocess((name) => (name === "administer" ? "administrator" : name), Permission)),
 });
 export type Actor = z.infer<typeof Actor>;
 
@@ -54,6 +55,6 @@ export type NewProject = z.infer<typeof NewProject>;
 /** Who a new project starts with. */
 export const emptyDirectory = (): ActorDirectory => ({
   revision: 1,
-  actors: [{ id: "owner", name: "Product Owner", kind: "person", account: "owner", permissions: ["read", "execute", "administer"] }],
+  actors: [{ id: "owner", name: "Product Owner", kind: "person", account: "owner", permissions: ["read", "execute", "administrator"] }],
   defaults: { story: null, task: null, issue: null },
 });

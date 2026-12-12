@@ -79,7 +79,7 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
     artifact("Blocker Report", "1.0.0", ["Finding", "Evidence", "Blocked note", "Issue reference", "Required predecessor work"], [...BLUEPRINTS, "execution-handoff"]),
   ],
   actors: [
-    { id: "owner", name: "Product Owner", kind: "person", account: null, permissions: ["read", "execute", "administer"] },
+    { id: "owner", name: "Product Owner", kind: "person", account: null, permissions: ["read", "execute", "administrator"] },
     { id: "claude", name: "Claude", kind: "agent", account: null, permissions: ["read", "execute"] },
     { id: "gpt", name: "GPT", kind: "agent", account: null, permissions: ["read", "execute"] },
   ],

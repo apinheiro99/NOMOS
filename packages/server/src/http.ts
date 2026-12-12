@@ -67,29 +67,38 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
   };
 }
 
-/** Reachable from other machines without a token would mean open to anyone: in that case /mcp does not exist. */
-export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "bearerToken">): boolean => isLoopback(config.host) || Boolean(config.bearerToken);
+/** Reachable from other machines with no way to tell who calls would mean open to anyone: in that case /mcp does not exist. */
+export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "bearerToken" | "databaseUrl">): boolean => isLoopback(config.host) || Boolean(config.bearerToken ?? config.databaseUrl);
 
-function authorized(header: string | undefined, expected?: string): boolean {
-  if (!expected) return true;
-  const prefix = "Bearer ";
-  if (!header?.startsWith(prefix)) return false;
-  const got = Buffer.from(header.slice(prefix.length));
-  const want = Buffer.from(expected);
+type McpFactory = (caller?: string) => McpServer | Promise<McpServer>;
+type Agents = Pick<UseCases["agents"], "holder">;
+
+const same = (a: string, b: string) => {
+  const [got, want] = [Buffer.from(a), Buffer.from(b)];
   return got.length === want.length && timingSafeEqual(got, want);
+};
+
+/** Who calls, by the token of the request. The shared token has no name: its callers say who they are. Null: refused. */
+async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string } | null> {
+  if (header === undefined) return isLoopback(config.host) && !config.bearerToken ? {} : null;
+  const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
+  if (!sent) return null;
+  if (config.bearerToken && same(sent, config.bearerToken)) return {};
+  const caller = await agents?.holder(sent);
+  return caller === undefined ? null : { caller };
 }
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
 
-async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer | Promise<McpServer>, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handleMcp(config: NomosHttpConfig, serverFactory: McpFactory, agents: Agents | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts))) return text(res, 403, "Forbidden");
   if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
-  if (!authorized(req.headers.authorization, config.bearerToken)) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
-
   let server: McpServer;
   try {
-    server = await serverFactory();
+    const identity = await identify(config, req.headers.authorization, agents);
+    if (!identity) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
+    server = await serverFactory(identity.caller);
   } catch {
     return text(res, 500, "Internal error");
   }
@@ -105,7 +114,7 @@ async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer
 
 export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
-  serverFactory: () => McpServer | Promise<McpServer> = () => createNomosServer(),
+  serverFactory: McpFactory = () => createNomosServer(),
   checkDatabase?: () => Promise<unknown>,
   useCases?: UseCases,
 ): Promise<Server> {
@@ -120,7 +129,7 @@ export function startNomosHttpServer(
       if (!checkDatabase) return answer(200, { status: "ready" });
       return void checkDatabase().then(() => answer(200, { status: "ready", database: "ok" }), () => answer(503, { status: "unavailable", database: "down" }));
     }
-    if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, req, res) : text(res, 404, "Not found");
+    if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
     // Everything else is for people: only listed networks, judged by the socket address (forwarding headers can be forged).
     if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");

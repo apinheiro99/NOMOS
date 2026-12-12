@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_TEMPLATE, NewProject, ProjectTemplate, simulate, templateDirectory, templateWorkflow, validateWorkflow } from "../src/index.ts";
+import { Actor, DEFAULT_TEMPLATE, NewProject, ProjectTemplate, simulate, templateDirectory, templateWorkflow, validateWorkflow } from "../src/index.ts";
 
 const statuses = DEFAULT_TEMPLATE.taskStatuses.map((s, i) => ({ id: String(i), name: s.name, closed: s.closed }));
 
@@ -28,4 +28,10 @@ test("only a project from the template goes without a Connector project, and eve
   assert.equal(NewProject.safeParse({ name: "A", start: "template" }).success, true);
   const paths = NewProject.safeParse({ name: "", start: "import", connectorProject: "" }).error!.issues.map((i) => i.path[0]);
   assert.deepEqual(paths.sort(), ["connectorProject", "name"]);
+});
+
+test("stored data with the old name of the administrator permission is read with the new one, and any other name is refused", () => {
+  const actor = (permission: string) => Actor.safeParse({ id: "a", name: "A", kind: "agent", account: "a", permissions: ["read", permission] });
+  for (const name of ["administer", "administrator"]) assert.deepEqual(actor(name).data!.permissions, ["read", "administrator"]);
+  assert.equal(actor("admin").success, false);
 });

@@ -11,7 +11,7 @@ import { newId } from "../new-id.ts";
 const PERMISSION = {
   read: "Read: see projects, workflows and decisions",
   execute: "Execute: ask for governed moves",
-  administer: "Administer: change and activate workflows",
+  administrator: "Administrator: change actors, change and activate workflows",
 } as const satisfies Record<Permission, string>;
 const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<ItemType, string>;
 
@@ -27,7 +27,8 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const [removing, setRemoving] = useState<Actor | null>(null);
   const save = useMutation({
     mutationFn: (next: ActorDirectory) => api.actors.save(project.id, next),
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      await queries.cancelQueries({ queryKey: keys.actors(project.id) });
       queries.setQueryData(keys.actors(project.id), saved);
       void queries.invalidateQueries({ queryKey: keys.audit(project.id) });
       setEditing(null);
@@ -57,7 +58,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
           {directory.actors.map((a) => (
             <li key={a.id}>
               <div><strong>{a.name}</strong><div className="muted small">{a.kind === "agent" ? "Agent" : "Person"} · account {a.account}</div></div>
-              {Permission.options.filter((p) => a.permissions.includes(p)).map((p) => <Badge key={p} tone={p === "administer" ? "accent" : "neutral"}>{p}</Badge>)}
+              {Permission.options.filter((p) => a.permissions.includes(p)).map((p) => <Badge key={p} tone={p === "administrator" ? "accent" : "neutral"}>{p}</Badge>)}
               <Button weight="tertiary" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}>Edit</Button>
               <Button weight="tertiary" aria-label={`Remove ${a.name}`} onClick={() => setRemoving(a)}>Remove</Button>
             </li>

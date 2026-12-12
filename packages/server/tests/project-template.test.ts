@@ -6,6 +6,7 @@ import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { applyTemplate } from "../dist/connectors/taiga/template.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createUseCases } from "../dist/use-cases.js";
+import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga, type Row } from "./support/taiga.ts";
 
@@ -41,6 +42,18 @@ test("a project from the template is born complete in the Connector, with a work
   assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "robot"));
   assert.equal((await use.activations.activate(project.id, 1, 1, "a", "test")).status, "active");
+}));
+
+test("an agent creates projects through MCP: from the template once per key, and never one that is already under NOMOS", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { tables, client } = memoryTaiga();
+  const call = await mcpCaller(createUseCases(pool, taigaProjectSource(async () => client)));
+  const born = await call("nomos_create_project", { name: "Shop", idempotency_key: "k" });
+  assert.equal(born.name, "Shop");
+  assert.deepEqual(await call("nomos_create_project", { name: "Shop", idempotency_key: "k" }), born);
+  assert.equal(tables.projects.length, 1);
+  assert.equal((await call("nomos_create_project", { name: "Again", start: "import", connector_project: born.connectorProject, idempotency_key: "k2" })).code, "connector-project-taken");
+  assert.deepEqual(await call("nomos_list_projects"), [born]);
 }));
 
 test("a failure halfway leaves nothing behind, and the same request can be repeated", needsDatabase, () => withDatabase(async (pool) => {

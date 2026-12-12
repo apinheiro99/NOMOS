@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Project } from "@nomos/shared";
+import { useLive } from "./api/live.ts";
 import { useBuild, useProjects } from "./api/context.ts";
 import type { Resource } from "./api/create-api.ts";
 import { Backdrop } from "./components/brand.tsx";
@@ -11,6 +12,7 @@ import { hrefTo, navigate, useRoute } from "./router.ts";
 
 /** `demo`: resources answered by example data. Their screens carry a badge. */
 export function App({ demo }: { demo: ReadonlySet<Resource> }) {
+  useLive();
   const route = useRoute();
   const projects = useProjects();
   const item = NAV.find((n) => n.id === route.page) ?? NAV[0];
