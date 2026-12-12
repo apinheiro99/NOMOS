@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { credentialsFromEnv } from "../dist/nomos/connectors/taiga/client.js";
-import { safeDiagnostics } from "../dist/nomos/connectors/taiga/errors.js";
-import { sanitizeResponse } from "../dist/nomos/connectors/taiga/sanitize.js";
-import { UUID_RE, isReservedName, uuidv7 } from "../dist/nomos/connectors/taiga/identity.js";
+import { credentialsFromEnv } from "../dist/connectors/taiga/client.js";
+import { safeDiagnostics } from "../dist/connectors/taiga/errors.js";
+import { sanitizeResponse } from "../dist/connectors/taiga/sanitize.js";
+import { UUID_RE, isReservedName, uuidv7 } from "../dist/connectors/taiga/identity.js";
 
 test("Taiga connector credentials keep actor suffix behavior without workflow imports", () => {
   const env = {

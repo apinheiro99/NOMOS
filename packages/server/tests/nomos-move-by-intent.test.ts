@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { TaigaClient } from "../dist/nomos/connectors/taiga/client.js";
+import { TaigaClient } from "../dist/connectors/taiga/client.js";
 
 // Story #146 / Issue #91, contract verified live in sandbox project 49 (mock data only here):
 // - Tasks: ONE order, taskboard_order (the taskboard column = same status + milestone), the only Task position this MCP has
@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 async function tool() {
-  const mod = await import("../dist/nomos/connectors/taiga/tools/move.js").catch(() => ({}));
+  const mod = await import("../dist/connectors/taiga/tools/move.js").catch(() => ({}));
   assert.equal(typeof mod.registerMoveTools, "function", "registerMoveTools missing in NOMOS Taiga Connector");
   const reg = {};
   mod.registerMoveTools({ tool: (name, _d, schema, handler) => { reg[name] = { schema, handler }; } }, new TaigaClient());

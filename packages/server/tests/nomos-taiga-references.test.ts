@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonicalizeText, projectResolver, RefError } from "../dist/nomos/connectors/taiga/references.js";
+import { canonicalizeText, projectResolver, RefError } from "../dist/connectors/taiga/references.js";
 
 const U = (n) => `0190aaaa-0000-7000-8000-${String(n).padStart(12, "0")}`;
 

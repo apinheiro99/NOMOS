@@ -70,11 +70,21 @@ default:
     - .validation-summary
   stage: validate
 
-"Tests":
+"Tests: Core":
+  extends: .tests
+  script:
+    - 'node scripts/ci-gate.ts "Tests: Core" npm run test:core'
+
+"Tests: Server":
   extends: .tests
   script:
     - npm run build
-    - 'node scripts/ci-gate.ts "Tests" npm test'
+    - 'node scripts/ci-gate.ts "Tests: Server" npm run test:server'
+
+"Tests: Repository":
+  extends: .tests
+  script:
+    - 'node scripts/ci-gate.ts "Tests: Repository" npm run test:repository'
 
 "Package Check":
   extends:
@@ -138,7 +148,9 @@ ci-tag-red:
     - "Public Release Check"
     - "Lint"
     - "Type Check"
-    - "Tests"
+    - "Tests: Core"
+    - "Tests: Server"
+    - "Tests: Repository"
     - "Package Check"
     - "Release Check"
   script:

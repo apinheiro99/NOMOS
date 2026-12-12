@@ -3,27 +3,28 @@
   "version": "1.0.0",
   "description": "NOMOS — deterministic workflow governance for humans and AI agents with pluggable connectors",
   "type": "module",
-  "main": "dist/nomos/index.js",
+  "main": "packages/server/dist/index.js",
   "bin": {
-    "nomos": "dist/nomos/index.js",
-    "nomos-http": "dist/nomos/http-index.js"
+    "nomos": "packages/server/dist/index.js",
+    "nomos-http": "packages/server/dist/http-index.js"
   },
   "files": [
-    "dist"
+    "packages/*/dist/**",
+    "packages/*/package.json"
   ],
   "scripts": {
-    "build": "tsc",
-    "start": "node dist/nomos/index.js",
-    "dev": "tsx src/nomos/index.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=120000 \"test/*.test.ts\"",
+    "build": "npm run build --workspaces",
+    "start": "node packages/server/dist/http-index.js",
+    "start:stdio": "node packages/server/dist/index.js",
+    "typecheck": "npm run build -w @nomos/shared && tsc -p packages/server --noEmit",
+    "test": "npm run test:core && npm run test:server && npm run test:repository",
+    "test:core": "npm test -w @nomos/shared",
+    "test:server": "npm test -w @nomos/server",
+    "test:repository": "node --test --test-timeout=120000 \"tests/*.test.ts\"",
     "check:public-surface": "node scripts/public-surface.ts",
-    "check:package": "tsc && node scripts/check-package-contents.ts",
-    "check:release": "node --test \"test/release/*.test.ts\"",
+    "check:package": "npm run build && node scripts/check-package-contents.ts",
+    "check:release": "node --test \"tests/release/*.test.ts\"",
     "lint": "eslint .",
-    "start:nomos": "node dist/nomos/index.js",
-    "dev:nomos": "tsx src/nomos/index.ts",
-    "start:nomos:http": "node dist/nomos/http-index.js",
     "prototype": "node scripts/prototype-server.mjs"
   },
   "keywords": [
@@ -34,21 +35,19 @@
     "taiga",
     "project-management"
   ],
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.1",
-    "pg": "^8.23.1",
-    "zod": "^4.3.6"
-  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.7",
-    "@types/pg": "^8.23.1",
     "eslint": "^10.15.0",
-    "tsx": "^4.19.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
   "engines": {
     "node": ">=24"
-  }
+  },
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "packages/server"
+  ]
 }

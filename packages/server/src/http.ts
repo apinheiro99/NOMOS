@@ -33,7 +33,7 @@ const allowedOrigin = (origin: string | undefined, configured: readonly string[]
 
 export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): NomosHttpConfig {
   const host = env.NOMOS_HTTP_HOST ?? "127.0.0.1";
-  const portRaw = env.NOMOS_HTTP_PORT ?? "8787";
+  const portRaw = env.NOMOS_HTTP_PORT ?? "8800";
   const port = Number(portRaw);
   const path = env.NOMOS_HTTP_PATH ?? "/mcp";
   const allowNonLoopback = env.NOMOS_HTTP_ALLOW_NON_LOOPBACK === "1";

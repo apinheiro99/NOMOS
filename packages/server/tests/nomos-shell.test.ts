@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createNomosServer } from "../dist/nomos/server.js";
+import { createNomosServer } from "../dist/server.js";
 
 async function toolsOf(server) {
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();

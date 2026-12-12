@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createNomosServer } from "../dist/nomos/server.js";
-import { createTaigaConnector } from "../dist/nomos/connectors/taiga/connector.js";
+import { createNomosServer } from "../dist/server.js";
+import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 
 function fakeClient() {
   const calls = [];

@@ -14,7 +14,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-/** Writes `<out>/nomos-<buildId>.tgz` and `<out>/manifest.json`. Requires `dist/` to be built already. */
+/** Writes `<out>/nomos-<buildId>.tgz` and `<out>/manifest.json`. Requires every package to be built already. */
 export function build({ buildId, repositoryCommit, out }: { buildId: string; repositoryCommit: string; out: string }) {
   if (!BUILD_ID.test(buildId)) throw new Error(`release: build id ${buildId} is not vYYYY.MM.NNNNNN`);
   if (!COMMIT.test(repositoryCommit)) throw new Error("release: --repository-commit must be a full 40-hex sha");
