@@ -1,10 +1,13 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 
+/** Skips a database test on a machine without DATABASE_URL. In CI it runs anyway and fails, so a missing service cannot pass unnoticed. */
+export const needsDatabase = { skip: process.env.DATABASE_URL || process.env.CI ? false : "DATABASE_URL is not set: this test needs a PostgreSQL server" };
+
 // A throwaway database per test file: nomos_test_<id>, dropped at the end. The server's own databases are never touched.
 export async function createTestDatabase() {
   const base = process.env.DATABASE_URL;
-  if (!base) throw new Error("DATABASE_URL is not set: the policy database tests need a PostgreSQL server");
+  if (!base) throw new Error("DATABASE_URL is not set: the database tests need a PostgreSQL server");
   const name = `nomos_test_${randomBytes(6).toString("hex")}`;
   const admin = new pg.Client({ connectionString: base });
   await admin.connect();

@@ -22,6 +22,8 @@ export type NomosHttpConfig = {
   uiRoot: string;
   build: BuildInfo;
   bearerToken?: string;
+  /** PostgreSQL. Absent: the server runs without a database (local UI preview). */
+  databaseUrl?: string;
 };
 
 const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
@@ -60,6 +62,7 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
     uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
     build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
     ...(env.NOMOS_MCP_TOKEN ? { bearerToken: env.NOMOS_MCP_TOKEN } : {}),
+    ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
   };
 }
 
@@ -102,6 +105,7 @@ async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer
 export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
   serverFactory: () => McpServer = () => createNomosServer([createTaigaConnector()]),
+  checkDatabase?: () => Promise<unknown>,
 ): Promise<Server> {
   const isAdmin = parseAllowlist(config.adminAllowFrom);
 
@@ -109,7 +113,11 @@ export function startNomosHttpServer(
     const pathname = URL.parse(req.url ?? "/", "http://localhost")?.pathname;
     if (pathname === undefined) return text(res, 400, "Bad request");
     if (pathname === "/livez") return sendJson(res, 200, { status: "alive" });
-    if (pathname === "/readyz") return sendJson(res, 200, { status: "ready", ...config.build });
+    if (pathname === "/readyz") {
+      const answer = (status: number, body: object) => sendJson(res, status, { ...body, ...config.build });
+      if (!checkDatabase) return answer(200, { status: "ready" });
+      return void checkDatabase().then(() => answer(200, { status: "ready", database: "ok" }), () => answer(503, { status: "unavailable", database: "down" }));
+    }
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, req, res) : text(res, 404, "Not found");
 
     // Everything else is for people: only listed networks, judged by the socket address (forwarding headers can be forged).
