@@ -16,12 +16,14 @@ import "./workflow.css";
 
 const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
 
+const isNewer = (a: WorkflowVersion, b: WorkflowVersion) => a.number > b.number || (a.number === b.number && (a.revision > b.revision || a.status !== b.status));
+
 type Props = {
   project: Project;
   version: WorkflowVersion;
   directory: ActorDirectory;
   /** The server stored a new revision (or a new draft). */
-  onSaved: (version: WorkflowVersion) => void;
+  onSaved: (version: WorkflowVersion) => void | Promise<void>;
   onReload: () => void;
   /** Rendered at the end of the toolbar, once the draft is saved and has no errors. */
   activate: (version: WorkflowVersion, ready: boolean) => ReactNode;
@@ -45,7 +47,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
       api: api.workflows, projectId: project.id, version: opened,
       onChange: (status, version) => {
         setSave({ status, version });
-        if (status === "saved") saved.current(version);
+        if (status === "saved") void saved.current(version);
       },
     });
     saver.current = current;
@@ -57,6 +59,14 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   }, [api, project.id]);
 
   useEffect(() => { saver.current?.push(document); }, [document]);
+  const taken = useRef<WorkflowVersion | null>(null);
+  useEffect(() => {
+    // The person's own activation also changes `opened`, while its dialog is still open: the view is replaced there.
+    if (save.status !== "saved" || !isNewer(opened, save.version) || taken.current === opened || window.document.querySelector("dialog[open]")) return;
+    taken.current = opened;
+    onReload();
+    toast("Updated with a change made elsewhere");
+  }, [opened, save, onReload, toast]);
   useEffect(() => {
     // On the window: an undo can remove the focused control, and the next one must still work.
     const shortcuts = (e: globalThis.KeyboardEvent) => {
