@@ -12,7 +12,8 @@ export const Actor = z.object({
   kind: z.enum(["person", "agent"]),
   /** Account of this actor in the Connector. */
   account: z.string().trim().min(1).max(60),
-  permissions: z.array(Permission),
+  /** "administrator" is the next name of "administer". It is read before it is written, so a rollback still reads the data of the next release. */
+  permissions: z.array(z.preprocess((name) => (name === "administrator" ? "administer" : name), Permission)),
 });
 export type Actor = z.infer<typeof Actor>;
 

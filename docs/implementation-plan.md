@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: provar em produção #6, #7 e #22 (o Claude já tem a permissão de administrar). Depois, na ordem da Sprint: #30, #31, #23, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #30 em duas releases: a primeira lê os dois nomes da permissão, a segunda renomeia (assim um rollback continua lendo os dados). Depois, na ordem da Sprint: #31, #23, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -53,9 +53,11 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 **Depois, nesta ordem**
 
 - [x] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
-- [ ] usar tudo só pelo MCP: criar projeto (#5), criar draft (#6), salvar atores (#7)
+- [x] criar draft (#6) e salvar atores (#7) pelo MCP: provados em produção (v000027)
+- [ ] criar projeto pelo MCP (#5): espera o próximo projeto real
 - [x] S6: mover card pelo NOMOS (#20): em produção (v000025), e os cards do NOMOS já andam só por ele
-- [ ] S6: permissões valem (#22) e resultado incerto resolvido por uma pessoa (#21)
+- [x] S6: permissões valem (#22): provado em produção, um agente sem `execute` é recusado
+- [ ] S6: resultado incerto resolvido por uma pessoa (#21)
 - [x] barreira: tool direta do Taiga não muda status governado (#16), junto com a S6 (#8)
 - [ ] S11 (#13), S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12)
 
