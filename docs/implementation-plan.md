@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #32 (login de cada agente) e #27 (quem recebe o card). Depois: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #33, o #35 e o #37 estão em produção. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #32, o #33, o #35 e o #37 estão em produção; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 

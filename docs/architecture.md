@@ -744,6 +744,8 @@ execute(context, params, operation_id) -> EffectResult
 
 Effects externos precisam ser recuperáveis/idempotentes quando possível.
 
+Receptor da transição: cada transição do template diz quem recebe o card (`receiver`: um ator, o ator padrão do tipo ou nulo para manter o responsável). O template vira um effect `assign-actor` por transição, e o move grava status e responsável no mesmo PATCH. Um template salvo sem o campo herda o receptor da transição equivalente do template padrão, se o ator existir nele; nada é gravado.
+
 ### 5.6 Workflow inexistente / edge inexistente
 
 Fail closed.
