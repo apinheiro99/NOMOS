@@ -1,5 +1,5 @@
 import {
-  DEFAULT_ACTOR, emptyWorkflow, type ActorDirectory, type AuditEvent, type ConnectorProject, type ConnectorStatus, type Drift, type PillUse,
+  DEFAULT_ACTOR, emptyDirectory, emptyWorkflow, type ActorDirectory, type AuditEvent, type ConnectorProject, type ConnectorStatus, type Drift, type PillUse,
   type Project, type SystemStatus, type WorkflowDocument, type WorkflowState, type WorkflowVersion,
 } from "@nomos/shared";
 
@@ -106,12 +106,6 @@ const audit = (): AuditEvent[] => [
 ].reverse();
 
 const statusesOf = (doc: WorkflowDocument) => doc.states.map((s) => status(s.id, s.name, s.terminal));
-
-export const emptyDirectory = (): ActorDirectory => ({
-  revision: 1,
-  actors: [{ id: "owner", name: "Product Owner", kind: "person", account: "owner", permissions: ["read", "execute", "administer"] }],
-  defaults: { story: null, task: null, issue: null },
-});
 
 const directory = (agents: string[]): ActorDirectory => ({
   ...emptyDirectory(),

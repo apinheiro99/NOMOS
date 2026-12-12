@@ -29,11 +29,12 @@ function ifMatch(req: IncomingMessage): number {
 }
 
 type Call = { req: IncomingMessage; params: string[] };
+const key = (req: IncomingMessage) => req.headers["idempotency-key"] as string | undefined;
 type Route = [method: string, path: RegExp, status: number, run: (use: UseCases, call: Call) => Promise<unknown>];
 
 const ROUTES: Route[] = [
   ["GET", /^\/projects$/, 200, (use) => use.projects.list()],
-  ["POST", /^\/projects$/, 201, async (use, { req }) => use.projects.create(await readBody(req), req.headers["idempotency-key"] as string | undefined, AUTHOR)],
+  ["POST", /^\/projects$/, 201, async (use, { req }) => use.projects.create(await readBody(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)$/, 200, (use, { params: [id] }) => use.projects.get(id)],
   ["GET", /^\/connector-projects$/, 200, (use) => use.projects.available()],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions$/, 200, (use, { params: [id] }) => use.workflows.versions(id)],
@@ -45,6 +46,18 @@ const ROUTES: Route[] = [
   ["PUT", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => {
     const revision = ifMatch(req);
     return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
+  }],
+  ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
+  ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
+  ["GET", /^\/projects\/([^/]+)\/drift$/, 200, (use, { params: [id] }) => use.activations.drift(id)],
+  ["GET", /^\/projects\/([^/]+)\/actors$/, 200, (use, { params: [id] }) => use.actors.get(id)],
+  ["PUT", /^\/projects\/([^/]+)\/actors$/, 200, async (use, { req, params: [id] }) => {
+    const revision = ifMatch(req);
+    return use.actors.save(id, await readBody(req), revision, AUTHOR);
+  }],
+  ["GET", /^\/projects\/([^/]+)\/audit-events$/, 200, (use, { req, params: [id] }) => {
+    const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
+    return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
 ];
 

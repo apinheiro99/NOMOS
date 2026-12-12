@@ -3,29 +3,13 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
 import { createNomosServer } from "../dist/server.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { emptyWorkflow } from "@nomos/shared";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
-
-const TODO = { id: 11, name: "To Do", is_closed: false };
-const DONE = { id: 12, name: "Done", is_closed: true };
-
-/** A Taiga that answers only what the import may read. */
-function fakeTaiga() {
-  const state = { down: false };
-  const read = async (url: string, params?: Record<string, unknown>) => {
-    if (state.down) throw new Error("connection refused");
-    if (url === "/users/me") return { id: 7 };
-    if (url === "/projects" && params?.member === 7) return [{ id: 1, name: "Website" }, { id: 2, name: "Mobile" }];
-    if (url === "/task-statuses") return params?.project === 1 ? [TODO, DONE] : [TODO];
-    throw new Error(`unexpected read ${url}`);
-  };
-  return { state, source: taigaProjectSource(() => ({ get: read, getAll: read })) };
-}
+import { fakeTaiga } from "./support/taiga.ts";
 
 const website = { name: "Site", connectorProject: "1", start: "import" };
 
@@ -143,4 +127,25 @@ test("workflow drafts: two people saving at once, one wins and the other keeps t
   } finally {
     http.close();
   }
+}));
+
+test("activation refuses what it would have to write in the Connector, and a later rename there is drift", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, source } = fakeTaiga();
+  const { projects, workflows, activations, audit } = createUseCases(pool, source);
+  const { id } = await projects.create(website, "key-1", "test");
+  const { document } = await workflows.get(id);
+  const renamed = { ...document, states: document.states.map((s) => (s.initial ? { ...s, name: "Backlog" } : s)) };
+  const draft = await workflows.createDraft(id, renamed, 1, "test");
+  await assert.rejects(activations.activate(id, draft.number, 1, "a", "test"), { code: "connector-writes-unsupported", message: /Rename status "To Do" to "Backlog"/ });
+  assert.equal((await projects.get(id)).activeVersion, null);
+  assert.equal(await activations.drift(id), null);
+
+  // The same click arriving twice at once activates once.
+  const twice = await Promise.all([1, 2].map(() => activations.activate(id, 1, 1, "b", "test")));
+  assert.deepEqual(twice[0], twice[1]);
+  assert.equal((await audit.list(id, { type: "activation" })).items.length, 1);
+  assert.equal(await activations.drift(id), null);
+  state.todo = "Queue";
+  assert.deepEqual((await activations.drift(id))?.differences, ['Status "To Do" was renamed to "Queue" in the Connector.']);
 }));

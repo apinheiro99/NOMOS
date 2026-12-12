@@ -2,6 +2,7 @@ export * from "./activation.ts";
 export * from "./changes.ts";
 export * from "./audit.ts";
 export * from "./pills.ts";
+export * from "./plan.ts";
 export * from "./problem.ts";
 export * from "./project.ts";
 export * from "./simulate.ts";

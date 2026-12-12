@@ -7,14 +7,14 @@ const rejectsWith = (status: number, work: () => Promise<unknown>) =>
   assert.rejects(work, (e) => e instanceof ApiError && e.problem.status === status && e.problem.detail.length > 0);
 
 /** The behavior every NomosApi adapter must have. The HTTP adapter runs this same suite, so the mock cannot lie. */
-export function apiContract(name: string, create: () => NomosApi) {
+export function apiContract(name: string, create: () => NomosApi | Promise<NomosApi>, options: { skip?: string | false } = {}) {
   const project = async (api: NomosApi, start: "import" | "blank") => {
     const [source] = await api.projects.available();
     return api.projects.create({ name: "Contract", connectorProject: source.id, start }, "key-1");
   };
 
-  test(`${name}: creating a project is idempotent and imports the Connector statuses`, async () => {
-    const api = create();
+  test(`${name}: creating a project is idempotent and imports the Connector statuses`, options, async () => {
+    const api = await create();
     const before = (await api.projects.list()).length;
     const created = await project(api, "import");
     const [source] = await api.projects.available();
@@ -26,8 +26,8 @@ export function apiContract(name: string, create: () => NomosApi) {
     assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), created.statuses.map((s) => s.id));
   });
 
-  test(`${name}: a stale save loses with 412 and changes nothing`, async () => {
-    const api = create();
+  test(`${name}: a stale save loses with 412 and changes nothing`, options, async () => {
+    const api = await create();
     const { id } = await project(api, "blank");
     const [draft] = await api.workflows.versions(id);
     const saved = await api.workflows.saveDraft(id, draft.number, { ...emptyWorkflow(), settings: { maxActiveTasks: 7, taskSelection: "LAST" } }, draft.revision);
@@ -39,8 +39,8 @@ export function apiContract(name: string, create: () => NomosApi) {
     await rejectsWith(412, () => api.actors.save(id, directory));
   });
 
-  test(`${name}: activation runs once, freezes the version and refuses an invalid workflow`, async () => {
-    const api = create();
+  test(`${name}: activation runs once, freezes the version and refuses an invalid workflow`, options, async () => {
+    const api = await create();
     const { id } = await project(api, "import");
     const [draft] = await api.workflows.versions(id);
     const plan = await api.activations.plan(id, draft.number);
@@ -53,8 +53,8 @@ export function apiContract(name: string, create: () => NomosApi) {
     assert.equal((await api.projects.list()).find((p) => p.id === id)?.activeVersion, active.number);
   });
 
-  test(`${name}: the audit pages through everything exactly once, newest first`, async () => {
-    const api = create();
+  test(`${name}: the audit pages through everything exactly once, newest first`, options, async () => {
+    const api = await create();
     const { id } = await project(api, "blank");
     for (let i = 0; i < 4; i++) await api.actors.save(id, await api.actors.get(id));
     const seen: string[] = [];
@@ -68,7 +68,7 @@ export function apiContract(name: string, create: () => NomosApi) {
     assert.equal(new Set(seen).size, 5);
   });
 
-  test(`${name}: an unknown project is a 404 that explains itself`, async () => {
-    await rejectsWith(404, () => create().workflows.versions("nope"));
+  test(`${name}: an unknown project is a 404 that explains itself`, options, async () => {
+    await rejectsWith(404, async () => (await create()).workflows.versions("nope"));
   });
 }

@@ -18,3 +18,7 @@ export function parseInput<T extends z.ZodType>(schema: T, input: unknown, what:
   if (parsed.success) return parsed.data;
   throw new Problem(422, `invalid-${what}`, `The ${what} is not valid`, parsed.error.issues.map((i) => `${i.path.join(".") || what}: ${i.message}`).join(". "));
 }
+
+export const projectNotFound = () => new Problem(404, "project-not-found", "Project not found", "The project does not exist. Choose another one.");
+export const revisionConflict = (current: number) => new Problem(412, "revision-conflict", "Changed by someone else", "This was saved elsewhere after you opened it. Reload it, or keep your work as a new draft.", current);
+export const idempotencyKeyRequired = () => new Problem(400, "idempotency-key-required", "Idempotency-Key is missing", "Send an Idempotency-Key of up to 200 characters, and the same one when repeating this request.");

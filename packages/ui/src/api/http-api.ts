@@ -1,0 +1,54 @@
+import { ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditPage, ConnectorProject, Drift, Project, WorkflowVersion } from "@nomos/shared";
+import { z } from "zod";
+import { newId } from "../new-id.ts";
+import { ApiError, type NomosApi } from "./nomos-api.ts";
+
+type Send = { method?: "POST" | "PUT"; body?: unknown; revision?: number; key?: string };
+
+/** The real backend. `system` is not here yet: create-api.ts completes it. `origin` is only for tests, a browser uses its own. */
+export function createHttpApi(origin = ""): Omit<NomosApi, "system"> {
+  async function call<T extends z.ZodType>(schema: T, path: string, { method, body = {}, revision, key }: Send = {}): Promise<z.output<T>> {
+    let response: Response;
+    let answer: unknown;
+    try {
+      response = await fetch(`${origin}/api/v1${path}`, method && {
+        method,
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json", ...(origin && { origin }), ...(revision && { "if-match": `"${revision}"` }), ...(key && { "idempotency-key": key }) },
+      });
+      answer = await response.json();
+    } catch {
+      throw new ApiError({ type: "urn:nomos:problem:unavailable", title: "NOMOS is unavailable", status: 503, code: "unavailable", detail: "The server did not answer. Check System and try again.", request_id: newId() });
+    }
+    if (!response.ok) throw new ApiError(ApiProblem.parse(answer));
+    return schema.parse(answer);
+  }
+  const of = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
+
+  return {
+    projects: {
+      list: () => call(z.array(Project), "/projects"),
+      available: () => call(z.array(ConnectorProject), "/connector-projects"),
+      create: (body, key) => call(Project, "/projects", { method: "POST", body, key }),
+    },
+    workflows: {
+      versions: (id) => call(z.array(WorkflowVersion), `${of(id)}/workflow-versions`),
+      saveDraft: (id, number, body, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PUT", body, revision }),
+      createDraft: (id, document, basedOn) => call(WorkflowVersion, `${of(id)}/workflow-versions`, { method: "POST", body: { document, basedOn } }),
+    },
+    actors: {
+      get: (id) => call(ActorDirectory, `${of(id)}/actors`),
+      save: (id, { revision, ...body }) => call(ActorDirectory, `${of(id)}/actors`, { method: "PUT", body, revision }),
+    },
+    activations: {
+      plan: (id, number) => call(ActivationPlan, `${of(id)}/workflow-versions/${number}/activation-plan`),
+      activate: (id, { version, revision }, key) => call(WorkflowVersion, `${of(id)}/workflow-versions/${version}/activate`, { method: "POST", revision, key }),
+      drift: (id) => call(Drift.nullable(), `${of(id)}/drift`),
+    },
+    audit: {
+      list: (id, filter) => call(AuditPage, `${of(id)}/audit-events?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`),
+      // Uncertain effects only appear with governed execution, and its endpoint arrives together with it.
+      resolve: (id, eventId, outcome, note, key) => call(AuditEvent, `${of(id)}/audit-events/${encodeURIComponent(eventId)}/resolution`, { method: "POST", body: { outcome, note }, key }),
+    },
+  };
+}

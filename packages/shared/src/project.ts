@@ -49,3 +49,10 @@ export const NewProject = z.object({
   start: z.enum(["import", "blank"]),
 });
 export type NewProject = z.infer<typeof NewProject>;
+
+/** Who a new project starts with. */
+export const emptyDirectory = (): ActorDirectory => ({
+  revision: 1,
+  actors: [{ id: "owner", name: "Product Owner", kind: "person", account: "owner", permissions: ["read", "execute", "administer"] }],
+  defaults: { story: null, task: null, issue: null },
+});

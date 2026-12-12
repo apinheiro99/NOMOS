@@ -1,8 +1,10 @@
 import type pg from "pg";
-import { NewProject, Project, type ConnectorProject } from "@nomos/shared";
+import { randomUUID } from "node:crypto";
+import { NewProject, Project, emptyDirectory, firstWorkflow, type ConnectorProject, type ConnectorStatus } from "@nomos/shared";
+import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
-import { Problem, parseInput } from "../problem.js";
-import { firstDocument, insertDraft } from "../workflows/workflows.js";
+import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
+import { insertDraft } from "../workflows/workflows.js";
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
@@ -10,9 +12,11 @@ export interface ProjectSource {
   readonly capabilities: string[];
   /** Projects the Connector account belongs to, with the statuses they have today. */
   list(): Promise<ConnectorProject[]>;
+  statuses(connectorProject: string): Promise<ConnectorStatus[]>;
 }
 
-const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_project, b.statuses
+const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_project, b.statuses,
+  (SELECT number FROM workflow_versions v WHERE v.project_id = p.id AND v.status = 'active') AS active_version
   FROM projects p JOIN connector_bindings b ON b.project_id = p.id`;
 const UNIQUE_VIOLATION = "23505";
 
@@ -20,12 +24,12 @@ const UNIQUE_VIOLATION = "23505";
 export function createProjects(pool: pg.Pool, source: ProjectSource) {
   const toProject = (row: Record<string, unknown>): Project => Project.parse({
     id: row.id, name: row.name, connector: row.connector, connectorProject: row.connector_project, statuses: row.statuses,
-    capabilities: source.capabilities, activeVersion: null, createdAt: (row.created_at as Date).toISOString(),
+    capabilities: source.capabilities, activeVersion: row.active_version, createdAt: (row.created_at as Date).toISOString(),
   });
   const byKey = async (key: string) => (await pool.query(`${SELECT} WHERE p.idempotency_key = $1`, [key])).rows.map(toProject)[0];
-  const readSource = async () => {
+  const ask = async <T>(read: () => Promise<T>): Promise<T> => {
     try {
-      return await source.list();
+      return await read();
     } catch (error) {
       process.stderr.write(`nomos projects: ${source.connector} did not answer: ${(error as Error).message}\n`);
       throw new Problem(502, "connector-unavailable", "The Connector did not answer", `NOMOS could not read ${source.connector}. Check its address and credentials on the server and try again.`);
@@ -37,24 +41,30 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
 
     async get(id: string): Promise<Project> {
       const { rows } = await pool.query(`${SELECT} WHERE p.id::text = $1`, [id]);
-      if (rows.length === 0) throw new Problem(404, "project-not-found", "Project not found", "The project does not exist. Choose another one.");
+      if (rows.length === 0) throw projectNotFound();
       return toProject(rows[0]);
+    },
+
+    /** The statuses the Connector has right now, not the ones of the last import. */
+    async liveStatuses(id: string): Promise<ConnectorStatus[]> {
+      const { connectorProject } = await this.get(id);
+      return ask(() => source.statuses(connectorProject));
     },
 
     /** Connector projects that are not under NOMOS yet. */
     async available(): Promise<ConnectorProject[]> {
-      const all = await readSource();
+      const all = await ask(() => source.list());
       const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
       const taken = new Set(rows.map((r) => r.id));
       return all.filter((p) => !taken.has(p.id));
     },
 
     async create(input: unknown, idempotencyKey: string | undefined, author: string): Promise<Project> {
-      if (!idempotencyKey || idempotencyKey.length > 200) throw new Problem(400, "idempotency-key-required", "Idempotency-Key is missing", "Send an Idempotency-Key of up to 200 characters, and the same one when repeating this request.");
+      if (!idempotencyKey || idempotencyKey.length > 200) throw idempotencyKeyRequired();
       const { name, connectorProject, start } = parseInput(NewProject, input, "project");
       const repeated = await byKey(idempotencyKey);
       if (repeated) return repeated;
-      const found = (await readSource()).find((p) => p.id === connectorProject);
+      const found = (await ask(() => source.list())).find((p) => p.id === connectorProject);
       if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
 
       const client = await pool.connect();
@@ -62,7 +72,10 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
         const id = await withTransaction(client, async () => {
           const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, idempotencyKey]);
           await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses) VALUES ($1, $2, $3, $4)", [rows[0].id, source.connector, connectorProject, JSON.stringify(found.statuses)]);
-          await insertDraft(client, rows[0].id, firstDocument(start, found.statuses), null, author);
+          const draft = await insertDraft(client, rows[0].id, firstWorkflow(start, found.statuses, randomUUID), null, author);
+          const { revision, ...directory } = emptyDirectory();
+          await client.query("INSERT INTO actor_directories (project_id, revision, directory) VALUES ($1, $2, $3)", [rows[0].id, revision, JSON.stringify(directory)]);
+          await recordEvent(client, rows[0].id, { actor: author, type: "configuration", summary: `Project ${name} created`, workflowVersion: null, steps: [{ name: "Import", outcome: "done", detail: `${draft.document.states.length} States imported.` }] });
           return rows[0].id;
         });
         return await this.get(id);

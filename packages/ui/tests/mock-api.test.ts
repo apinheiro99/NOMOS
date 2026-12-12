@@ -26,7 +26,7 @@ test("what the mock returns is a copy: changing it does not change the data", as
   assert.notEqual((await api.projects.list())[0].name, "hacked");
 });
 
-test("scenarios: error rejects, conflict refuses only the first save, unknown names fall back to normal", async () => {
+test("scenarios: error rejects, conflict refuses only the first save, unknown names are no scenario", async () => {
   await assert.rejects(createMockApi("error").projects.list());
   const api = createMockApi("conflict");
   const [draft] = await api.workflows.versions("empty");
@@ -34,7 +34,7 @@ test("scenarios: error rejects, conflict refuses only the first save, unknown na
   assert.ok(isConflict(error));
   await api.workflows.saveDraft("empty", draft.number, draft.document, error.problem.revision!);
   assert.equal(scenarioFrom("?scenario=slow"), "slow");
-  assert.equal(scenarioFrom("?scenario=nope"), "normal");
+  assert.equal(scenarioFrom("?scenario=nope"), null);
 });
 
 test("an uncertain effect is settled once", async () => {

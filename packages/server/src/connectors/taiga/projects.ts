@@ -11,6 +11,7 @@ export function taigaProjectSource(client: () => Pick<TaigaClient, "get" | "getA
   return {
     connector: "taiga",
     capabilities: ["work_item.read", "work_item.assign", "workflow.status"],
+    statuses,
     async list(): Promise<ConnectorProject[]> {
       const me = (await client().get("/users/me")) as { id: number };
       // Without the member filter Taiga also lists the public projects of everybody else.

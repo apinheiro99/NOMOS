@@ -1,24 +1,15 @@
-import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { WorkflowDocument, WorkflowVersion, emptyWorkflow, type ConnectorStatus } from "@nomos/shared";
+import { WorkflowDocument, WorkflowVersion } from "@nomos/shared";
 import { withTransaction } from "../db/project-lock.js";
-import { Problem, parseInput } from "../problem.js";
+import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
 
 const COLUMNS = "number, status, revision, based_on, author, updated_at, activated_at, document";
 const toVersion = (row: Record<string, unknown>): WorkflowVersion => WorkflowVersion.parse({
   number: row.number, status: row.status, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
   updatedAt: (row.updated_at as Date).toISOString(), activatedAt: (row.activated_at as Date | null)?.toISOString() ?? null,
 });
-const projectNotFound = () => new Problem(404, "project-not-found", "Project not found", "The project does not exist. Choose another one.");
+export const versionImmutable = () => new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited or activated. Create a new draft from it.");
 const versionNotFound = (number: number) => new Problem(404, "version-not-found", "Version not found", `There is no version ${number} in this project.`);
-
-/** The first draft of a project: one State per imported status, side by side, or nothing. */
-export function firstDocument(start: "import" | "blank", statuses: readonly ConnectorStatus[]): WorkflowDocument {
-  const states = start === "blank" ? [] : statuses.map((s, i) => ({
-    id: randomUUID(), name: s.name, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 240, y: 160,
-  }));
-  return { ...emptyWorkflow(), states };
-}
 
 /** Adds a draft with the next number. The caller holds the project row, so two drafts never get the same one. */
 export async function insertDraft(client: pg.PoolClient, projectId: string, document: WorkflowDocument, basedOn: number | null, author: string): Promise<WorkflowVersion> {
@@ -34,8 +25,8 @@ export async function insertDraft(client: pg.PoolClient, projectId: string, docu
 export function createWorkflows(pool: pg.Pool) {
   return {
     /** Newest first. */
-    async versions(projectId: string): Promise<WorkflowVersion[]> {
-      const { rows } = await pool.query(`SELECT ${COLUMNS} FROM workflow_versions WHERE project_id::text = $1 ORDER BY number DESC`, [projectId]);
+    async versions(projectId: string, db: pg.Pool | pg.PoolClient = pool): Promise<WorkflowVersion[]> {
+      const { rows } = await db.query(`SELECT ${COLUMNS} FROM workflow_versions WHERE project_id::text = $1 ORDER BY number DESC`, [projectId]);
       // Every project is born with a version, so none means no project.
       if (rows.length === 0) throw projectNotFound();
       return rows.map(toVersion);
@@ -74,8 +65,8 @@ export function createWorkflows(pool: pg.Pool) {
       );
       if (rows.length > 0) return toVersion(rows[0]);
       const current = await this.get(projectId, number);
-      if (current.status !== "draft") throw new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited. Create a new draft from it.");
-      throw new Problem(412, "revision-conflict", "Changed by someone else", "This was saved elsewhere after you opened it. Reload it, or keep your work as a new draft.", current.revision);
+      if (current.status !== "draft") throw versionImmutable();
+      throw revisionConflict(current.revision);
     },
   };
 }
