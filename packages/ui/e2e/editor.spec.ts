@@ -167,6 +167,22 @@ test("a conflict keeps the work and turns it into a new draft", async ({ page })
   await expect(state(page, "State 1")).toBeVisible();
 });
 
+test("activating from the editor shows the plan and opens the active version; the next change starts a draft", async ({ page }) => {
+  await openEmpty(page);
+  await expect(page.getByRole("button", { name: "Activate" })).toBeDisabled();
+  await page.getByRole("button", { name: "Add State" }).click();
+  await inspector(page).getByLabel("Final: work ends here").check();
+  await page.getByRole("button", { name: "Activate" }).click();
+  const dialog = page.getByRole("dialog", { name: "Activate v1" });
+  await expect(dialog).toContainText('Create status "State 1"');
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Activate v1" }).click();
+  await expect(page.getByText("Active v1")).toBeVisible();
+  await page.getByRole("button", { name: "Add State" }).click();
+  await expect(page.getByText("Draft v2")).toBeVisible();
+  await saved(page);
+});
+
 test("a conflict can also be resolved by taking the other version", async ({ page }) => {
   await openEmpty(page, "?scenario=conflict");
   await page.getByRole("button", { name: "Add State" }).click();
@@ -188,11 +204,20 @@ test("the draft survives leaving the editor", async ({ page }) => {
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
   test(`editor looks right at ${viewport.width}`, { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/#/workflow/gpt-claude");
-    await transition(page, "In Progress", "Validation").focus();
+    await page.goto("/#/workflow/gpt-only");
+    await transition(page, "Validation", "In Progress").focus();
     await page.keyboard.press("Enter");
     await expect(inspector(page).getByRole("heading", { name: "Transition" })).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot(`editor-${viewport.width}.png`);
   });
 }
+
+test("simulation looks right", { tag: "@visual" }, async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(result(page)).toContainText("DENY");
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("simulation-1440.png");
+});

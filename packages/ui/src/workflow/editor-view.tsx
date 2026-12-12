@@ -76,7 +76,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     return () => removeEventListener("beforeunload", warn);
   }, [save.status]);
 
-  const problems = useMemo(() => validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id) }), [document, project]);
+  const problems = useMemo(() => validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), [document, project, directory]);
   const broken = useMemo(() => new Set(problems.flatMap((p) => (p.severity === "error" && p.target ? [p.target.id] : []))), [problems]);
   // After an undo the selected item may not exist anymore.
   const selected = selection && (selection.type === "state" ? document.states : document.transitions).some((x) => x.id === selection.id) ? selection : null;

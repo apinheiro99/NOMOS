@@ -53,12 +53,12 @@ Trocar para Opus 5.5 só em: S6 (execução governada, journal, concorrência) e
 Existe e funciona:
 
 - Connector Taiga com 243 tools + `nomos_info`, por stdio e Streamable HTTP (`packages/server/src/`);
-- protótipo estático em `prototype/` (referência visual e de comportamento, **não** será copiado linha a linha);
+- UI completa em `packages/ui`, com dados demo;
 - `packages/server/src/db/project-lock.ts`: advisory lock extraído do legado, ainda sem uso e sem teste;
 - CI: validate → tag → release → publish → deploy, onde o deploy só constrói, confere e apaga a imagem;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: UI definitiva, banco, Engine, API REST, deploy real, staging.
+Não existe: banco, Engine, API REST, deploy real, staging.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
@@ -426,15 +426,15 @@ Workspace:
 
 ### F4 — Demais telas e aprovação
 
-- [ ] Projects: criar projeto, escolher um Connector, importar States ou começar do zero;
-- [ ] Actors: pessoas e agentes, permissões, ator padrão por tipo de item;
-- [ ] configurações do fluxo: `active_states`, `max_active_tasks`, seleção FIRST/LAST;
-- [ ] Versions: draft/ativa/históricas, comparar, restaurar como novo draft;
-- [ ] Activate com plano de mudanças;
-- [ ] Audit: filtros, detalhe, resolução de efeito incerto;
-- [ ] aviso de Drift (mutação governada bloqueada; leitura liberada);
-- [ ] apagar `prototype/`, `scripts/prototype-server.mjs` e `test/prototype-contract.test.ts`;
-- [ ] README: trocar o ASCII do "Visual workflow editor" por telas reais geradas pelo Playwright (editor e simulação), com dados demo.
+- [x] Projects: criar projeto, escolher um Connector, importar States ou começar do zero;
+- [x] Actors: pessoas e agentes, permissões, ator padrão por tipo de item;
+- [x] configurações do fluxo: `active_states`, `max_active_tasks`, seleção FIRST/LAST;
+- [x] Versions: draft/ativa/históricas, comparar, restaurar como novo draft;
+- [x] Activate com plano de mudanças;
+- [x] Audit: filtros, detalhe, resolução de efeito incerto;
+- [x] aviso de Drift (mutação governada bloqueada; leitura liberada);
+- [x] apagar `prototype/`, `scripts/prototype-server.mjs` e `test/prototype-contract.test.ts`;
+- [x] README: trocar o ASCII do "Visual workflow editor" por telas reais geradas pelo Playwright (editor e simulação), com dados demo.
 
 **Aceite (gate do produto):** André configura um projeto inteiro em produção, com dados demo, e aprova. Ajuste de comportamento sai barato aqui e caro depois: **não começar S1 sem essa aprovação.**
 
@@ -482,6 +482,16 @@ Depois, opcional e desligado por padrão: Guard "Sprint só fecha se a história
 ### Testes extras da S6/S7
 
 Queda antes e depois do `PENDING`; timeout com e sem efeito aplicado; duas execuções simultâneas; perda da conexão que segura o lock; repetição com a mesma `Idempotency-Key`; contagem já acima do limite por mudança externa (não piora, não trava). `project-lock.ts` ganha teste próprio aqui.
+
+### Decisões tomadas na execução do MVP (André confirma na aprovação da UI)
+
+- State novo nasce como "criar na ativação": ausência de status no Connector não é erro; apontar para status inexistente ou repetido é.
+- "Salvar como novo draft" cria outra versão; o draft da outra pessoa continua na lista. O draft atual é sempre a versão mais nova.
+- `Owner Required` exige que o item **tenha** dono, não que o dono seja quem pede.
+- Remover ator usado em Transition vira erro no editor e impede ativar.
+- `simulate` e o diff de versões moram em `shared`, para UI e server darem a mesma resposta.
+- Dados demo vivem na memória do navegador: recarregar a página volta ao exemplo original.
+- `NOMOS_ALLOWED_HOSTS` foi criado: atrás de proxy com nome, o nome precisa estar na lista. Com o proxy na allowlist de rede, quem acessa o proxy acessa a UI.
 
 ---
 

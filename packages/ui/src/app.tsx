@@ -3,6 +3,7 @@ import type { Project } from "@nomos/shared";
 import { useBuild, useProjects } from "./api/context.ts";
 import { DEMO_RESOURCES } from "./api/create-api.ts";
 import { Backdrop } from "./components/brand.tsx";
+import { DriftBanner } from "./components/drift-banner.tsx";
 import { Icon } from "./components/icons.tsx";
 import { Badge, EmptyState, LinkButton, Loaded } from "./components/ui.tsx";
 import { NAV, type NavItem } from "./nav.ts";
@@ -46,7 +47,7 @@ export function App() {
 function ProjectPage({ item, project }: { item: Extract<NavItem, { scope: "project" }>; project: Project | undefined }) {
   if (!project) return <EmptyState title="No projects yet" action={<LinkButton weight="primary" href={hrefTo("projects")}>Go to Projects</LinkButton>}>Create a project to start governing its workflow.</EmptyState>;
   // The key resets the page state when the project changes.
-  return <item.page key={project.id} project={project} />;
+  return <><DriftBanner project={project} /><item.page key={project.id} project={project} /></>;
 }
 
 function Sidebar({ current, projectId }: { current: NavItem; projectId: string | undefined }) {

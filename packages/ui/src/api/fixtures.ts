@@ -136,7 +136,7 @@ export const seed = (): ProjectData[] => {
       directory: directory(["GPT"]), audit: audit(), drift: null,
     },
     {
-      project: project("gpt-claude", "GPT + Claude delivery", statusesOf(gptClaude), 1),
+      project: project("gpt-claude", "GPT + Claude delivery", statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)), 1),
       versions: [version(2, "draft", gptClaude, 10), version(1, "active", gptClaude, 5)],
       directory: directory(["GPT", "Claude"]), audit: [],
       drift: { detectedAt: at(10, 20), differences: ['Status "Validation" was renamed to "QA" in Taiga.'] },

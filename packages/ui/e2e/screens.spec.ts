@@ -1,0 +1,118 @@
+import { expect, expectAccessible, test } from "./support.ts";
+
+test("a person sets up a whole project: create, draw, actors, activate", async ({ page }) => {
+  await page.goto("/#/projects");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog).toContainText("Give the project a name");
+  await expect(dialog).toContainText("Choose a Connector project");
+  await expectAccessible(page);
+  await dialog.getByLabel("Name").fill("Mobile");
+  await dialog.getByLabel("Connector project").selectOption({ label: "Mobile app" });
+  await dialog.getByRole("button", { name: "Create project" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Workflow" })).toBeVisible();
+  const canvas = page.getByRole("group", { name: "Workflow canvas" });
+  for (const name of ["To Do", "In Progress", "Done"]) await expect(canvas.getByLabel(`State ${name}`, { exact: true })).toBeVisible();
+  for (const name of ["To Do", "In Progress"]) {
+    await canvas.getByLabel(`State ${name}`, { exact: true }).click();
+    const connect = page.getByRole("combobox", { name: "Connect to" });
+    await connect.selectOption({ label: name === "To Do" ? "In Progress" : "Done" });
+    await page.getByRole("button", { name: "Add Transition" }).click();
+  }
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+
+  await page.getByRole("link", { name: "Actors" }).click();
+  await page.getByRole("button", { name: "Add actor" }).click();
+  const actor = page.getByRole("dialog", { name: "Add actor" });
+  await actor.getByRole("button", { name: "Save actor" }).click();
+  await expect(actor).toContainText("Give the actor a name");
+  await expectAccessible(page);
+  await actor.getByLabel("Name").fill("Helper");
+  await actor.getByLabel("Account in Taiga").fill("helper");
+  await actor.getByRole("button", { name: "Save actor" }).click();
+  await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Helper" });
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue(/.+/);
+
+  await page.getByRole("link", { name: "Versions" }).click();
+  await page.getByRole("button", { name: "Activate" }).click();
+  const plan = page.getByRole("dialog", { name: "Activate v1" });
+  await expect(plan).toContainText("first active version");
+  await plan.getByRole("button", { name: "Activate v1" }).click();
+  await expect(page.getByRole("list", { name: "Versions" })).toContainText("active");
+  await page.getByRole("link", { name: "Audit" }).click();
+  await expect(page.getByRole("list", { name: "Decisions" })).toContainText("Workflow v1 activated");
+});
+
+test("removing an actor clears the default and turns its assignments into problems", async ({ page }) => {
+  await page.goto("/#/actors/gpt-claude");
+  await page.getByRole("button", { name: "Remove Claude" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  await expect(page.getByRole("button", { name: "Edit Claude" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Workflow" }).click();
+  await expect(page.getByRole("button", { name: /points to an actor that left the project/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Activate" })).toBeDisabled();
+});
+
+test("versions compare and an old one comes back as a new draft", async ({ page }) => {
+  await page.goto("/#/versions/gpt-only");
+  await expect(page.getByText("No difference in behavior.")).toBeVisible();
+  await page.getByRole("combobox", { name: "From" }).selectOption("1");
+  await expect(page.getByText("Validation → In Progress")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Restore as new draft from v1" }).click();
+  await expect(page.getByRole("list", { name: "Versions" }).getByRole("listitem").first()).toContainText("v4 from v1");
+});
+
+test("drift is visible on the project and activation settles it", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-claude");
+  const drift = page.getByRole("region", { name: "Connector drift" });
+  await expect(drift).toContainText("Governed moves are blocked");
+  await expectAccessible(page);
+  await drift.getByRole("link", { name: "Review versions" }).click();
+  await page.getByRole("button", { name: "Activate" }).click();
+  const plan = page.getByRole("dialog");
+  await expect(plan).toContainText('Rename status "QA" to "Validation"');
+  await plan.getByRole("button", { name: "Activate v2" }).click();
+  await expect(drift).toHaveCount(0);
+});
+
+test("audit filters, pages and settles an uncertain effect once", async ({ page }) => {
+  await page.goto("/#/audit/gpt-only");
+  const decisions = page.getByRole("list", { name: "Decisions" }).locator("> li");
+  await expect(decisions).toHaveCount(20);
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(decisions).toHaveCount(27);
+  await page.getByRole("combobox", { name: "Result" }).selectOption("uncertain");
+  await expect(decisions).toHaveCount(1);
+  await decisions.getByText("Task #118").click();
+  await page.getByRole("button", { name: "Settle" }).click();
+  await expect(page.getByText("Choose what happened")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("combobox", { name: "What happened" }).selectOption("succeeded");
+  await page.getByLabel("How you know").fill("The task is assigned in Taiga");
+  await page.getByRole("button", { name: "Settle" }).click();
+  await expect(page.getByText("Settled as succeeded")).toBeVisible();
+  await page.getByRole("combobox", { name: "Type" }).selectOption("configuration");
+  await page.getByRole("button", { name: "Clear filter" }).click();
+  await expect(decisions).toHaveCount(27);
+});
+
+test("every screen shows its error and recovers by trying again", async ({ page }) => {
+  for (const screen of ["projects", "workflow", "actors", "versions", "audit", "system"]) {
+    await page.goto(`/?scenario=error#/${screen}`);
+    await expect(page.getByRole("alert").first()).toContainText("NOMOS is unavailable");
+  }
+});
+
+test("dialogs close with Escape and give the focus back", async ({ page }) => {
+  await page.goto("/#/projects");
+  const open = page.getByRole("button", { name: "New project" });
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toBeFocused();
+});

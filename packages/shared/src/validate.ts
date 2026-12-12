@@ -1,4 +1,4 @@
-import { findPill, pillParams } from "./pills.ts";
+import { DEFAULT_ACTOR, findPill, pillParams } from "./pills.ts";
 import type { WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
@@ -8,6 +8,8 @@ export type ValidationContext = {
   capabilities: readonly string[];
   /** Ids of the statuses that exist in the Connector. */
   statuses: readonly string[];
+  /** Ids of the actors of the project. */
+  actors: readonly string[];
 };
 
 /** Pure validation of a workflow document. The UI uses it to warn, the server to decide. Errors block activation. */
@@ -50,6 +52,9 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
           continue;
         }
         if (!pillParams(pill).safeParse(use.params).success) report("error", "pill-params", `Fill in ${pill.name} on ${label}.`, target);
+        else if (pill.params.some((p) => p.kind === "actor" && use.params[p.name] !== DEFAULT_ACTOR && !context.actors.includes(use.params[p.name]))) {
+          report("error", "actor-unknown", `${pill.name} on ${label} points to an actor that left the project.`, target);
+        }
         if (!context.capabilities.includes(pill.requires)) report("error", "capability-missing", `The Connector cannot run ${pill.name} (${pill.requires}).`, target);
       }
     }

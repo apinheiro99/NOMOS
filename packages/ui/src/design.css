@@ -123,3 +123,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
   .sidebar nav ul { display: flex; flex-wrap: wrap; }
   .main { padding: var(--s-4); }
 }
+
+.events > li { border-top: 1px solid var(--c-border); }
+.events > li:first-child { border-top: 0; }
+.events summary { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; cursor: pointer; }
+.events summary::before { content: "›"; color: var(--c-muted); font-size: var(--text-l); }
+.events details[open] summary::before { transform: rotate(90deg); }
+.events summary > div { margin-right: auto; }
+.events details > div { padding: 0 0 var(--s-4) var(--s-5); }
