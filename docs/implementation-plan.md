@@ -6,9 +6,9 @@ Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.
 
 **NEXT: S1 (UI aprovada pelo André em 2026-12-12) e ligar o deploy (F2).** F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
 
-**`main` vermelha desde a pipeline 1090:** só "Tests: Server" falha, porque o PostgreSQL do job não consegue gravar no runner ("No space left on device"; root grava, usuário comum não, causa ainda não confirmada; o job agora mede o disco). Os mesmos testes passam localmente com PostgreSQL 18.
+**`main` vermelha desde a pipeline 1090:** só "Tests: Server" falha, porque o PostgreSQL do job não consegue gravar no runner ("No space left on device"; medido na pipeline 1093: 92 GB, 91 GB usados, 0 disponíveis). Os mesmos testes passam localmente com PostgreSQL 18. Liberar espaço no runner e repetir o job.
 
-Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
+Bloqueios, todos do André: liberar disco no runner, criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
 
 ---
 
