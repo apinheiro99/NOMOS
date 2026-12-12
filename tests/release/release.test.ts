@@ -75,13 +75,17 @@ test("delivery contract: no host is touched unless deployment is enabled, and pr
   assert.match(job('"Deploy Production"'), /extends: \.production[\s\S]*job: "Staging E2E"/);
   const rollback = job('"Rollback Production"');
   assert.match(rollback, /extends: \.production[\s\S]*\$NOMOS_DEPLOY_ENABLED == "1"'\n\s+when: manual\n\s+allow_failure: true/);
-  assert.equal(ci.match(/remote-deploy\.ts/g)!.length, 3);
+  // Every command that reaches a host is inside one of the jobs checked above.
+  const calls = (text: string) => text.match(/remote-deploy\.ts [\w-]+/g) ?? [];
+  const gated = ["Deploy Staging", "Staging E2E", "Deploy Production", "Rollback Production"].flatMap((name) => calls(job(`"${name}"`)));
+  assert.deepEqual(gated.map((call) => call.split(" ")[1]), ["deploy", "test-taiga-up", "test-taiga-down", "deploy", "rollback"]);
+  assert.equal(calls(ci).length, gated.length);
 });
 
 test("delivery contract: every image is pinned by digest, and CI tests the PostgreSQL that is deployed", () => {
   const read = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../..", file), "utf8");
-  const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
-  assert.equal(images.length, 3);
+  const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml"), read("deploy/prod/compose.test-taiga.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
+  assert.equal(images.length, 5);
   for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
   assert.ok(read(".gitlab-ci.yml").includes(images.find((image) => image.startsWith("postgres:"))!));
 });
