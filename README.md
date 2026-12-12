@@ -404,7 +404,7 @@ GitLab variables, one set for each of the environments `staging` and `production
 
 The server trusts the certificates of its host (`/etc/ssl/certs/ca-certificates.crt`). To connect a tool that uses an internal CA, install that CA on the host (`update-ca-certificates`) and deploy again.
 
-The staging E2E installs a disposable Taiga beside the server, connects it in Config, imports one project, creates another from the template, activates both, and removes it.
+The staging E2E installs a disposable Taiga beside the server, connects it in Config, imports one project, creates another from the template, activates both, and removes it. An administrator agent then changes a workflow and the actors and moves a Task through MCP, and an agent without the permission is refused.
 
 </details>
 

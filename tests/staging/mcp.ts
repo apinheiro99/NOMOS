@@ -1,0 +1,109 @@
+// Not a Playwright test on purpose: a failed one leaves a trace as an artifact, and here tokens travel.
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
+type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
+type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null> };
+type Version = { number: number; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; connectorStatus: string | null }[] } };
+type Task = { id: number; ref: number; version: number; status: number };
+const clients: Client[] = [], created: { id: string }[] = [];
+
+async function api<T>(method: string, path: string, body?: unknown, revision?: number): Promise<T> {
+  const res = await fetch(`${base}/api/v1${path}`, {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { "content-type": "application/json", origin: new URL(base).origin, ...(revision === undefined ? {} : { "if-match": `"${revision}"` }) },
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${(JSON.parse(text) as { code?: string }).code}`);
+  return JSON.parse(text);
+}
+
+async function connect(token: string) {
+  const client = new Client({ name: "staging", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  clients.push(client);
+  return async <T>(name: string, args: Record<string, unknown> = {}): Promise<T & { isError?: boolean }> => {
+    const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
+    const parsed = JSON.parse((res.content as { text: string }[])[0].text);
+    return res.isError ? { ...parsed, isError: true } : parsed;
+  };
+}
+type Call = Awaited<ReturnType<typeof connect>>;
+const ok = async <T>(call: Call, name: string, args: Record<string, unknown>) => {
+  const answer = await call<T>(name, args);
+  assert.ok(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
+  return answer;
+};
+const refused = async (call: Call, name: string, args: Record<string, unknown>, code: string) => assert.equal((await call<{ code: string }>(name, args)).code, code, name);
+
+after(async () => {
+  for (const { id } of created) await api("DELETE", `/agents/${id}`).catch(() => undefined);
+  await Promise.all(clients.map((c) => c.close()));
+});
+
+test("an administrator agent changes a workflow and the actors and moves a Task, and an agent without the permission is refused", async (t) => {
+  const { revision, template } = await api<{ revision: number; template: { actors: Actor[] } }>("GET", "/template");
+  const claude = template.actors.find((a) => a.id === "claude")!;
+  if (!claude.permissions.includes("administrator")) await api("PUT", "/template", { ...template, actors: template.actors.map((a) => (a === claude ? { ...a, permissions: [...a.permissions, "administrator"] } : a)) }, revision);
+  const calls: Record<string, Call> = {};
+  for (const name of ["Claude", "GPT"]) {
+    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
+    const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
+    created.push({ id });
+    calls[name] = await connect(token);
+  }
+  const [claudeCall, gpt] = [calls.Claude, calls.GPT];
+  let project = { id: "", connectorProject: "" }, taiga = 0, task: Task, inProgress = 0;
+
+  await t.test("Claude creates a project from the template and activates version 1", async () => {
+    project = await ok(claudeCall, "nomos_create_project", { name: `E2E ${number} agent`, start: "template", idempotency_key: `e2e-${number}-agent` });
+    const draft = await ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id });
+    await ok(claudeCall, "nomos_activate_workflow", { project_id: project.id, version: 1, revision: draft.revision, idempotency_key: `e2e-${number}-v1` });
+  });
+
+  await t.test("Claude changes the workflow in force: a new draft with another limit is activated as version 2", async () => {
+    const draft = await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id });
+    const { document } = draft, max = document.settings.maxActiveTasks === 2 ? 3 : 2;
+    const saved = await ok<Version>(claudeCall, "nomos_save_draft", { project_id: project.id, version: draft.number, revision: draft.revision, document: { ...document, settings: { ...document.settings, maxActiveTasks: max } } });
+    await ok(claudeCall, "nomos_activate_workflow", { project_id: project.id, version: saved.number, revision: saved.revision, idempotency_key: `e2e-${number}-v2` });
+    const now = await ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id, version: 2 });
+    assert.deepEqual([now.number, now.status, now.document.settings.maxActiveTasks], [2, "active", max]);
+    inProgress = Number(now.document.states.find((s) => s.name === "In Progress")!.connectorStatus);
+  });
+
+  await t.test("Claude saves the actors with one more person and reads them back", async () => {
+    const dir = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    const actors = [...dir.actors, { id: "e2e", name: "E2E reviewer", kind: "person", account: "e2e", permissions: ["read"] }];
+    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: dir.revision, actors, defaults: dir.defaults });
+    const back = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    assert.deepEqual([back.revision, back.actors.map((a) => a.name)], [dir.revision + 1, actors.map((a) => a.name)]);
+  });
+
+  await t.test("GPT, without the administrator permission, is refused and the actors do not change", async () => {
+    const before = await ok<Directory>(gpt, "nomos_list_actors", { project_id: project.id });
+    await refused(gpt, "nomos_activate_workflow", { project_id: project.id, version: 2, revision: 1, idempotency_key: `e2e-${number}-gpt` }, "permission-denied");
+    await refused(gpt, "nomos_save_actors", { project_id: project.id, revision: before.revision, actors: before.actors, defaults: before.defaults }, "permission-denied");
+    assert.equal((await ok<Directory>(gpt, "nomos_list_actors", { project_id: project.id })).revision, before.revision);
+  });
+
+  await t.test("Claude creates a Task in Taiga and moves it to In Progress", async () => {
+    const full = await ok<{ connectorProject: string }>(claudeCall, "nomos_get_project", { project_id: project.id });
+    taiga = Number(full.connectorProject);
+    const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
+    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, assigned_to: me.id });
+    const move = await ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-move` });
+    assert.equal(move.decision, "ALLOW");
+    assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
+  });
+
+  await t.test("a move the workflow does not have is denied, and the status cannot be changed around it", async () => {
+    const move = await ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "Done", idempotency_key: `e2e-${number}-skip` });
+    assert.equal(move.decision, "DENY");
+    const current = await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id });
+    await refused(claudeCall, "taiga_tasks_update", { id: task.id, version: current.version, status: current.status + 1 }, "governed-property");
+    assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
+  });
+});
