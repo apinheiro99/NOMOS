@@ -4,7 +4,46 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: S3 (simulação no MCP).** Depois: S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
+**NEXT: padrão de projeto (card #15).** Depois: terminar a S3, S6 (execução governada, com o card #16) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
+
+### Pedidos em aberto (2026-12-12)
+
+O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que nenhum pedido se perca; `#n` é o card. Só recebe `[x]` o que foi conferido funcionando.
+
+**Projeto NOMOS no Taiga, igual aos outros**
+
+- [x] Sprint 1 com os cards dentro
+- [x] fluxo padrão nos status de Task e Story, com as cores ("Validation" no lugar de "GPT Validation")
+- [x] módulos ligados: Backlog, Kanban, Epics, Issues, Wiki
+- [x] Epic com todas as stories
+- [x] usuários do Claude e do GPT como membros, cada um com seu papel; cards no usuário do Claude
+- [x] sem story de revisão final por padrão
+- [x] fluxo padrão ativo no NOMOS (v2)
+- [ ] status dos Epics e "Done" arquivado nas Stories: faltam tools, sai com o #15
+
+**Config (#14)**
+
+- [x] sem card Server, conexão visível, login só no banco (em dev)
+- [ ] em produção
+- [ ] depois disso, apagar as variáveis `TAIGA_*` dos hosts e do repositório privado
+
+**Padrão de projeto (#15): todo projeto nasce assim e pode ser alterado depois**
+
+- [x] padrão no código, gravado no banco na primeira subida; depois vale o do banco
+- [x] servidor cria o projeto no Taiga: módulos, status, cores, prioridades, severidades e UUIDv7; se falhar no meio, não deixa resto (testado com Taiga em memória)
+- [x] usuários dos agentes entram como membros, cada um com seu papel (em dev)
+- [x] New project: opção "a partir do padrão" (em dev)
+- [x] Config: área para editar o padrão (em dev)
+- [x] provado em dev num Taiga 6 descartável: módulos, listas, membros e UUIDv7; repetir não muda nada
+- [ ] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
+- [ ] em produção, com as contas dos agentes preenchidas no padrão
+
+**Depois, nesta ordem**
+
+- [ ] S3: simulação em produção (#2) e prova de que UI e MCP respondem igual (#3)
+- [ ] usar tudo só pelo MCP: criar projeto (#5), criar draft (#6), salvar atores (#7)
+- [ ] barreira: tool direta do Taiga não muda status governado (#16), junto com a S6 (#8)
+- [ ] S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12), S11 (#13)
 
 **S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI inteira usa o backend real; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 

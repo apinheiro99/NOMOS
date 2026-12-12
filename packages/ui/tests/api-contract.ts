@@ -79,6 +79,19 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.ok(!JSON.stringify(status).includes(login.password));
   });
 
+  test(`${name}: the template is edited once per revision and a new project is born from it`, options, async () => {
+    const api = await create();
+    const stored = await api.template.get();
+    const [first, ...rest] = stored.template.taskStatuses;
+    const saved = await api.template.save({ ...stored, template: { ...stored.template, taskStatuses: [{ ...first, name: "Queue" }, ...rest] } });
+    assert.equal(saved.revision, stored.revision + 1);
+    await rejectsWith(412, () => api.template.save(stored));
+    const created = await api.projects.create({ name: "Born", start: "template", connectorProject: "" }, "key-template");
+    const [draft] = await api.workflows.versions(created.id);
+    assert.equal(draft.document.states.find((s) => s.initial)?.name, "Queue");
+    assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), created.statuses.map((s) => s.id));
+  });
+
   test(`${name}: an unknown project is a 404 that explains itself`, options, async () => {
     await rejectsWith(404, async () => (await create()).workflows.versions("nope"));
   });

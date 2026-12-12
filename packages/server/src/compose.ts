@@ -19,6 +19,7 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
   const settings = createConnectorSettings(pool, "taiga");
   const taiga = taigaSession(settings);
   const useCases = createUseCases(pool, taigaProjectSource(taiga), settings);
+  await useCases.templates.get(); // the database is born with the template
   // Without a login there is nothing to offer: the Taiga tools appear once it is connected.
   const mcpServer = async () => createNomosServer((await settings.read()) ? [createTaigaConnector(await taiga())] : [], useCases);
   return { mcpServer, pool, useCases };

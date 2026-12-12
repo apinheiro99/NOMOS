@@ -137,3 +137,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .events details[open] summary::before { transform: rotate(90deg); }
 .events summary > div { margin-right: auto; }
 .events details > div { padding: 0 0 var(--s-4) var(--s-5); }
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.chips li { display: inline-flex; align-items: center; gap: var(--s-2); }
+.swatch { width: 12px; height: 12px; border-radius: 50%; }
+.list input:not([type]) { flex: 1; width: auto; min-width: 160px; max-width: 360px; }
+.list input[type="color"] { width: 48px; padding: var(--s-1); }

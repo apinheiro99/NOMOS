@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ItemType, WorkflowDocument } from "@nomos/shared";
+import { ItemType, NewProject, WorkflowDocument } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import type { UseCases } from "./use-cases.js";
 
@@ -23,6 +23,9 @@ const version = z.number().int().positive();
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, simulate }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
   server.tool("nomos_get_project", "Get one project governed by NOMOS, with the Connector statuses of its last import.", { project_id }, (a) => answer(() => projects.get(a.project_id)));
+  server.tool("nomos_create_project", "Put a project under NOMOS. With start=template NOMOS also creates it in the Connector, with the statuses, colors, workflow and actors of the project template. Nothing is in force until you activate the workflow.",
+    { name: z.string(), start: NewProject.shape.start.default("template").describe("template: new Connector project; import: take over an existing one with its statuses; blank: take over one with an empty workflow"), connector_project: z.string().optional().describe("Id in the Connector, for import and blank"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") },
+    (a) => answer(() => projects.create({ name: a.name, start: a.start, connectorProject: a.connector_project }, a.idempotency_key, AUTHOR)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
   server.tool("nomos_simulate_transition", "Ask whether a work item could move from one State to another, before moving it. It writes nothing. DENY is a normal answer: it says why and where the item can go instead.",
