@@ -12,7 +12,7 @@ Importar, ativar e auditar foi provado contra um Taiga 6 descartável (`deploy/p
 
 Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
 
-Para ligar o deploy falta, nos dois hosts: a pasta `nomos-private/` com o `.env` e a chave pública do deploy; no GitLab: `NOMOS_DEPLOY_SSH_KEY_B64`, `NOMOS_DEPLOY_KNOWN_HOSTS` e por último `NOMOS_DEPLOY_ENABLED=1`. As demais variáveis já existem. `NOMOS_DEPLOY_ENABLED` é provisória: sai quando o deploy funcionar, como no Reach.
+Deploy ligado em 2026-12-12: hosts preparados, chaves e variáveis cadastradas. `NOMOS_DEPLOY_ENABLED` é provisória: sai quando o deploy estiver provado, como no Reach.
 
 ---
 
