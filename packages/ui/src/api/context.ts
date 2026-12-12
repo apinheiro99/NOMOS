@@ -1,0 +1,46 @@
+import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
+import type { NomosApi } from "./nomos-api.ts";
+
+export const ApiContext = createContext<NomosApi | null>(null);
+
+export function useApi(): NomosApi {
+  const api = useContext(ApiContext);
+  if (!api) throw new Error("useApi needs an ApiContext");
+  return api;
+}
+
+/** Query keys in one place: [resource, projectId]. Invalidate with the same key. */
+export const keys = {
+  projects: ["projects"],
+  available: ["projects", "available"],
+  versions: (projectId: string) => ["workflows", projectId],
+  actors: (projectId: string) => ["actors", projectId],
+  drift: (projectId: string) => ["activations", projectId, "drift"],
+  audit: (projectId: string) => ["audit", projectId],
+} as const;
+
+export function useProjects() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.projects, queryFn: () => api.projects.list() });
+}
+export function useVersions(projectId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.versions(projectId), queryFn: () => api.workflows.versions(projectId) });
+}
+export function useActors(projectId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.actors(projectId), queryFn: () => api.actors.get(projectId) });
+}
+export function useDrift(projectId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.drift(projectId), queryFn: () => api.activations.drift(projectId) });
+}
+export function useSystem() {
+  const api = useApi();
+  return useQuery({ queryKey: ["system"], queryFn: () => api.system.status() });
+}
+export function useBuild() {
+  const api = useApi();
+  return useQuery({ queryKey: ["system", "build"], queryFn: () => api.system.build() });
+}

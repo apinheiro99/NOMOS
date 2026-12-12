@@ -15,7 +15,7 @@ const manifestFor = (bytes: string, sha = createHash("sha256").update(bytes).dig
 });
 
 function releaseDir(bytes: string, manifest: object) {
-  const dir = mkdtempSync(path.join(tmpdir(), "taiga-release-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "nomos-release-"));
   writeFileSync(path.join(dir, "nomos-v2026.11.000001.tgz"), bytes);
   writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest));
   return dir;
@@ -27,7 +27,7 @@ test("release: a manifest that matches its artifact verifies", () => {
 
 test("release: a tampered artifact and a missing manifest are refused", () => {
   assert.deepEqual(verifyRelease(releaseDir("tampered", manifestFor("payload"))), ["the artifact does not match its sha256"]);
-  assert.deepEqual(verifyRelease(mkdtempSync(path.join(tmpdir(), "taiga-release-"))), ["manifest.json is missing"]);
+  assert.deepEqual(verifyRelease(mkdtempSync(path.join(tmpdir(), "nomos-release-"))), ["manifest.json is missing"]);
 });
 
 test("publish: the green tag grammar is vYYYY.MM.NNNNNN from the pipeline creation time and iid", () => {

@@ -340,11 +340,27 @@ NOMOS is under active development. The architecture is approved and documented; 
 | Architecture and invariants | Approved ([`docs/architecture.md`](docs/architecture.md)) |
 | MCP server with a pluggable Connector contract | Working |
 | Taiga Connector (~244 tools, persistent UUIDv7 identity) | Working, behavior-tested |
-| Visual workflow editor | Interactive prototype; real UI with a Mock Adapter is next |
+| Web UI | Shell, Overview and System with demo data; workflow editor in progress |
 | Workflow Engine, SelectionPolicy, journal on PostgreSQL | Designed, not yet built |
 | Git capability | Contract designed, not yet built |
 
 The live checklist is [`docs/implementation-plan.md`](docs/implementation-plan.md).
+
+---
+
+## Running it
+
+Needs Node 24 or newer.
+
+```bash
+npm ci && npm run build
+npm start                 # UI, API and MCP on http://127.0.0.1:8800
+npm run start:stdio       # MCP over stdio
+npm test                  # unit, contract, server and repository tests
+npm run test:ui           # Playwright against the production build
+```
+
+The Taiga Connector reads `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD`; the UI opens without them. [`.env.example`](.env.example) lists the settings needed to accept other machines.
 
 ---
 
@@ -366,6 +382,7 @@ Feature branches validate only. Only a green `main` is tagged, released and publ
 ```text
 packages/shared/      Contracts shared by server and UI (zod schemas, pure validation)
 packages/server/      HTTP, MCP, Connectors and PostgreSQL helpers
+packages/ui/          Web application (React), served by the server
 prototype/            Interactive workflow-editor prototype
 docs/                 Architecture and implementation plan
 scripts/              CI gates, release and public-surface scan

@@ -1,0 +1,24 @@
+const PATHS = {
+  overview: "M4 13h6V4H4zM14 20h6V11h-6zM4 20h6v-3H4zM14 7h6V4h-6z",
+  projects: "M3 7h7l2 2h9v10H3z",
+  workflow: "M5 5h4v4H5zM15 15h4v4h-4zM7 9v6a2 2 0 0 0 2 2h6M15 5h4v4h-4zM9 7h6",
+  actors: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6",
+  versions: "M6 3v18M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 8c0 6-12 3-12 9",
+  audit: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
+  system: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+  guard: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
+  effect: "M13 2L5 14h6l-1 8 9-13h-6z",
+  state: "M4 8h16v8H4z",
+  warning: "M12 4l9 16H3zM12 10v4M12 17h.01",
+  undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6",
+  redo: "M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6",
+  plus: "M12 5v14M5 12h14",
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export const Icon = ({ name, size = 18 }: { name: IconName; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={PATHS[name]} />
+  </svg>
+);

@@ -1,0 +1,65 @@
+import { useEffect, useRef } from "react";
+import type { Project } from "@nomos/shared";
+import { useBuild, useProjects } from "./api/context.ts";
+import { DEMO_RESOURCES } from "./api/create-api.ts";
+import { Backdrop } from "./components/brand.tsx";
+import { Icon } from "./components/icons.tsx";
+import { Badge, EmptyState, LinkButton, Loaded } from "./components/ui.tsx";
+import { NAV, type NavItem } from "./nav.ts";
+import { hrefTo, navigate, useRoute } from "./router.ts";
+
+export function App() {
+  const route = useRoute();
+  const projects = useProjects();
+  const item = NAV.find((n) => n.id === route.page) ?? NAV[0];
+  const project = projects.data?.find((p) => p.id === route.projectId) ?? projects.data?.[0];
+  const main = useRef<HTMLElement>(null);
+
+  useEffect(() => { document.title = `${item.label} · NOMOS`; }, [item]);
+
+  return (
+    <div className="shell">
+      <a className="sr-only" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>
+      <Backdrop />
+      <Sidebar current={item} projectId={project?.id} />
+      <div className="main">
+        <header className="page-header">
+          <span className="page-icon"><Icon name={item.icon} size={24} /></span>
+          <div><h1>{item.label}</h1><p className="muted">{item.subtitle}</p></div>
+          {item.resources.some((r) => DEMO_RESOURCES.has(r)) && <Badge tone="warn">Demo data</Badge>}
+          {project && (
+            <label><span className="muted small">Project</span>
+              <select value={project.id} onChange={(e) => navigate(item.id, e.target.value)}>
+                {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
+        </header>
+        <main id="main" ref={main} tabIndex={-1}>
+          {item.scope === "global" ? <item.page /> : <Loaded query={projects}>{() => <ProjectPage item={item} project={project} />}</Loaded>}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function ProjectPage({ item, project }: { item: Extract<NavItem, { scope: "project" }>; project: Project | undefined }) {
+  if (!project) return <EmptyState title="No projects yet" action={<LinkButton weight="primary" href={hrefTo("projects")}>Go to Projects</LinkButton>}>Create a project to start governing its workflow.</EmptyState>;
+  // The key resets the page state when the project changes.
+  return <item.page key={project.id} project={project} />;
+}
+
+function Sidebar({ current, projectId }: { current: NavItem; projectId: string | undefined }) {
+  const build = useBuild();
+  return (
+    <aside className="sidebar">
+      <div className="brand"><img src="/favicon.svg" width="32" height="32" alt="" />NOMOS</div>
+      <nav aria-label="Main">
+        <ul>
+          {NAV.map((n) => <li key={n.id}><a href={hrefTo(n.id, projectId)} aria-current={n === current ? "page" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
+        </ul>
+      </nav>
+      <p className="build muted small" aria-label="Server version">{build.data?.build ?? "Version unknown"}</p>
+    </aside>
+  );
+}
