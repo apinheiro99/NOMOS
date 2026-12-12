@@ -52,7 +52,7 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
           // A save does not take the project row: naming the revision keeps an unchecked document from slipping in here.
           const { rowCount } = await client.query("UPDATE workflow_versions SET status = 'active', activated_at = now() WHERE project_id = $1 AND number = $2 AND revision = $3", [project.id, number, revision]);
           if (rowCount === 0) throw revisionConflict((await workflows.get(projectId, number)).revision);
-          await client.query("UPDATE connector_bindings SET statuses = $2, imported_at = now() WHERE project_id = $1", [project.id, JSON.stringify(statuses)]);
+          await client.query("UPDATE connector_bindings SET imported_at = now() WHERE project_id = $1", [project.id]);
           const hash = createHash("sha256").update(JSON.stringify(version.document)).digest("hex");
           await client.query("INSERT INTO workflow_activations (project_id, version, idempotency_key, document_sha256) VALUES ($1, $2, $3, $4)", [project.id, number, key, hash]);
           await recordEvent(client, project.id, { actor: author, type: "activation", summary: `Workflow v${number} activated`, workflowVersion: number, steps: [{ name: "Activation", outcome: "done", detail: replaces ? `v${number} replaced v${replaces}.` : "First active version." }] });

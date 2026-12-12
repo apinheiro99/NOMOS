@@ -40,6 +40,7 @@ async function serve(page: Page, mock: NomosApi) {
       else if (area === "workflow-versions") json = await mock.workflows.saveDraft(id, Number(number), body as never, revision);
       else if (area === "actors") json = request.method() === "PUT" ? await mock.actors.save(id, { ...(body as object), revision } as never) : await mock.actors.get(id);
       else if (area === "drift") json = await mock.activations.drift(id);
+      else if (area === "statuses") json = await mock.projects.statuses(id);
       else if (area === "audit-events") json = await mock.audit.list(id, { ...Object.fromEntries(url.searchParams), limit: Number(url.searchParams.get("limit") ?? 50) } as never);
       else return route.fulfill({ status: 404, json: { title: "No route" } });
       await route.fulfill({ json });

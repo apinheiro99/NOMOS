@@ -19,6 +19,7 @@ export const keys = {
   available: ["projects", "available"],
   versions: (projectId: string) => ["workflows", projectId],
   actors: (projectId: string) => ["actors", projectId],
+  statuses: (projectId: string) => ["projects", projectId, "statuses"],
   drift: (projectId: string) => ["activations", projectId, "drift"],
   audit: (projectId: string) => ["audit", projectId],
 } as const;
@@ -39,6 +40,11 @@ export function useDrift(projectId: string) {
   const api = useApi();
   // It reads the Connector, so it is slower than the rest.
   return useQuery({ queryKey: keys.drift(projectId), queryFn: () => api.activations.drift(projectId), refetchInterval: 30_000 });
+}
+export function useStatuses(projectId: string) {
+  const api = useApi();
+  // It reads the Connector, like the drift. While it loads or fails there is no list: never an empty one.
+  return useQuery({ queryKey: keys.statuses(projectId), queryFn: () => api.projects.statuses(projectId), refetchInterval: 30_000 });
 }
 export function useSystem() {
   const api = useApi();

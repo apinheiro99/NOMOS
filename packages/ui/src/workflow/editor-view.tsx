@@ -1,6 +1,6 @@
 import { hasErrors, validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useApi } from "../api/context.ts";
+import { useApi, useStatuses } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { Icon } from "../components/icons.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -32,6 +32,7 @@ type Props = {
 export function EditorView({ project, version: opened, directory, onSaved, onReload, activate }: Props) {
   const api = useApi();
   const toast = useToast();
+  const statuses = useStatuses(project.id);
   const [history, dispatch] = useReducer(editorReducer, opened.document, startHistory);
   const document = history.present;
   const [selection, setSelection] = useState<Target | null>(null);
@@ -86,7 +87,12 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     return () => removeEventListener("beforeunload", warn);
   }, [save.status]);
 
-  const problems = useMemo(() => validateWorkflow(document, { capabilities: project.capabilities, statuses: project.statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), [document, project, directory]);
+  const problems = useMemo(() => validateWorkflow(document, {
+    capabilities: project.capabilities,
+    // Without the list the mapping cannot be checked, so it is not reported: the editor still edits.
+    statuses: statuses.data ? statuses.data.map((s) => s.id) : document.states.flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
+    actors: directory.actors.map((a) => a.id),
+  }), [document, project, directory, statuses.data]);
   const broken = useMemo(() => new Set(problems.flatMap((p) => (p.severity === "error" && p.target ? [p.target.id] : []))), [problems]);
   // After an undo the selected item may not exist anymore.
   const selected = selection && (selection.type === "state" ? document.states : document.transitions).some((x) => x.id === selection.id) ? selection : null;
@@ -122,7 +128,13 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         <Button weight="tertiary" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" />Undo</Button>
         <Button weight="tertiary" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" />Redo</Button>
         <Button onClick={() => setTab("simulation")}>Simulate</Button>
-        {activate(save.version, save.status === "saved" && save.version.status === "draft" && !hasErrors(problems))}
+        {activate(save.version, save.status === "saved" && save.version.status === "draft" && !!statuses.data && !hasErrors(problems))}
+        {statuses.isError && (
+          <div className="banner" role="alert">
+            <Icon name="warning" />
+            <div>Taiga did not answer, so its statuses are not shown and the mapping is not checked. You can keep editing; activation waits for Taiga.</div>
+          </div>
+        )}
         {save.status === "conflict" && (
           <div className="banner" role="alert">
             <Icon name="warning" />
@@ -144,7 +156,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
             else if (tool) toast(`Drop ${tool.pill.name} on a Transition`);
           }}
         />
-        <Inspector document={document} project={project} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} />
+        <Inspector document={document} project={project} statuses={statuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} />
       </div>
 
       <section className="drawer" aria-label="Checks">

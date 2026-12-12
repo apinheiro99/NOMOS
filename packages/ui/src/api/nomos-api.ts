@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, CreatedAgentToken, Drift, NewProject, Project,
+  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, NewProject, Project,
   StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -7,6 +7,8 @@ import type {
 export interface NomosApi {
   projects: {
     list(): Promise<Project[]>;
+    /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */
+    statuses(projectId: string): Promise<ConnectorStatus[]>;
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;

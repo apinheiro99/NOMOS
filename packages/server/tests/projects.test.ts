@@ -31,7 +31,7 @@ test("projects API: import, list, get, idempotency and conflicts", needsDatabase
     const [a, b] = await Promise.all([create(website, "key-1"), create(website, "key-1")]);
     assert.equal(a.status, 201);
     assert.deepEqual(a.body, b.body);
-    assert.deepEqual(a.body.statuses, [{ id: "11", name: "To Do", closed: false }, { id: "12", name: "Done", closed: true }]);
+    assert.deepEqual((await get(`/projects/${a.body.id}/statuses`)).body, [{ id: "11", name: "To Do", closed: false }, { id: "12", name: "Done", closed: true }]);
     assert.deepEqual((await get("/projects")).body, [a.body]);
     assert.deepEqual((await get(`/projects/${a.body.id}`)).body, a.body);
     assert.deepEqual((await get("/connector-projects")).body.map((p: { id: string }) => p.id), ["2"]);
@@ -69,7 +69,7 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
     return { isError: result.isError === true, body: JSON.parse((result.content as { text: string }[])[0].text) };
   };
   assert.deepEqual(await call("nomos_list_projects"), { isError: false, body: [created] });
-  assert.deepEqual(await call("nomos_get_project", { project_id: created.id }), { isError: false, body: created });
+  assert.deepEqual(await call("nomos_get_project", { project_id: created.id }), { isError: false, body: { ...created, statuses: await useCases.projects.liveStatuses(created.id) } });
   const missing = await call("nomos_get_project", { project_id: "nope" });
   assert.deepEqual([missing.isError, missing.body.code], [true, "project-not-found"]);
   const draft = (await call("nomos_get_workflow", { project_id: created.id })).body;
@@ -169,4 +169,27 @@ test("activation refuses what it would have to write in the Connector, and a lat
   assert.equal(await activations.drift(id), null);
   state.todo = "Queue";
   assert.deepEqual((await activations.drift(id))?.differences, ['Status "To Do" was renamed to "Queue" in the Connector.']);
+}));
+
+test("statuses are read from the Connector at every read, never copied", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, source } = fakeTaiga();
+  const useCases = createUseCases(pool, source);
+  const created = await useCases.projects.create(website, "key-1", "test");
+  const client = new Client({ name: "test", version: "1" });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await Promise.all([createNomosServer([], useCases).connect(far), client.connect(near)]);
+  const viaTool = async () => JSON.parse(((await client.callTool({ name: "nomos_get_project", arguments: { project_id: created.id } })).content as { text: string }[])[0].text).statuses;
+  const names = (list: { name: string }[]) => list.map((s) => s.name);
+  assert.deepEqual(names(await useCases.projects.liveStatuses(created.id)), ["To Do", "Done"]);
+  assert.equal("statuses" in (await useCases.projects.get(created.id)), false);
+  // Renamed, added and removed in the Connector: the next read shows it.
+  state.list = [{ id: 13, name: "Review", is_closed: false }, { id: 12, name: "Done", is_closed: true }, { id: 14, name: "Shipped", is_closed: true }];
+  assert.deepEqual(names(await useCases.projects.liveStatuses(created.id)), ["Review", "Done", "Shipped"]);
+  assert.deepEqual(names(await viaTool()), ["Review", "Done", "Shipped"]);
+  // A Connector that does not answer is an error, never an empty list.
+  state.down = true;
+  await assert.rejects(useCases.projects.liveStatuses(created.id), { code: "connector-unavailable" });
+  assert.equal((await useCases.projects.get(created.id)).id, created.id);
+  await client.close();
 }));

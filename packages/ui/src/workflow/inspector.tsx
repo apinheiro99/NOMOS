@@ -1,4 +1,4 @@
-import { DEFAULT_ACTOR, PILLS, findPill, type Actor, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { DEFAULT_ACTOR, PILLS, findPill, type Actor, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../components/icons.tsx";
 import { Button, Field } from "../components/ui.tsx";
@@ -8,6 +8,8 @@ import type { Pill } from "@nomos/shared";
 type Props = {
   document: WorkflowDocument;
   project: Project;
+  /** Undefined while Taiga is being read, or when it did not answer. */
+  statuses: readonly ConnectorStatus[] | undefined;
   actors: readonly Actor[];
   selected: Target | null;
   onSelect: (target: Target) => void;
@@ -62,7 +64,7 @@ const Outline = ({ title, items, onSelect }: { title: string; items: { id: strin
   </div>
 );
 
-function StateInspector({ document, project, state, onEdit, onConnect, onSelect, onDelete }: Props & { state: WorkflowState }) {
+function StateInspector({ document, project, statuses, state, onEdit, onConnect, onSelect, onDelete }: Props & { state: WorkflowState }) {
   const update = (patch: Extract<Edit, { type: "update-state" }>["patch"]) => onEdit({ type: "update-state", id: state.id, patch });
   const outgoing = document.transitions.filter((t) => t.from === state.id);
   const free = document.states.filter((s) => s.id !== state.id && !outgoing.some((t) => t.to === s.id));
@@ -76,8 +78,8 @@ function StateInspector({ document, project, state, onEdit, onConnect, onSelect,
       <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`}>{(control) => (
         <select {...control} value={state.connectorStatus ?? ""} onChange={(e) => update({ connectorStatus: e.target.value || null })}>
           <option value="">Create on activation</option>
-          {state.connectorStatus && !project.statuses.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus}>Missing status</option>}
-          {project.statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {state.connectorStatus && !statuses?.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus}>{statuses ? "Missing status" : "Status not loaded"}</option>}
+          {statuses?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}</Field>
       <fieldset className="fieldset">
