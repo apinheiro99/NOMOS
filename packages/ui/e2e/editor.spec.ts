@@ -1,0 +1,198 @@
+import type { Page } from "@playwright/test";
+import { expect, expectAccessible, test } from "./support.ts";
+
+const canvas = (page: Page) => page.getByRole("group", { name: "Workflow canvas" });
+const inspector = (page: Page) => page.getByRole("region", { name: "Inspector" });
+const palette = (page: Page) => page.getByRole("region", { name: "Palette" });
+const state = (page: Page, name: string) => canvas(page).getByLabel(`State ${name}`, { exact: true });
+const transition = (page: Page, from: string, to: string) => canvas(page).getByLabel(`Transition ${from} to ${to}`, { exact: true });
+const saved = (page: Page) => expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+const result = (page: Page) => page.getByRole("status", { name: "Simulation result" });
+
+async function openEmpty(page: Page, query = "") {
+  await page.goto(`/${query}#/workflow/empty`);
+  await expect(page.getByText("Choose the initial State.")).toBeVisible();
+}
+
+async function dropOnCanvas(page: Page, x: number, y: number) {
+  await palette(page).getByText("State", { exact: true }).dragTo(canvas(page), { targetPosition: { x, y } });
+}
+
+test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everything", async ({ page }) => {
+  await openEmpty(page);
+  const names = ["To Do", "In Progress", "Done"];
+  for (const [i, name] of names.entries()) {
+    await dropOnCanvas(page, 110 + i * 235, 90 + (i % 2) * 140);
+    await inspector(page).getByLabel("Name").fill(name);
+    await inspector(page).getByLabel("Name").press("Enter");
+    await expect(state(page, name)).toBeVisible();
+  }
+  await inspector(page).getByLabel("Final: work ends here").check();
+
+  const connect = async (from: string, to: string) => {
+    await state(page, from).locator(".source").dragTo(state(page, to).locator(".target"));
+    await expect(transition(page, from, to)).toBeAttached();
+  };
+  await connect("To Do", "In Progress");
+  await connect("In Progress", "Done");
+  await connect("Done", "In Progress");
+
+  await page.getByRole("tab", { name: /Problems/ }).click();
+  await expect(page.getByText("No problems.")).toBeVisible();
+
+  // Drop the pill on the Transition itself: halfway between the two States.
+  const [a, b] = [await state(page, "To Do").boundingBox(), await state(page, "In Progress").boundingBox()];
+  const area = await canvas(page).boundingBox();
+  const middle = { x: (a!.x + a!.width / 2 + b!.x + b!.width / 2) / 2 - area!.x, y: (a!.y + a!.height / 2 + b!.y + b!.height / 2) / 2 - area!.y };
+  await palette(page).getByText("Owner Required").dragTo(canvas(page), { targetPosition: middle });
+  await expect(inspector(page).getByRole("button", { name: "Remove Owner Required" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(result(page)).toContainText("DENY");
+  await expect(result(page)).toContainText("no owner");
+  await page.getByRole("combobox", { name: "Owner", exact: true }).selectOption({ label: "GPT" });
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(result(page)).toContainText("ALLOW");
+  await expectAccessible(page);
+
+  const undo = page.getByRole("button", { name: "Undo" });
+  while (await undo.isEnabled()) await undo.click();
+  await expect(canvas(page).getByLabel(/^State /)).toHaveCount(0);
+  await saved(page);
+});
+
+test("journey with the keyboard alone", async ({ page }) => {
+  await openEmpty(page);
+  const press = async (name: string | RegExp) => {
+    await page.getByRole("button", { name }).first().focus();
+    await page.keyboard.press("Enter");
+  };
+  for (const name of ["To Do", "In Progress", "Done"]) {
+    await press("Add State");
+    await inspector(page).getByLabel("Name").focus();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type(name);
+    await page.keyboard.press("Enter");
+  }
+  await inspector(page).getByLabel("Final: work ends here").focus();
+  await page.keyboard.press("Space");
+  await press("Add Transition"); // Done → To Do, the first choice
+  await expect(transition(page, "Done", "To Do")).toBeAttached();
+
+  const select = async (name: string) => {
+    await state(page, name).focus();
+    await page.keyboard.press("Enter");
+    await expect(inspector(page).getByLabel("Name")).toHaveValue(name);
+  };
+  await select("In Progress");
+  await inspector(page).getByLabel("Connect to").focus();
+  await page.keyboard.press("ArrowDown");
+  await press("Add Transition");
+  await expect(transition(page, "In Progress", "Done")).toBeAttached();
+  await select("To Do");
+  await press("Add Transition");
+  await press("Add Owner Required");
+
+  const before = await state(page, "To Do").boundingBox();
+  await select("To Do");
+  await state(page, "To Do").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await state(page, "To Do").boundingBox())!.y).toBeGreaterThan(before!.y);
+
+  await press("Simulate");
+  await press("Run simulation");
+  await expect(result(page)).toContainText("DENY");
+  await page.getByRole("combobox", { name: "Owner", exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await press("Run simulation");
+  await expect(result(page)).toContainText("ALLOW");
+
+  await page.getByRole("button", { name: "Run simulation" }).focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press("Control+z");
+  await expect(canvas(page).getByLabel(/^State /)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("one drag is one undo step, and the position is saved", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const node = state(page, "Done");
+  const start = (await node.boundingBox())!;
+  await page.mouse.move(start.x + 80, start.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60, start.y + 90, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await node.boundingBox())!.y).toBeGreaterThan(start.y + 20);
+  await saved(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => Math.round((await node.boundingBox())!.y)).toBe(Math.round(start.y));
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("deleting a State shows what goes with it and can be undone", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await state(page, "Validation").click();
+  await state(page, "Validation").press("Delete");
+  const dialog = page.getByRole("dialog", { name: "Delete Validation?" });
+  await expect(dialog.getByRole("listitem")).toHaveText(["In Progress → Validation", "Validation → Done", "Validation → In Progress"]);
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Delete State" }).click();
+  await expect(state(page, "Validation")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(state(page, "Validation")).toBeVisible();
+  await expect(transition(page, "Validation", "Done")).toBeAttached();
+});
+
+test("a problem leads to the item that causes it", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await transition(page, "To Do", "In Progress").focus();
+  await page.keyboard.press("Enter");
+  await inspector(page).getByRole("button", { name: "Add Assign Actor" }).click();
+  await page.getByRole("button", { name: "Simulate" }).click();
+  await page.getByRole("tab", { name: "Problems (1)" }).click();
+  await canvas(page).getByLabel("State Done", { exact: true }).click();
+  await page.getByRole("button", { name: "Fill in Assign Actor on To Do → In Progress." }).click();
+  await inspector(page).getByRole("combobox", { name: "Actor" }).selectOption({ label: "GPT" });
+  await expect(page.getByText("No problems.")).toBeVisible();
+});
+
+test("a conflict keeps the work and turns it into a new draft", async ({ page }) => {
+  await openEmpty(page, "?scenario=conflict");
+  await page.getByRole("button", { name: "Add State" }).click();
+  await expect(page.getByRole("alert")).toContainText("Someone else changed this draft");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Keep mine as a new draft" }).click();
+  await saved(page);
+  await expect(page.getByText("Draft v2")).toBeVisible();
+  await expect(state(page, "State 1")).toBeVisible();
+});
+
+test("a conflict can also be resolved by taking the other version", async ({ page }) => {
+  await openEmpty(page, "?scenario=conflict");
+  await page.getByRole("button", { name: "Add State" }).click();
+  await page.getByRole("button", { name: "Discard mine and reload" }).click();
+  await expect(state(page, "State 1")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add State" }).click();
+  await saved(page);
+});
+
+test("the draft survives leaving the editor", async ({ page }) => {
+  await openEmpty(page);
+  await page.getByRole("button", { name: "Add State" }).click();
+  await page.getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { name: "Latest decisions" })).toBeVisible();
+  await page.getByRole("link", { name: "Workflow", exact: true }).click();
+  await expect(state(page, "State 1")).toBeVisible();
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+  test(`editor looks right at ${viewport.width}`, { tag: "@visual" }, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/#/workflow/gpt-claude");
+    await transition(page, "In Progress", "Validation").focus();
+    await page.keyboard.press("Enter");
+    await expect(inspector(page).getByRole("heading", { name: "Transition" })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`editor-${viewport.width}.png`);
+  });
+}

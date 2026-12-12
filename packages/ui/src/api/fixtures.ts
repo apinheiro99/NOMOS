@@ -54,9 +54,9 @@ const gptOnly: WorkflowDocument = {
   ...emptyWorkflow(),
   states: [
     state("todo", "To Do", 40, 160, { initial: true }),
-    state("progress", "In Progress", 340, 160, { active: true }),
-    state("validation", "Validation", 640, 160, { active: true }),
-    state("done", "Done", 940, 160, { terminal: true }),
+    state("progress", "In Progress", 280, 160, { active: true }),
+    state("validation", "Validation", 520, 160, { active: true }),
+    state("done", "Done", 760, 160, { terminal: true }),
   ],
   transitions: [
     { id: "start", from: "todo", to: "progress", guards: [guard("g1")], effects: [] },
@@ -68,7 +68,7 @@ const gptOnly: WorkflowDocument = {
 
 const gptClaude: WorkflowDocument = {
   ...gptOnly,
-  states: [...gptOnly.states, state("blocked", "Blocked", 340, 360)],
+  states: [...gptOnly.states, state("blocked", "Blocked", 280, 330)],
   transitions: [
     ...gptOnly.transitions.map((t) => (t.id === "submit" ? { ...t, effects: [assign("e2", "claude")] } : t)),
     { id: "block", from: "progress", to: "blocked", guards: [], effects: [assign("e3", "owner")] },

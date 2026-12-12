@@ -9,7 +9,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  expect: { toHaveScreenshot: { animations: "disabled", maxDiffPixelRatio: 0.01 } },
+  expect: { toHaveScreenshot: { animations: "disabled", maxDiffPixelRatio: 0.0005 } },
   use: { baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure", viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "UTC", reducedMotion: "reduce" },
   webServer: {
     command: "node ../server/dist/http-index.js",

@@ -340,7 +340,7 @@ NOMOS is under active development. The architecture is approved and documented; 
 | Architecture and invariants | Approved ([`docs/architecture.md`](docs/architecture.md)) |
 | MCP server with a pluggable Connector contract | Working |
 | Taiga Connector (~244 tools, persistent UUIDv7 identity) | Working, behavior-tested |
-| Web UI | Shell, Overview and System with demo data; workflow editor in progress |
+| Web UI | Shell, Overview, System and the workflow editor, with demo data |
 | Workflow Engine, SelectionPolicy, journal on PostgreSQL | Designed, not yet built |
 | Git capability | Contract designed, not yet built |
 
