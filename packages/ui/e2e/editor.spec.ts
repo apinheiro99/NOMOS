@@ -216,6 +216,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
 test("simulation looks right", { tag: "@visual" }, async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   await page.getByRole("button", { name: "Simulate" }).click();
+  // Regression: the button was cut off by the panel.
+  await expect(page.getByRole("button", { name: "Run simulation" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Run simulation" }).click();
   await expect(result(page)).toContainText("DENY");
   await page.mouse.move(0, 0);

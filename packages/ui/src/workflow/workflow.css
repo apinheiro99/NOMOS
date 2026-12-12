@@ -18,9 +18,10 @@ details > div { padding: var(--s-3) var(--s-1) 0; }
 .tabs button { padding: var(--s-1) var(--s-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--c-muted); font-weight: 600; cursor: pointer; }
 .tabs button[aria-selected="true"] { border-color: var(--c-accent); color: var(--c-text); }
 .problems button { text-align: left; }
-.simulation { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-5); }
-.simulation form { align-items: end; }
-.simulation .field { flex: 1 1 130px; }
+.simulation { display: grid; align-items: start; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-5); }
+.simulation form { align-items: end; gap: var(--s-2) var(--s-3); }
+.simulation .list > li { flex-wrap: nowrap; padding: var(--s-2) 0; }
+.simulation .field { flex: 1 1 150px; }
 @media (max-width: 1100px) {
   .workbench { grid-template-columns: 170px minmax(0, 1fr) 240px; }
   .simulation { grid-template-columns: minmax(0, 1fr); }
