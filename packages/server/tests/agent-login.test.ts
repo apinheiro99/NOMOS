@@ -184,6 +184,10 @@ test("over MCP an agent writes in Taiga with its own login, and a login that can
     process.env.NOMOS_SECRET_KEY = otherKey;
     const broken = await connect(token);
     assert.equal((await broken("nomos_list_projects")).isError, undefined);
+    assert.ok((await broken("taiga_tasks_list", { project: tables.projects[0].id })).isError);
+    assert.equal((await useCases!.system.status()).connector.status, "down");
+    // The login of the Connector is typed again with the new key: now only the one of the agent does not open.
+    await useCases!.system.connect({ url: taiga.url, username: "helper", password: "connectorpass" });
     const direct = await broken("taiga_tasks_list", { project: tables.projects[0].id });
     assert.ok(direct.isError && /Connector login of Claude/.test(direct.text) && /does not fall back/.test(direct.text), direct.text);
     const before = taiga.seen.patches.length;

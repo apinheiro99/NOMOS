@@ -10,6 +10,8 @@ import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga, type Row } from "./support/taiga.ts";
 
+process.env.NOMOS_SECRET_KEY ??= Buffer.alloc(32, 7).toString("base64");
+
 const names = (rows: Row[]) => [...rows].sort((a, b) => Number(a.order) - Number(b.order)).map((r) => [r.name, r.color]);
 const wanted = (items: { name: string; color: string }[]) => items.map((i) => [i.name, i.color]);
 

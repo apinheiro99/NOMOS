@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { createConnectorSettings } from "../dist/connectors/settings.js";
+import { createConnectorSettings, sealConnectorLogins } from "../dist/connectors/settings.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { taigaSession } from "../dist/connectors/taiga/session.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createSystem } from "../dist/system/system.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+
+process.env.NOMOS_SECRET_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
 test("each way of failing says what to fix", async () => {
   const failing = async (error: object) => {
@@ -71,5 +73,45 @@ test("a login saved in Config takes effect without a restart and survives one", 
   } finally {
     first.close();
     second.close();
+  }
+}));
+
+test("the password of the Connector is encrypted, and an old clear one is converted once", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const settings = createConnectorSettings(pool, "taiga");
+  const word = "disposable-word";
+  const login = { url: "https://taiga.example.com", username: "helper", password: word };
+  const stored = async () => (await pool.query("SELECT login, secret FROM connector_settings WHERE connector = 'taiga'")).rows[0];
+
+  await settings.save(login);
+  assert.deepEqual(await settings.read(), login);
+  assert.deepEqual((await stored()).login, { url: login.url, username: login.username });
+  assert.ok(!(await pool.query("SELECT 1 FROM connector_settings WHERE login::text LIKE '%' || $1 || '%' OR encode(secret, 'escape') LIKE '%' || $1 || '%'", [word])).rowCount);
+
+  // An old row, with the password in clear text.
+  const old = JSON.stringify(login);
+  await pool.query("UPDATE connector_settings SET login = $1, secret = NULL", [old]);
+  const key = process.env.NOMOS_SECRET_KEY;
+  delete process.env.NOMOS_SECRET_KEY;
+  try {
+    await sealConnectorLogins(pool); // no key: the server starts and the clear password keeps working
+    assert.equal((await stored()).login.password, login.password);
+    assert.deepEqual(await settings.read(), login);
+    await assert.rejects(settings.save(login), (error) => (error as { code: string }).code === "secret-key-missing");
+  } finally {
+    process.env.NOMOS_SECRET_KEY = key;
+  }
+  await sealConnectorLogins(pool);
+  const converted = await stored();
+  assert.deepEqual(converted.login, { url: login.url, username: login.username });
+  assert.deepEqual(await settings.read(), login);
+  await sealConnectorLogins(pool); // a second time changes nothing
+  assert.deepEqual((await stored()).secret, converted.secret);
+
+  process.env.NOMOS_SECRET_KEY = Buffer.alloc(32, 9).toString("base64");
+  try {
+    await assert.rejects(settings.read(), (error) => (error as { code: string }).code === "secret-unreadable");
+  } finally {
+    process.env.NOMOS_SECRET_KEY = key;
   }
 }));
