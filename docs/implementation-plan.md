@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #32, o #33, o #35 e o #37 estão em produção; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: validar a auditoria do GPT e definir a ordem (o #39 espera o #43), #43, #39 (editar o projeto e escolher o workflow), #40 (Actors e Agents viram uma coisa só), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #27, o #32, o #33, o #35 e o #37 estão em produção; o projeto NOMOS usa o workflow v7, com quem recebe o card em cada passagem; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -20,6 +20,10 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
 - [x] cada projeto com o próprio workflow e o próprio limite de cards ativos (NOMOS 3, REACH 1): dar nome, renomear, editar os antigos e apagar (#37)
 - [ ] editar um projeto na página Projects: nome e workflow em vigor, escolhido ali; um rascunho pode partir do workflow de outro projeto ou do template (#39)
+- [ ] Actors e Agents viram uma coisa só: o ator entra com o login do Taiga e, se aceito, recebe o token; o projeto só diz quem participa e o que pode (#40)
+- [ ] auditoria independente do GPT (2026-12-12): conferir cada achado no código e nas regras do projeto; só o que se confirmar vira card
+- [ ] tudo na última versão estável: PostgreSQL 19 com migração ensaiada (#41) e as demais dependências, com o audit limpo (#42); aprovado em 2026-12-12
+- [ ] estado atual do Taiga sempre lido ao vivo, proposto pelo GPT (F-02); conferir antes do #39 (#43)
 - [ ] o login do Connector cifrado no banco, como o dos agentes (#38)
 - [x] gastar menos tokens sem perder ritmo
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
@@ -59,7 +63,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
 - [x] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): feito no projeto NOMOS em produção (v000025)
-- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; o artefato em cada mudança de status está em produção (#25); faltam o modelo de card com 9 seções (#26), o responsável que troca junto com o status (#27) e a Story que acompanha suas Tasks (#28)
+- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; o artefato em cada mudança de status está em produção (#25); o responsável que troca junto com o status também (#27); faltam o modelo de card com 9 seções (#26) e a Story que acompanha suas Tasks (#28)
 
 **Depois, nesta ordem**
 

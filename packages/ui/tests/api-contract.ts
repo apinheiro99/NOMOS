@@ -139,6 +139,14 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), created.statuses.map((s) => s.id));
   });
 
+  test(`${name}: only an uncertain move can be settled, and an unknown event is a 404`, options, async () => {
+    const api = await create();
+    const { id } = await project(api, "blank");
+    const [event] = (await api.audit.list(id, { type: "configuration" })).items;
+    await rejectsWith(409, () => api.audit.resolve(id, event.id, "failed", "Checked in Taiga", "k1"));
+    await rejectsWith(404, () => api.audit.resolve(id, "999999", "failed", "Checked in Taiga", "k2"));
+  });
+
   test(`${name}: an unknown project is a 404 that explains itself`, options, async () => {
     await rejectsWith(404, async () => (await create()).workflows.versions("nope"));
   });
