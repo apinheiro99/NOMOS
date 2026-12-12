@@ -39,6 +39,13 @@ export function diffWorkflows(before: WorkflowDocument, after: WorkflowDocument)
   }
   for (const t of before.transitions) if (!after.transitions.some((x) => x.from === t.from && x.to === t.to)) add("removed", label(before, t.from, t.to), ["Transition"]);
 
+  for (const a of after.artifacts) {
+    const old = before.artifacts.find((x) => x.id === a.id);
+    if (!old) add("added", a.name, [`Artifact ${a.version}`]);
+    else add("changed", old.name, [JSON.stringify(old) !== JSON.stringify(a) && `Artifact ${old.version} → ${a.version}`]);
+  }
+  for (const a of before.artifacts) if (!after.artifacts.some((x) => x.id === a.id)) add("removed", a.name, ["Artifact"]);
+
   const limit = (doc: WorkflowDocument) => doc.settings.maxActiveTasks ?? "unlimited";
   add("changed", "Settings", [
     limit(before) !== limit(after) && `active tasks: ${limit(before)} → ${limit(after)}`,

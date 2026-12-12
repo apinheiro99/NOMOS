@@ -1,6 +1,7 @@
+import { artifactProblem, type ArtifactInput, type ArtifactModel } from "./artifacts.ts";
 import { DEFAULT_ACTOR, findPill } from "./pills.ts";
 import type { ActorDirectory, ItemType } from "./project.ts";
-import type { WorkflowDocument } from "./workflow.ts";
+import type { Transition, WorkflowDocument } from "./workflow.ts";
 
 export type SimulationInput = {
   /** State the work item is in. */
@@ -11,10 +12,18 @@ export type SimulationInput = {
   actorId: string;
   itemType: ItemType;
   ownerId: string | null;
+  /** What came with the request. Left out when the question is only whether the move exists: the answer then says what it will need. */
+  artifact?: ArtifactInput | null;
 };
 
 export type SimulationStep = { name: string; outcome: "pass" | "fail" | "planned"; detail: string };
 export type Simulation = { decision: "ALLOW" | "DENY"; reason: string; steps: SimulationStep[] };
+
+/** The artifact a Transition asks for. */
+export function requiredArtifact(doc: WorkflowDocument, transition: Transition): ArtifactModel | undefined {
+  const id = transition.guards.find((g) => g.pill === "artifact-required")?.params.artifact;
+  return doc.artifacts.find((a) => a.id === id);
+}
 
 /** Decides a transition without writing anything. Deny by default: no Transition, no move. */
 export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input: SimulationInput): Simulation {
@@ -35,10 +44,19 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
 
   for (const use of transition.guards) {
     const pill = findPill(use.pill, use.version);
-    if (pill?.id !== "owner-required") return deny(pill?.name ?? use.pill, `Unknown Guard ${use.pill} v${use.version}.`);
-    if (input.ownerId === null) return deny(pill.name, "The work item has no owner. Assign one and try again.");
-    steps.push({ name: pill.name, outcome: "pass", detail: `Owner: ${actorName(input.ownerId) ?? input.ownerId}.` });
+    if (pill?.id === "owner-required") {
+      if (input.ownerId === null) return deny(pill.name, "The work item has no owner. Assign one and try again.");
+      steps.push({ name: pill.name, outcome: "pass", detail: `Owner: ${actorName(input.ownerId) ?? input.ownerId}.` });
+    } else if (pill?.id === "artifact-required") {
+      const model = requiredArtifact(doc, transition);
+      if (!model) return deny(pill.name, "The artifact this Transition asks for does not exist in the workflow.");
+      const problem = input.artifact === undefined ? null : artifactProblem(model, input.artifact);
+      if (problem) return deny(pill.name, problem);
+      const title = `${model.name} ${model.version}`;
+      steps.push({ name: pill.name, outcome: input.artifact ? "pass" : "planned", detail: input.artifact ? `${title} is complete.` : `Needs the artifact ${title}.` });
+    } else return deny(pill?.name ?? use.pill, `Unknown Guard ${use.pill} v${use.version}.`);
   }
+  if (input.artifact && !requiredArtifact(doc, transition)) return deny("Artifact", `${label} takes no artifact, so it would be lost. Send the move without it.`);
 
   for (const use of transition.effects) {
     const pill = findPill(use.pill, use.version);

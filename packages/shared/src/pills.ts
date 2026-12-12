@@ -2,8 +2,8 @@ import { z } from "zod";
 
 // The official catalog. A pill is a capability shipped with NOMOS; configuration composes pills, it never defines new ones.
 
-/** Parameter kinds the UI knows how to edit. `actor` accepts an actor id or DEFAULT_ACTOR. */
-export type PillParam = { name: string; label: string; kind: "actor" };
+/** Parameter kinds the UI knows how to edit. `actor` accepts an actor id or DEFAULT_ACTOR; `artifact`, the id of an artifact of the workflow. */
+export type PillParam = { name: string; label: string; kind: "actor" | "artifact" };
 
 export type Pill = {
   id: string;
@@ -28,6 +28,15 @@ export const PILLS: readonly Pill[] = [
     description: "The work item must have an owner before it can move.",
     params: [],
     requires: "work_item.read",
+  },
+  {
+    id: "artifact-required",
+    version: 1,
+    kind: "guard",
+    name: "Artifact Required",
+    description: "Whoever moves the work item must write an artifact. It becomes a comment of the item.",
+    params: [{ name: "artifact", label: "Artifact", kind: "artifact" }],
+    requires: "work_item.comment",
   },
   {
     id: "assign-actor",

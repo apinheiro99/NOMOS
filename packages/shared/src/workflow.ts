@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ArtifactModels } from "./artifacts.ts";
 
 // The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
 
@@ -45,6 +46,8 @@ export const WorkflowDocument = z.object({
   states: z.array(WorkflowState),
   transitions: z.array(Transition),
   settings: WorkflowSettings,
+  /** What a Transition can ask for with the pill Artifact Required. Documents saved before it existed have none. */
+  artifacts: ArtifactModels.default([]),
 });
 export type WorkflowDocument = z.infer<typeof WorkflowDocument>;
 
@@ -53,6 +56,7 @@ export const emptyWorkflow = (): WorkflowDocument => ({
   states: [],
   transitions: [],
   settings: { maxActiveTasks: 1, taskSelection: "FIRST" },
+  artifacts: [],
 });
 
 export const WorkflowVersion = z.object({
