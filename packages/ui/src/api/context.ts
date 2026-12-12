@@ -13,6 +13,7 @@ export function useApi(): NomosApi {
 /** Query keys in one place: [resource, projectId]. Invalidate with the same key. */
 export const keys = {
   system: ["system"],
+  template: ["template"],
   projects: ["projects"],
   available: ["projects", "available"],
   versions: (projectId: string) => ["workflows", projectId],
@@ -40,6 +41,10 @@ export function useDrift(projectId: string) {
 export function useSystem() {
   const api = useApi();
   return useQuery({ queryKey: keys.system, queryFn: () => api.system.status() });
+}
+export function useTemplate() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.template, queryFn: () => api.template.get() });
 }
 export function useBuild() {
   const api = useApi();

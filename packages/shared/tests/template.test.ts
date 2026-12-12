@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DEFAULT_TEMPLATE, NewProject, ProjectTemplate, simulate, templateDirectory, templateWorkflow, validateWorkflow } from "../src/index.ts";
+
+const statuses = DEFAULT_TEMPLATE.taskStatuses.map((s, i) => ({ id: String(i), name: s.name, closed: s.closed }));
+
+test("the template that comes with NOMOS is valid and gives a workflow that can be activated without a warning", () => {
+  assert.deepEqual(ProjectTemplate.parse(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+  const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
+  const document = templateWorkflow(DEFAULT_TEMPLATE, statuses);
+  assert.deepEqual(validateWorkflow(document, { capabilities: ["work_item.read"], statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.ok(directory.actors.every((a) => a.account === "someone"));
+  const ask = (stateId: string, toId: string, ownerId: string | null = "claude") => simulate(document, directory, { stateId, toId, ownerId, actorId: "claude", itemType: "task" }).decision;
+  assert.deepEqual([ask("to-do", "in-progress"), ask("to-do", "in-progress", null), ask("to-do", "done"), ask("validation", "done"), ask("done", "to-do")], ["ALLOW", "DENY", "DENY", "ALLOW", "DENY"]);
+});
+
+test("a template that contradicts itself is refused", () => {
+  const refused = (patch: Partial<ProjectTemplate>) => assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, ...patch }).success, false);
+  const [first, ...rest] = DEFAULT_TEMPLATE.taskStatuses;
+  refused({ taskStatuses: rest });
+  refused({ taskStatuses: [first, { ...rest[0], name: " to do " }, ...rest.slice(1)] });
+  refused({ priorities: [] });
+  refused({ defaultActor: "nobody" });
+  refused({ severities: [{ id: "x", name: "X", color: "red" }] });
+});
+
+test("only a project from the template goes without a Connector project, and every missing field is named at once", () => {
+  assert.equal(NewProject.safeParse({ name: "A", start: "template" }).success, true);
+  const paths = NewProject.safeParse({ name: "", start: "import", connectorProject: "" }).error!.issues.map((i) => i.path[0]);
+  assert.deepEqual(paths.sort(), ["connectorProject", "name"]);
+});

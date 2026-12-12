@@ -37,7 +37,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const queries = useQueryClient();
   const toast = useToast();
   const [key] = useState(newId);
-  const [form, setForm] = useState<NewProject>({ name: "", connectorProject: "", start: "import" });
+  const [form, setForm] = useState<NewProject>({ name: "", connectorProject: "", start: "template" });
   const [submitted, setSubmitted] = useState(false);
   const available = useQuery({ queryKey: keys.available, queryFn: () => api.projects.available() });
   const create = useMutation({
@@ -66,21 +66,22 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <form onSubmit={submit} noValidate>
           <Field label="Name" error={errorOf("name")}>{(c) => <input {...c} autoFocus maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
           <Field label="Connector">{(c) => <select {...c} defaultValue="taiga"><option value="taiga">Taiga</option></select>}</Field>
-          <Field label="Connector project" error={errorOf("connectorProject")}>{(c) => (
+          <fieldset className="fieldset">
+            <legend>Start with</legend>
+            {start("template", "A new Taiga project, from the project template")}
+            {start("import", "An existing Taiga project, with its statuses")}
+            {start("blank", "An existing Taiga project and an empty canvas")}
+          </fieldset>
+          {form.start !== "template" && <Field label="Connector project" error={errorOf("connectorProject")}>{(c) => (
             <select {...c} value={form.connectorProject} onChange={(e) => setForm({ ...form, connectorProject: e.target.value })}>
               <option value="">{sources.length ? "Choose…" : "Every project is already connected"}</option>
               {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-          )}</Field>
-          <fieldset className="fieldset">
-            <legend>Start with</legend>
-            {start("import", "States imported from the Connector statuses")}
-            {start("blank", "An empty canvas")}
-          </fieldset>
+          )}</Field>}
           {create.isError && <p role="alert">{messageOf(create.error)}</p>}
           <footer>
             <Button onClick={onClose}>Cancel</Button>
-            <Button type="submit" weight="primary" disabled={create.isPending}>Create project</Button>
+            <Button type="submit" weight="primary" disabled={create.isPending}>{create.isPending ? "Creating…" : "Create project"}</Button>
           </footer>
         </form>
       )}</Loaded>

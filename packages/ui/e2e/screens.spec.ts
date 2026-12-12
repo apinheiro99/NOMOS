@@ -4,6 +4,7 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
   await page.goto("/#/projects");
   await page.getByRole("button", { name: "New project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByLabel("An existing Taiga project, with its statuses").check();
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(dialog).toContainText("Give the project a name");
   await expect(dialog).toContainText("Choose a Connector project");
@@ -133,6 +134,37 @@ test("the Connector is connected from Config, and a refused account changes noth
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(panel.getByLabel("Address")).toHaveCount(0);
   await expect(connection).toContainText("https://taiga.example.org · account helper");
+});
+
+test("the template is edited in Config and the next project is born from it, ready to activate", async ({ page }) => {
+  await page.goto("/#/config");
+  const panel = page.getByRole("region", { name: "Project template" });
+  await expect(panel.getByRole("list", { name: "Task statuses" }).getByRole("listitem")).toHaveText(["To Do", "In Progress", "Request", "Validation", "Human Decision", "Done", "Cancelled"]);
+  await panel.getByRole("button", { name: "Edit template" }).click();
+  await expectAccessible(page);
+  await panel.getByRole("button", { name: "Add to task statuses" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Give it a name");
+  await expect(panel.getByRole("button", { name: "Save template" })).toBeDisabled();
+  await panel.getByLabel("Name 8").fill("On Hold");
+  await panel.getByRole("button", { name: "Remove Request" }).click();
+  await panel.getByLabel("List").selectOption({ label: "Severities" });
+  await panel.getByLabel("Name 1").fill("Trivial");
+  await panel.getByLabel("Claude", { exact: true }).fill("claude-code");
+  await panel.getByRole("button", { name: "Save template" }).click();
+  await expect(page.getByText("Template saved")).toBeVisible();
+  await expect(panel).toContainText("On Hold");
+
+  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await expect(dialog.getByLabel("Connector project")).toHaveCount(0);
+  await dialog.getByLabel("Name").fill("Shop");
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  const canvas = page.getByRole("group", { name: "Workflow canvas" });
+  for (const name of ["To Do", "Validation", "Human Decision", "On Hold"]) await expect(canvas.getByLabel(`State ${name}`, { exact: true })).toBeVisible();
+  await expect(canvas.getByLabel("State Request", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Actors" }).click();
+  await expect(page.getByText("Agent · account claude-code")).toBeVisible();
 });
 
 test("dialogs close with Escape and give the focus back", async ({ page }) => {

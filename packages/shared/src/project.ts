@@ -45,9 +45,10 @@ export type ConnectorProject = z.infer<typeof ConnectorProject>;
 
 export const NewProject = z.object({
   name: z.string().trim().min(1, "Give the project a name").max(60),
-  connectorProject: z.string().min(1, "Choose a Connector project"),
-  start: z.enum(["import", "blank"]),
-});
+  /** `template`: NOMOS creates the Connector project too. The others take over one that exists. */
+  start: z.enum(["template", "import", "blank"]),
+  connectorProject: z.string().default(""),
+}).refine((p) => p.start === "template" || p.connectorProject !== "", { path: ["connectorProject"], message: "Choose a Connector project", when: () => true });
 export type NewProject = z.infer<typeof NewProject>;
 
 /** Who a new project starts with. */

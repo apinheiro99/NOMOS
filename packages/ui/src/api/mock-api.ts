@@ -1,6 +1,6 @@
 import {
-  ActorDirectory, AuditFilter, ConnectorLogin, NewProject, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, validateWorkflow,
-  type ApiProblem, type AuditEvent, type Project, type WorkflowVersion,
+  ActorDirectory, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewProject, ProjectTemplate, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
+  type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
@@ -17,6 +17,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const data = new Map<string, ProjectData>(scenario === "empty" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
   let system = SYSTEM;
+  let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
@@ -63,18 +64,27 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       available: () => answer(() => AVAILABLE.filter((a) => ![...data.values()].some((p) => p.project.connectorProject === a.id))),
       create: (input, key) => answer(() => once(key, () => {
         const { name, connectorProject, start } = NewProject.parse(input);
-        const source = AVAILABLE.find((a) => a.id === connectorProject);
+        const fromTemplate = start === "template";
+        const source = fromTemplate ? { id: newId(), statuses: template.template.taskStatuses.map(({ id, name, closed }) => ({ id, name, closed })) } : AVAILABLE.find((a) => a.id === connectorProject);
         if (!source) throw problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
         const project: Project = {
-          id: newId(), name, connector: "taiga", connectorProject, statuses: source.statuses, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
+          id: newId(), name, connector: "taiga", connectorProject: source.id, statuses: source.statuses, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
-        const document = firstWorkflow(start, source.statuses, newId);
-        const created: ProjectData = { project, versions: [], directory: emptyDirectory(), audit: [], drift: null };
+        const document = fromTemplate ? templateWorkflow(template.template, source.statuses) : firstWorkflow(start, source.statuses, newId);
+        const created: ProjectData = { project, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
         record(created, { type: "configuration", summary: `Project ${name} created`, steps: [{ name: "Import", outcome: "done", detail: `${document.states.length} States imported.` }] });
         return project;
       })),
+    },
+    template: {
+      get: () => answer(() => template),
+      save: (input) => answer(() => {
+        checkRevision(template.revision, input.revision);
+        template = { revision: input.revision + 1, template: ProjectTemplate.parse(input.template) };
+        return template;
+      }),
     },
     workflows: {
       versions: (projectId) => answer(() => find(projectId).versions),

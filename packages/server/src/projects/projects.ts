@@ -1,9 +1,10 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
-import { NewProject, Project, emptyDirectory, firstWorkflow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus } from "@nomos/shared";
+import { NewProject, Project, emptyDirectory, firstWorkflow, templateDirectory, templateWorkflow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
-import { withTransaction } from "../db/project-lock.js";
+import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
+import type { Templates } from "../templates/templates.js";
 import { insertDraft } from "../workflows/workflows.js";
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
@@ -15,6 +16,8 @@ export interface ProjectSource {
   /** Projects the Connector account belongs to, with the statuses they have today. */
   list(): Promise<ConnectorProject[]>;
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
+  /** A new project of the Connector, already like the template. When it fails it leaves nothing behind. */
+  create(name: string, template: ProjectTemplate): Promise<ConnectorProject>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
@@ -25,7 +28,7 @@ const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_proj
 const UNIQUE_VIOLATION = "23505";
 
 /** The use cases of projects. The API and MCP are two doors to these same functions. */
-export function createProjects(pool: pg.Pool, source: ProjectSource) {
+export function createProjects(pool: pg.Pool, source: ProjectSource, templates: Templates, account: () => Promise<string | undefined>) {
   const toProject = (row: Record<string, unknown>): Project => Project.parse({
     id: row.id, name: row.name, connector: row.connector, connectorProject: row.connector_project, statuses: row.statuses,
     capabilities: source.capabilities, activeVersion: row.active_version, createdAt: (row.created_at as Date).toISOString(),
@@ -37,7 +40,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
     } catch (error) {
       if (error instanceof Problem) throw error;
       process.stderr.write(`nomos projects: ${source.connector} did not answer: ${(error as Error).message}\n`);
-      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `NOMOS could not read ${source.name}. Check its address and account in Config and try again.`);
+      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `${source.name} did not complete the request. Check its address and account in Config and try again.`);
     }
   };
 
@@ -69,30 +72,49 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
       const { name, connectorProject, start } = parseInput(NewProject, input, "project");
       const repeated = await byKey(idempotencyKey);
       if (repeated) return repeated;
+      if (start === "template") return createFromTemplate(name, idempotencyKey, author);
       const found = (await ask(() => source.list())).find((p) => p.id === connectorProject);
       if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
-
-      const client = await pool.connect();
-      try {
-        const id = await withTransaction(client, async () => {
-          const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, idempotencyKey]);
-          await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses) VALUES ($1, $2, $3, $4)", [rows[0].id, source.connector, connectorProject, JSON.stringify(found.statuses)]);
-          const draft = await insertDraft(client, rows[0].id, firstWorkflow(start, found.statuses, randomUUID), null, author);
-          const { revision, ...directory } = emptyDirectory();
-          await client.query("INSERT INTO actor_directories (project_id, revision, directory) VALUES ($1, $2, $3)", [rows[0].id, revision, JSON.stringify(directory)]);
-          await recordEvent(client, rows[0].id, { actor: author, type: "configuration", summary: `Project ${name} created`, workflowVersion: null, steps: [{ name: "Import", outcome: "done", detail: `${draft.document.states.length} States imported.` }] });
-          return rows[0].id;
-        });
-        return await this.get(id);
-      } catch (error) {
-        if ((error as { code?: string }).code !== UNIQUE_VIOLATION) throw error;
-        // Either the same request arrived twice at once, or someone else took the Connector project first.
-        const winner = await byKey(idempotencyKey);
-        if (winner) return winner;
-        throw new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
-      } finally {
-        client.release();
-      }
+      return register(name, idempotencyKey, author, found, firstWorkflow(start, found.statuses, randomUUID), emptyDirectory());
     },
   };
+
+  /** One request at a time per key: two at once would create two projects in the Connector. */
+  async function createFromTemplate(name: string, key: string, author: string): Promise<Project> {
+    try {
+      return await withProjectLock(pool, `create:${key}`, async () => {
+        const repeated = await byKey(key);
+        if (repeated) return repeated;
+        const { template } = await templates.get();
+        const created = await ask(() => source.create(name, template));
+        return register(name, key, author, created, templateWorkflow(template, created.statuses), templateDirectory(template, (await account()) ?? "owner"));
+      });
+    } catch (error) {
+      if (error instanceof ProjectLockBusyError) throw new Problem(409, "project-being-created", "Already being created", "This same request is still running. Wait a moment and open Projects.");
+      throw error;
+    }
+  }
+
+  async function register(name: string, key: string, author: string, found: ConnectorProject, document: WorkflowDocument, people: ActorDirectory): Promise<Project> {
+    const client = await pool.connect();
+    try {
+      await withTransaction(client, async () => {
+        const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, key]);
+        await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses) VALUES ($1, $2, $3, $4)", [rows[0].id, source.connector, found.id, JSON.stringify(found.statuses)]);
+        const draft = await insertDraft(client, rows[0].id, document, null, author);
+        const { revision, ...directory } = people;
+        await client.query("INSERT INTO actor_directories (project_id, revision, directory) VALUES ($1, $2, $3)", [rows[0].id, revision, JSON.stringify(directory)]);
+        await recordEvent(client, rows[0].id, { actor: author, type: "configuration", summary: `Project ${name} created`, workflowVersion: null, steps: [{ name: "Import", outcome: "done", detail: `${draft.document.states.length} States imported.` }] });
+      });
+      return (await byKey(key))!;
+    } catch (error) {
+      if ((error as { code?: string }).code !== UNIQUE_VIOLATION) throw error;
+      // Either the same request arrived twice at once, or someone else took the Connector project first.
+      const winner = await byKey(key);
+      if (winner) return winner;
+      throw new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
+    } finally {
+      client.release();
+    }
+  }
 }

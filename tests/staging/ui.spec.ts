@@ -13,7 +13,7 @@ test.describe("with a real Taiga", () => {
   // The project can be connected only once, so a second try would fail for another reason.
   test.describe.configure({ retries: 0 });
 
-  test("Taiga is connected from Config, a project is imported, its workflow is activated and the history tells it", async ({ page }) => {
+  test("Taiga is connected from Config, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
     await page.goto("/#/config");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
@@ -32,6 +32,7 @@ test.describe("with a real Taiga", () => {
     await page.getByRole("button", { name: "New project" }).first().click();
     const dialog = page.getByRole("dialog", { name: "New project" });
     await dialog.getByLabel("Name").fill(name);
+    await dialog.getByLabel("An existing Taiga project, with its statuses").check();
     await dialog.getByLabel("Connector project").selectOption({ label: name });
     await dialog.getByRole("button", { name: "Create project" }).click();
 
@@ -43,5 +44,16 @@ test.describe("with a real Taiga", () => {
 
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
     await expect(page.getByText(/activated/i).first()).toBeVisible();
+
+    // NOMOS creates this one in Taiga. Activation reads the real statuses there, so it only passes if they were all created.
+    await page.goto("/#/projects");
+    await page.getByRole("button", { name: "New project" }).first().click();
+    await dialog.getByLabel("Name").fill(`${name} born`);
+    await dialog.getByRole("button", { name: "Create project" }).click();
+    await expect(page.getByText("Draft v1")).toBeVisible({ timeout: 60_000 });
+    for (const status of ["To Do", "Request", "Validation", "Human Decision", "Cancelled"]) await expect(page.getByLabel(`State ${status}`, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Activate", exact: true }).click();
+    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
+    await expect(page.getByText("Active v1")).toBeVisible();
   });
 });

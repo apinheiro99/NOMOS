@@ -39,6 +39,11 @@ const ROUTES: Route[] = [
   ["GET", /^\/connector-projects$/, 200, (use) => use.projects.available()],
   ["GET", /^\/system$/, 200, (use) => use.system.status()],
   ["PUT", /^\/connector$/, 200, async (use, { req }) => use.system.connect(await readBody(req))],
+  ["GET", /^\/template$/, 200, (use) => use.templates.get()],
+  ["PUT", /^\/template$/, 200, async (use, { req }) => {
+    const revision = ifMatch(req);
+    return use.templates.save(await readBody(req), revision);
+  }],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions$/, 200, (use, { params: [id] }) => use.workflows.versions(id)],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions$/, 201, async (use, { req, params: [id] }) => {
     const { document, basedOn = null } = await readBody(req);

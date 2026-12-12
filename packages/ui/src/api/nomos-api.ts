@@ -1,6 +1,6 @@
 import type {
   ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, Drift, NewProject, Project,
-  SystemStatus, WorkflowDocument, WorkflowVersion,
+  StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
@@ -10,6 +10,12 @@ export interface NomosApi {
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;
+  };
+  /** What a new project is born with. Changing it never changes a project that exists. */
+  template: {
+    get(): Promise<StoredTemplate>;
+    /** Rejects with 412 when the template changed since it was read. */
+    save(template: StoredTemplate): Promise<StoredTemplate>;
   };
   workflows: {
     /** Newest first. */

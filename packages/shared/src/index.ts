@@ -7,5 +7,6 @@ export * from "./problem.ts";
 export * from "./project.ts";
 export * from "./simulate.ts";
 export * from "./system.ts";
+export * from "./template.ts";
 export * from "./validate.ts";
 export * from "./workflow.ts";
