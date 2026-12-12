@@ -1289,16 +1289,48 @@ created_at
 
 Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a partir desse ponteiro.
 
+#### Roteamento multi-target — contrato comum
+
+O NOMOS não armazena detalhes de transporte como socket Claude ou `tab_id` do Chrome. A inbox autoritativa endereça cada notificação por **`(project_id, to_actor)`**. Cada consumidor autenticado consulta somente as notificações destinadas à sua identidade e faz o roteamento final em um registry local efêmero.
+
+```text
+NOMOS notification: (project_id, to_actor, event pointer)
+                         |
+          +--------------+--------------+
+          |                             |
+          v                             v
+ Claude delivery client            Chrome extension
+ project -> session                project -> tab/window
+```
+
+Isso cria a mesma fronteira para os dois lados: **NOMOS decide para qual ator/projeto notificar; o cliente decide em qual endpoint local acordar aquele ator/projeto.** Nenhum endpoint local vira estado de workflow.
+
+Inicialmente há no máximo um endpoint ativo por `(project_id, actor)` em cada cliente. Registrar outro substitui explicitamente o anterior. Multiplexação de duas sessões do mesmo ator para o mesmo projeto fica fora até existir caso real.
+
 #### Destino Claude Code
 
-O padrão comprovado pelo Bridge legado pode ser reutilizado no `client/runner`: uma sessão Claude interativa registra sua identidade efêmera (`sessionId` + socket/endereço nativo) e o runner entrega um wake-up usando somente o mecanismo nativo `SendMessage`.
+O padrão comprovado pelo Bridge legado pode ser reutilizado no `client/runner`, mas agora como registry multi-target local. De dentro de uma sessão Claude, um comando explícito de connect registra **aquele `project_id`** com a identidade da própria sessão (`sessionId` + socket/endereço nativo). O runner valida que a sessão está viva e entrega o wake-up usando somente o mecanismo nativo `SendMessage`.
+
+A sessão não escolhe livremente `to_actor`: a identidade efetiva vem da credencial do agente. Ela informa o projeto que pretende atender; NOMOS confirma que aquele agente pertence ao projeto antes de disponibilizar notificações.
+
+Registry local conceitual:
+
+```text
+(project_id, actor_id) -> {
+  session_id,
+  socket_or_native_address,
+  connected_at
+}
+```
 
 Regras:
 
 - o registro da sessão é efêmero e nunca vira identidade durável do ator;
-- reiniciar/fechar a sessão invalida o registro e exige novo connect;
+- reiniciar/fechar a sessão invalida apenas aquela rota e exige novo connect;
+- uma sessão pode se identificar para um projeto por vez; várias sessões podem atender projetos diferentes simultaneamente;
 - o helper de entrega não recebe MCPs, shell arbitrário ou secrets; sua única capacidade é enviar a notificação à sessão registrada;
-- múltiplas sessões futuras devem ser roteadas pelo ator/projeto explícito; não por "última sessão aberta".
+- roteamento usa `project_id + actor_id`, nunca "última sessão aberta", nome humano ou ordem de descoberta;
+- o registro local pode usar o `sessionId` nativo como endereço, mas NOMOS não o trata como identidade de negócio.
 
 #### Destino ChatGPT Web
 
@@ -1330,9 +1362,10 @@ project_id -> {
 
 Ownership:
 
-- **NOMOS server:** notificações, destinatário, `project_id`, unread/read e regras de autorização.
-- **Extensão Chrome:** `tab_id`, `window_id`, URL/path da conversa, marca visual e política local de reaviso.
-- **ChatGPT:** conteúdo e execução da conversa; não é fonte de estado do NOMOS.
+- **NOMOS server:** notificações, destinatário `(project_id, actor)`, unread/read e regras de autorização.
+- **Claude delivery client:** registry efêmero `(project_id, actor) -> session`; não persiste regra de workflow.
+- **Extensão Chrome:** registry local `project_id -> tab/window`, URL/path da conversa, marca visual e política local de reaviso.
+- **Claude/ChatGPT:** conteúdo e execução das conversas; não são fonte de estado do NOMOS.
 
 Consequências:
 
@@ -1349,9 +1382,12 @@ Fluxo:
 NOMOS transition/event persisted
         |
         v
-Notification inbox (PostgreSQL, NOMOS-owned)
+Notification inbox (PostgreSQL, NOMOS-owned; addressed by project + actor)
         |
-        +--> Claude delivery adapter -> registered Claude session -> wake-up
+        +--> Claude delivery client polls authenticated inbox
+        |           |
+        |           +-- project A -> Claude session A
+        |           +-- project B -> Claude session B
         |
         +--> Chrome extension polls authenticated inbox
                     |
@@ -1384,7 +1420,7 @@ Não reaproveitar:
 - texto livre como canal entre agentes;
 - qualquer estado do Bridge como autoridade de workflow.
 
-A implementação deve começar por uma vertical slice pequena: **uma notificação tipada de Task, um Claude conectado e duas abas ChatGPT registradas para dois projetos**, provando roteamento sem cruzamento. Só depois entram novos tipos de evento ou UX adicional.
+A implementação deve começar por uma vertical slice pequena: **uma notificação tipada de Task, duas sessões Claude registradas para dois projetos e duas abas ChatGPT registradas para os mesmos dois projetos**, provando roteamento sem cruzamento dos dois lados. Só depois entram novos tipos de evento ou UX adicional.
 
 ---
 
