@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #27, o #32, o #33, o #35 e o #37 estão em produção; o projeto NOMOS usa o workflow v7, com quem recebe o card em cada passagem; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #39 (editar o projeto e escolher o workflow), #40 (Actors e Agents viram uma coisa só), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #27, o #32, o #33, o #35 e o #37 estão em produção; o projeto NOMOS usa o workflow v7, com quem recebe o card em cada passagem; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -20,6 +20,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
 - [x] cada projeto com o próprio workflow e o próprio limite de cards ativos (NOMOS 3, REACH 1): dar nome, renomear, editar os antigos e apagar (#37)
 - [ ] editar um projeto na página Projects: nome e workflow em vigor, escolhido ali; um rascunho pode partir do workflow de outro projeto ou do template (#39)
+- [ ] Actors e Agents viram uma coisa só: o ator entra com o login do Taiga e, se aceito, recebe o token; o projeto só diz quem participa e o que pode (#40)
 - [ ] o login do Connector cifrado no banco, como o dos agentes (#38)
 - [x] gastar menos tokens sem perder ritmo
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
