@@ -1,6 +1,6 @@
 import { BlockList, isIP } from "node:net";
 
-/** Turns "10.0.0.0/8, 127.0.0.1" into a matcher for socket addresses. An empty list matches nobody. */
+/** Turns "203.0.113.0/24, 127.0.0.1" into a matcher for socket addresses. An empty list matches nobody. */
 export function parseAllowlist(raw: string): (address: string | undefined) => boolean {
   const list = new BlockList();
   for (const entry of raw.split(",").map((x) => x.trim()).filter(Boolean)) {
