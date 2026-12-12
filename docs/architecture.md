@@ -1260,6 +1260,132 @@ NOMOS continua responsável pelo workflow determinístico.
 
 Isso evita misturar "agente decide o que tentar" com "sistema decide o que é permitido".
 
+### 13.1 Notificação de agentes e wake-up de sessão
+
+O NOMOS precisa acordar agentes sem transformar transporte em autoridade. O padrão comprovado no REACH/Claude Bridge é reaproveitado como **princípio**, não como serviço separado: primeiro o evento de workflow é persistido e confirmado; depois nasce uma notificação pequena que apenas aponta para o estado autoritativo.
+
+#### Invariantes
+
+- Taiga/Connector continua sendo a autoridade do estado operacional; NOMOS é a autoridade do workflow/configuração/journal.
+- Uma notificação **não contém instrução, Blueprint, aprovação ou evidência completa**. Ela carrega somente um ponteiro tipado para o evento já persistido.
+- Falha de entrega nunca reverte nem altera o workflow.
+- Entrega é no mínimo `at-least-once`; duplicação, atraso e reordenação são seguros porque o agente relê o estado atual no NOMOS/Connector antes de agir.
+- Estado de entrega/leitura de notificação não é estado de trabalho.
+- O NOMOS é o único owner da fila/inbox de notificações. Não existe um segundo Bridge com ledger próprio.
+- Cada transporte possui apenas responsabilidade mecânica de wake-up; autorização continua no server.
+
+Modelo mínimo de uma notificação:
+
+```text
+notification_id
+project_id
+event_type
+item_kind
+item_ref
+from_actor
+to_actor
+created_at
+```
+
+Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a partir desse ponteiro.
+
+#### Destino Claude Code
+
+O padrão comprovado pelo Bridge legado pode ser reutilizado no `client/runner`: uma sessão Claude interativa registra sua identidade efêmera (`sessionId` + socket/endereço nativo) e o runner entrega um wake-up usando somente o mecanismo nativo `SendMessage`.
+
+Regras:
+
+- o registro da sessão é efêmero e nunca vira identidade durável do ator;
+- reiniciar/fechar a sessão invalida o registro e exige novo connect;
+- o helper de entrega não recebe MCPs, shell arbitrário ou secrets; sua única capacidade é enviar a notificação à sessão registrada;
+- múltiplas sessões futuras devem ser roteadas pelo ator/projeto explícito; não por "última sessão aberta".
+
+#### Destino ChatGPT Web
+
+A extensão Chrome passa a falar **diretamente com o NOMOS**. O relay HTTP separado do antigo `claude-bridge-notifier` não faz parte do desenho alvo.
+
+A extensão usa uma credencial própria de **notificação somente leitura**, diferente do token MCP do agente. Comprometer a extensão não pode conceder permissão para executar transitions.
+
+O NOMOS expõe somente uma superfície estreita para esse cliente:
+
+- health;
+- listar notificações pendentes do principal autenticado;
+- obter o texto fixo/versão do wake-up se isso continuar configurável;
+- opcionalmente registrar telemetria sanitizada de entrega.
+
+A extensão nunca recebe conteúdo sensível do workflow e nunca marca trabalho como concluído. Ler/consumir a notificação como agente continua sendo operação explícita do NOMOS/MCP.
+
+#### Multi-aba / multi-projeto
+
+O antigo notifier possui um único `tab` no storage local da extensão; portanto é single-target. O novo contrato substitui isso por um mapa local de rotas:
+
+```text
+project_id -> {
+  tab_id,
+  window_id,
+  conversation_path,
+  enabled
+}
+```
+
+Ownership:
+
+- **NOMOS server:** notificações, destinatário, `project_id`, unread/read e regras de autorização.
+- **Extensão Chrome:** `tab_id`, `window_id`, URL/path da conversa, marca visual e política local de reaviso.
+- **ChatGPT:** conteúdo e execução da conversa; não é fonte de estado do NOMOS.
+
+Consequências:
+
+- várias janelas e várias abas podem ficar registradas ao mesmo tempo;
+- inicialmente há no máximo uma aba ativa por `project_id`; registrar outra substitui explicitamente a anterior;
+- uma notificação do projeto A nunca é enviada para a aba registrada do projeto B;
+- fechar/mudar a conversa de uma aba invalida somente aquela rota;
+- o plugin não envia `tab_id` ao server como estado canônico e o NOMOS não tenta controlar janelas do Chrome;
+- o favicon/indicador visual continua sendo local por aba.
+
+Fluxo:
+
+```text
+NOMOS transition/event persisted
+        |
+        v
+Notification inbox (PostgreSQL, NOMOS-owned)
+        |
+        +--> Claude delivery adapter -> registered Claude session -> wake-up
+        |
+        +--> Chrome extension polls authenticated inbox
+                    |
+                    +-- project A -> tab/window A
+                    +-- project B -> tab/window B
+                    +-- project C -> tab/window C
+```
+
+#### Reuso seletivo do Bridge legado
+
+Reaproveitar:
+
+- notification-only / pointer-only;
+- persist-before-notify;
+- at-least-once + idempotência por releitura da autoridade;
+- reaviso sem transformar `delivered` em `read`;
+- descoberta/registro efêmero de sessão Claude;
+- helper Claude restrito a `SendMessage`;
+- lógica DOM do ChatGPT isolada;
+- validação de que composer está vazio e modelo não está gerando;
+- marca visual da aba;
+- logs sanitizados e limitados.
+
+Não reaproveitar:
+
+- ledger JSONL separado;
+- relay HTTP separado na LAN;
+- single `target` Claude global;
+- single `tab` global do Chrome;
+- texto livre como canal entre agentes;
+- qualquer estado do Bridge como autoridade de workflow.
+
+A implementação deve começar por uma vertical slice pequena: **uma notificação tipada de Task, um Claude conectado e duas abas ChatGPT registradas para dois projetos**, provando roteamento sem cruzamento. Só depois entram novos tipos de evento ou UX adicional.
+
 ---
 
 ## 14. Defaults e templates
