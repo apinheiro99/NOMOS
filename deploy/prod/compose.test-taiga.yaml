@@ -84,3 +84,7 @@ configs:
       number = int(os.environ["NOMOS_E2E_PROJECT"])
       project = Project.objects.create(id=number, name=f"E2E {number}", description="NOMOS E2E", owner=user, creation_template=ProjectTemplate.objects.get(slug="scrum"))
       assert project.memberships.filter(user=user).exists()
+      # The same holds for the projects that NOMOS creates here: the numbering starts far from the ids above and apart from other installations.
+      from django.db import connection
+      with connection.cursor() as cursor:
+          cursor.execute("SELECT setval(pg_get_serial_sequence('projects_project', 'id'), %s)", [1_000_000_000 + number * 10])

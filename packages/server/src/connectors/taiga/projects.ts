@@ -45,6 +45,21 @@ export function taigaProjectSource(client: () => Promise<TaigaClient>): ProjectS
         throw error;
       }
     },
+    async tasks(project) {
+      const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
+      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version }));
+    },
+    async moveTask(project, task, { status, owner }) {
+      const taiga = await client();
+      let assigned: { assigned_to?: number } = {};
+      if (owner !== undefined) {
+        const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);
+        if (!user) throw Object.assign(new Error(`${owner} is not a member of the project`), { status: 422 });
+        assigned = { assigned_to: user.id };
+      }
+      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned })) as { status: number };
+      if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");
+    },
     async applyTemplate(project, template, options) {
       const { ok, modules, profile, identity } = await applyTemplate(await client(), Number(project), template, options);
       return {
