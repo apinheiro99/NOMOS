@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ProjectTemplate, type StoredTemplate } from "@nomos/shared";
+import { DEFAULT_ACTOR, ProjectTemplate, type StoredTemplate } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useApi, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
@@ -61,6 +61,7 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
   };
   const change = (id: string, patch: Partial<Item>) => put(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   const add = () => put([...items, { ...items[0], id: newId(), name: "", ...(list === "taskStatuses" ? { active: false, x: 40, y: 560 } : {}), ...("closed" in items[0] ? { closed: false } : {}) }]);
+  const name = (id: string) => form.taskStatuses.find((s) => s.id === id)?.name ?? id;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (parsed.success) save.mutate(parsed.data);
@@ -94,6 +95,21 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
         <div className="grid">
           {form.actors.map((a) => (
             <Field key={a.id} label={a.name}>{(c) => <input {...c} autoComplete="off" maxLength={60} value={a.account ?? ""} onChange={(e) => setForm({ ...form, actors: form.actors.map((x) => (x.id === a.id ? { ...x, account: e.target.value || null } : x)) })} />}</Field>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="fieldset">
+        <legend>Who receives the card</legend>
+        <p className="muted small">The move gives the card to this actor. Nobody changes keeps who has it.</p>
+        <div className="grid">
+          {form.transitions.map((t, i) => (
+            <Field key={`${t.from}-${t.to}`} label={`${name(t.from)} → ${name(t.to)}`}>{(c) => (
+              <select {...c} value={t.receiver ?? ""} onChange={(e) => setForm({ ...form, transitions: form.transitions.map((x, j) => (j === i ? { ...x, receiver: e.target.value || null } : x)) })}>
+                <option value="">Nobody changes</option>
+                <option value={DEFAULT_ACTOR}>Project default</option>
+                {form.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            )}</Field>
           ))}
         </div>
       </fieldset>

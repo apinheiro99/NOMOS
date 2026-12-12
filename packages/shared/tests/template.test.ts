@@ -8,10 +8,18 @@ test("the template that comes with NOMOS is valid and gives a workflow that can 
   assert.deepEqual(ProjectTemplate.parse(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
   const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
   const document = templateWorkflow(DEFAULT_TEMPLATE, statuses);
-  assert.deepEqual(validateWorkflow(document, { capabilities: ["work_item.read", "work_item.comment"], statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.deepEqual(validateWorkflow(document, { capabilities: ["work_item.read", "work_item.comment", "work_item.assign"], statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "someone"));
   const ask = (stateId: string, toId: string, ownerId: string | null = "claude") => simulate(document, directory, { stateId, toId, ownerId, actorId: "claude", itemType: "task" }).decision;
   assert.deepEqual([ask("to-do", "in-progress"), ask("to-do", "in-progress", null), ask("to-do", "done"), ask("validation", "done"), ask("done", "to-do")], ["ALLOW", "DENY", "DENY", "ALLOW", "DENY"]);
+});
+
+test("a receiver becomes one assign-actor effect, and no receiver keeps the assignee", () => {
+  const receivers = Object.fromEntries(templateWorkflow(DEFAULT_TEMPLATE, statuses).transitions.map((t) => [t.id, t.effects.map((e) => [e.id, e.pill, e.params.actor])]));
+  assert.deepEqual(receivers["to-do--in-progress"], [["to-do--in-progress--receiver", "assign-actor", "default"]]);
+  assert.deepEqual(receivers["to-do--human-decision"], [["to-do--human-decision--receiver", "assign-actor", "owner"]]);
+  assert.deepEqual(receivers["validation--done"], []);
+  assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: "nobody" })) }).success, false);
 });
 
 test("a template that contradicts itself is refused", () => {

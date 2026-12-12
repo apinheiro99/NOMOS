@@ -28,6 +28,7 @@ async function governed(pool: pg.Pool) {
   const { id } = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
   await use.activations.activate(id, 1, 1, "a", "test");
   const status = (name: string) => tables["task-statuses"].find((s) => s.name === name)!.id;
+  tables.users = [{ id: 7, username: "owner", project: tables.projects[0].id }];
   tables.tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: status("To Do"), assigned_to_extra_info: ref < 3 ? { username: "owner" } : null }));
   const stateOf = (ref: number) => tables["task-statuses"].find((s) => s.id === Number(tables.tasks[ref - 1]?.status))?.name;
   patches.length = 0;
@@ -187,6 +188,8 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(patches.length, 1);
   const { comment, status } = patches[0] as { comment: string; status: number };
   assert.equal(status, statusOf("In Progress"));
+  // The receiver of the transition is written in the same PATCH.
+  assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
   assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.1.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(comment.endsWith("**Own note**\nextra"));
 

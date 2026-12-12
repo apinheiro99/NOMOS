@@ -199,7 +199,7 @@ test("an agent token is created in Config, shown once and revoked", async ({ pag
   await expect(page.getByRole("textbox", { name: /^Agent/ })).toHaveValue(token.slice(0, 60));
   await submit("claude");
   await expect(page.getByRole("alert")).toContainText("already has a token");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await panel.getByRole("button", { name: "Revoke the token of Claude" }).click();
   await page.getByRole("button", { name: "Revoke token" }).click();
   await expect(page.getByText("Token of Claude revoked")).toBeVisible();
@@ -220,9 +220,14 @@ test("the template is edited in Config and the next project is born from it, rea
   await panel.getByLabel("List").selectOption({ label: "Severities" });
   await panel.getByLabel("Name 1").fill("Trivial");
   await panel.getByLabel("Claude", { exact: true }).fill("claude-code");
+  await expect(panel.getByLabel("To Do → In Progress")).toHaveValue("default");
+  await panel.getByLabel("To Do → In Progress").selectOption({ label: "Product Owner" });
   await panel.getByRole("button", { name: "Save template" }).click();
   await expect(page.getByText("Template saved")).toBeVisible();
   await expect(panel).toContainText("On Hold");
+  await panel.getByRole("button", { name: "Edit template" }).click();
+  await expect(panel.getByLabel("To Do → In Progress")).toHaveValue("owner");
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("button", { name: "New project" }).click();

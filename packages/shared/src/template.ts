@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ArtifactModels, type ArtifactModel } from "./artifacts.ts";
 import { Actor, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
+import { DEFAULT_ACTOR } from "./pills.ts";
 import { emptyWorkflow, type PillUse, type WorkflowDocument } from "./workflow.ts";
 
 // What a new project is born with. It is data: the copy in the database is the one in force, DEFAULT_TEMPLATE only fills an empty one. A project
@@ -22,8 +23,8 @@ export const ProjectTemplate = z.object({
   issueTypes: unique(Item),
   priorities: unique(Item),
   severities: unique(Item),
-  /** Between task statuses, by id. */
-  transitions: z.array(z.object({ from: z.string(), to: z.string(), ownerRequired: z.boolean(), artifact: z.string().nullable() })),
+  /** Between task statuses, by id. `receiver` is who gets the card with the move: an actor id, DEFAULT_ACTOR, or null to keep the assignee. */
+  transitions: z.array(z.object({ from: z.string(), to: z.string(), ownerRequired: z.boolean(), artifact: z.string().nullable(), receiver: z.string().nullable() })),
   /** What an agent writes to make a move. A transition names the one it asks for, by id. */
   artifacts: ArtifactModels,
   /** With an account, the actor also becomes a member of the Connector project. Without one, it acts through the account that creates the project. */
@@ -31,6 +32,7 @@ export const ProjectTemplate = z.object({
   defaultActor: z.string().nullable(),
 }).refine((t) => t.transitions.every((x) => [x.from, x.to].every((id) => t.taskStatuses.some((s) => s.id === id))), { path: ["transitions"], message: "A transition points to a status that is not in the list" })
   .refine((t) => t.transitions.every((x) => x.artifact === null || t.artifacts.some((a) => a.id === x.artifact)), { path: ["artifacts"], message: "A transition asks for an artifact that is not in the list" })
+  .refine((t) => t.transitions.every((x) => x.receiver === null || x.receiver === DEFAULT_ACTOR || t.actors.some((a) => a.id === x.receiver)), { path: ["transitions"], message: "A transition hands the card to an actor that is not in the list" })
   .refine((t) => t.defaultActor === null || t.actors.some((a) => a.id === t.defaultActor), { path: ["defaultActor"], message: "The default actor is not in the list" });
 export type ProjectTemplate = z.infer<typeof ProjectTemplate>;
 
@@ -41,7 +43,7 @@ const item = (name: string, color: string) => ({ id: name.toLowerCase().replaceA
 const open = (name: string, color: string) => ({ ...item(name, color), closed: false });
 const closed = (name: string, color: string) => ({ ...item(name, color), closed: true });
 const at = (x: number, y: number, active = false) => ({ x, y, active });
-const moves = (from: string, targets: Record<string, string | null>) => Object.entries(targets).map(([to, artifact]) => ({ from, to, ownerRequired: ["in-progress", "validation", "done"].includes(to), artifact }));
+const moves = (from: string, targets: Record<string, string | null>) => Object.entries(targets).map(([to, artifact]) => ({ from, to, ownerRequired: ["in-progress", "validation", "done"].includes(to), artifact, receiver: to === "human-decision" ? "owner" : ["done", "cancelled"].includes(to) ? null : DEFAULT_ACTOR }));
 const artifact = (name: string, version: string, sections: string[], answers: string[] = [], startsRound = false): ArtifactModel => ({ id: name.toLowerCase().replaceAll(" ", "-"), name, version, startsRound, answers, sections });
 const BLUEPRINTS = ["implementation-blueprint", "correction-blueprint"];
 
@@ -93,8 +95,9 @@ export function templateWorkflow(template: ProjectTemplate, statuses: readonly C
     states: template.taskStatuses.map((s, i) => ({
       id: s.id, name: s.name, initial: i === 0, terminal: s.closed, active: s.active, x: s.x, y: s.y, connectorStatus: statuses.find((c) => c.name === s.name)?.id ?? null,
     })),
-    transitions: template.transitions.map(({ from, to, ownerRequired, artifact }) => ({
-      id: `${from}--${to}`, from, to, effects: [],
+    transitions: template.transitions.map(({ from, to, ownerRequired, artifact, receiver }) => ({
+      id: `${from}--${to}`, from, to,
+      effects: receiver === null ? [] : [{ id: `${from}--${to}--receiver`, pill: "assign-actor", version: 1, params: { actor: receiver } as PillUse["params"] }],
       guards: [
         ownerRequired && { id: `${from}--${to}--owner`, pill: "owner-required", version: 1, params: {} as PillUse["params"] },
         artifact !== null && { id: `${from}--${to}--artifact`, pill: "artifact-required", version: 1, params: { artifact } as PillUse["params"] },
