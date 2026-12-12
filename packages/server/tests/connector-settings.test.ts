@@ -6,8 +6,21 @@ import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { taigaSession } from "../dist/connectors/taiga/session.js";
 import { migrate } from "../dist/db/migrate.js";
+import { createSystem } from "../dist/system/system.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+
+test("each way of failing says what to fix", async () => {
+  const failing = async (error: object) => {
+    const source = { ...taigaProjectSource(async () => { throw new Error("unused"); }), check: () => Promise.reject(Object.assign(new Error("fetch failed"), error)) };
+    const system = createSystem({ query: async () => ({ rows: [{ server_version: "18" }] }) } as never, source, { read: async () => ({ url: "https://taiga.example.com", username: "u", password: "p" }), save: async () => {} });
+    return (await system.status()).connector.detail;
+  };
+  for (const code of ["SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID"]) assert.match(await failing({ cause: { code } }), /does not trust the certificate/);
+  assert.match(await failing({ cause: { code: "ENOTFOUND" } }), /DNS/);
+  assert.match(await failing({ cause: { code: "ECONNREFUSED" } }), /did not answer/);
+  assert.match(await failing({ status: 401 }), /refused this account/);
+});
 
 /** A Taiga that accepts one password. */
 async function startTaiga(name: string) {
@@ -44,6 +57,7 @@ test("the login saved in Config replaces the one of the environment, without a r
     assert.deepEqual(await names(use), ["First"]);
     await assert.rejects(use.system.connect(login(second.url, "wrong")), refused("connector-refused", /refused this account.*Nothing was saved/));
     await assert.rejects(use.system.connect(login("http://127.0.0.1:1")), refused("connector-refused", /did not answer at this address/));
+    await assert.rejects(use.system.connect(login("http://taiga.invalid")), refused("connector-refused", /cannot find this name/));
     await assert.rejects(use.system.connect(login("ftp://taiga.example.com")), refused("invalid-connector-login", /http/));
     assert.deepEqual(await names(use), ["First"]);
 

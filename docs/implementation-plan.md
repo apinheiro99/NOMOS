@@ -373,7 +373,7 @@ Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando seg
 
 Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
 
-O login do Connector é digitado em Config, testado e só então gravado no PostgreSQL (`connector_settings`, uma linha por Connector); a senha nunca volta em resposta. As variáveis `TAIGA_*` são opcionais: valem só enquanto nada foi salvo na tela.
+O login do Connector é digitado em Config, testado e só então gravado no PostgreSQL (`connector_settings`, uma linha por Connector); a senha nunca volta em resposta. As variáveis `TAIGA_*` são opcionais: valem só enquanto nada foi salvo na tela. O container usa os certificados do host, então um Taiga atrás de proxy com CA interna funciona se o host confiar nela.
 
 Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PASSWORD`, `DATABASE_URL`, `NOMOS_MCP_TOKEN`, `TAIGA_URL`, `TAIGA_USERNAME`, `TAIGA_PASSWORD`. Staging nunca usa um Taiga real: o job `Staging E2E` instala um Taiga descartável ao lado do server, testa o fluxo e o remove, mesmo em falha.
 

@@ -26,6 +26,10 @@ services:
       TAIGA_URL: ${TAIGA_URL:-}
       TAIGA_USERNAME: ${TAIGA_USERNAME:-}
       TAIGA_PASSWORD: ${TAIGA_PASSWORD:-}
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+    volumes:
+      # The server trusts the certificates its host trusts, so a tool behind a proxy with an internal CA works once the host knows that CA.
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports:
       - "${NOMOS_BIND:?host address of the UI and API port}:${NOMOS_PORT:-8800}:8800"
     networks: [default, data]
