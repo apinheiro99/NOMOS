@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { createActivations } from "./activations/activations.js";
 import { createActors } from "./actors/actors.js";
+import { createAdmission } from "./admission/admission.js";
 import { createAudit } from "./audit/audit.js";
 import { createConnectorSettings, type ConnectorSettings } from "./connectors/settings.js";
 import { createExecutions } from "./executions/executions.js";
@@ -16,6 +17,6 @@ export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: C
   const projects = createProjects(pool, source, templates, async () => (await settings.read())?.username);
   const workflows = createWorkflows(pool);
   const actors = createActors(pool);
-  return { projects, templates, workflows, actors, simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
+  return { admit: createAdmission(pool, workflows), projects, templates, workflows, actors, simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
 }
 export type UseCases = ReturnType<typeof createUseCases>;

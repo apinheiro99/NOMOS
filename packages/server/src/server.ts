@@ -1,7 +1,19 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { NomosConnector } from "./connectors/connector.js";
-import { registerNomosTools } from "./tools.js";
+import { registerNomosTools, toolError } from "./tools.js";
 import type { UseCases } from "./use-cases.js";
+
+type Handler = (args: Record<string, unknown>, extra: unknown) => unknown;
+
+/** The same server for a Connector to register on, where each call asks for admission before it runs. */
+function admitting(server: McpServer, connector: NomosConnector, admit: UseCases["admit"]): McpServer {
+  const tool = (name: string, description: string, schema: object, handler: Handler) =>
+    server.tool(name, description, schema as never, (async (args: Record<string, unknown>, extra: unknown) => {
+      const refusal = await admit(connector, name, args);
+      return refusal ? toolError(refusal) : handler(args, extra);
+    }) as never);
+  return Object.create(server, { tool: { value: tool } }) as McpServer;
+}
 
 export function createNomosServer(connectors: readonly NomosConnector[] = [], useCases?: UseCases): McpServer {
   const server = new McpServer({
@@ -14,6 +26,6 @@ export function createNomosServer(connectors: readonly NomosConnector[] = [], us
   }));
 
   if (useCases) registerNomosTools(server, useCases);
-  for (const connector of connectors) connector.register(server);
+  for (const connector of connectors) connector.register(useCases ? admitting(server, connector, useCases.admit) : server);
   return server;
 }
