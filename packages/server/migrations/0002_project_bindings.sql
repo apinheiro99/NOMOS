@@ -8,8 +8,6 @@ CREATE TABLE connector_bindings (
   connector text NOT NULL,
   connector_project text NOT NULL,
   statuses jsonb NOT NULL,
-  -- How the first workflow draft starts: with a State per imported status, or blank.
-  start text NOT NULL CHECK (start IN ('import', 'blank')),
   imported_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (connector, connector_project)
 );

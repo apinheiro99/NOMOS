@@ -1,0 +1,30 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WorkflowDocument } from "@nomos/shared";
+import { Problem } from "./problem.js";
+import type { UseCases } from "./use-cases.js";
+
+/** There are no per-agent accounts yet: the history only says which door a change came through. */
+const AUTHOR = "MCP";
+
+async function answer(work: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await work()) }] };
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    const { code, message: detail, revision } = error;
+    return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ code, detail, revision }) }] };
+  }
+}
+
+const project_id = z.string().describe("NOMOS project id");
+const version = z.number().int().positive();
+
+export function registerNomosTools(server: McpServer, { projects, workflows }: UseCases): void {
+  server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
+  server.tool("nomos_get_project", "Get one project governed by NOMOS, with the Connector statuses of its last import.", { project_id }, (a) => answer(() => projects.get(a.project_id)));
+  server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
+    (a) => answer(() => workflows.get(a.project_id, a.version)));
+  server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
+    { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
+}

@@ -1,7 +1,8 @@
 import type pg from "pg";
 import { NewProject, Project, type ConnectorProject } from "@nomos/shared";
 import { withTransaction } from "../db/project-lock.js";
-import { Problem } from "../problem.js";
+import { Problem, parseInput } from "../problem.js";
+import { firstDocument, insertDraft } from "../workflows/workflows.js";
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
@@ -48,13 +49,11 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
       return all.filter((p) => !taken.has(p.id));
     },
 
-    async create(input: unknown, idempotencyKey: string | undefined): Promise<Project> {
+    async create(input: unknown, idempotencyKey: string | undefined, author: string): Promise<Project> {
       if (!idempotencyKey || idempotencyKey.length > 200) throw new Problem(400, "idempotency-key-required", "Idempotency-Key is missing", "Send an Idempotency-Key of up to 200 characters, and the same one when repeating this request.");
-      const parsed = NewProject.safeParse(input);
-      if (!parsed.success) throw new Problem(422, "invalid-project", "The project is not valid", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(". "));
+      const { name, connectorProject, start } = parseInput(NewProject, input, "project");
       const repeated = await byKey(idempotencyKey);
       if (repeated) return repeated;
-      const { name, connectorProject, start } = parsed.data;
       const found = (await readSource()).find((p) => p.id === connectorProject);
       if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
 
@@ -62,7 +61,8 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
       try {
         const id = await withTransaction(client, async () => {
           const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, idempotencyKey]);
-          await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses, start) VALUES ($1, $2, $3, $4, $5)", [rows[0].id, source.connector, connectorProject, JSON.stringify(found.statuses), start]);
+          await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project, statuses) VALUES ($1, $2, $3, $4)", [rows[0].id, source.connector, connectorProject, JSON.stringify(found.statuses)]);
+          await insertDraft(client, rows[0].id, firstDocument(start, found.statuses), null, author);
           return rows[0].id;
         });
         return await this.get(id);
@@ -78,4 +78,3 @@ export function createProjects(pool: pg.Pool, source: ProjectSource) {
     },
   };
 }
-export type Projects = ReturnType<typeof createProjects>;

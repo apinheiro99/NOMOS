@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Problem } from "./problem.js";
-import type { Projects } from "./projects/projects.js";
+import type { UseCases } from "./use-cases.js";
 import { sendJson, sendProblem } from "./web.js";
 
 const MAX_BODY = 1024 * 1024;
+/** There is no login yet: the history only says which door a change came through. */
+const AUTHOR = "UI";
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -14,26 +16,49 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    throw new Problem(400, "invalid-json", "The body is not JSON", "Send a valid JSON document.");
-  }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (body !== null && typeof body === "object" && !Array.isArray(body)) return body;
+  } catch { /* answered below */ }
+  throw new Problem(400, "invalid-json", "The body is not a JSON object", "Send a valid JSON object.");
 }
 
+function ifMatch(req: IncomingMessage): number {
+  const revision = /^"([1-9]\d{0,8})"$/.exec(req.headers["if-match"] ?? "")?.[1];
+  if (!revision) throw new Problem(428, "revision-required", "If-Match is missing", 'Send the revision you read, between quotes, as If-Match: "3".');
+  return Number(revision);
+}
+
+type Call = { req: IncomingMessage; params: string[] };
+type Route = [method: string, path: RegExp, status: number, run: (use: UseCases, call: Call) => Promise<unknown>];
+
+const ROUTES: Route[] = [
+  ["GET", /^\/projects$/, 200, (use) => use.projects.list()],
+  ["POST", /^\/projects$/, 201, async (use, { req }) => use.projects.create(await readBody(req), req.headers["idempotency-key"] as string | undefined, AUTHOR)],
+  ["GET", /^\/projects\/([^/]+)$/, 200, (use, { params: [id] }) => use.projects.get(id)],
+  ["GET", /^\/connector-projects$/, 200, (use) => use.projects.available()],
+  ["GET", /^\/projects\/([^/]+)\/workflow-versions$/, 200, (use, { params: [id] }) => use.workflows.versions(id)],
+  ["POST", /^\/projects\/([^/]+)\/workflow-versions$/, 201, async (use, { req, params: [id] }) => {
+    const { document, basedOn = null } = await readBody(req);
+    if (basedOn !== null && !Number.isSafeInteger(basedOn)) throw new Problem(422, "invalid-workflow", "The workflow is not valid", "basedOn: send a version number or null.");
+    return use.workflows.createDraft(id, document, basedOn as number | null, AUTHOR);
+  }],
+  ["PUT", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => {
+    const revision = ifMatch(req);
+    return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
+  }],
+];
+
 /** Routes of /api/v1. They only translate HTTP: every rule lives in the use cases. The caller already checked network, Host and Origin. */
-export async function handleApi(projects: Projects | undefined, pathname: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleApi(use: UseCases | undefined, pathname: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
-    const route = `${req.method} ${pathname.slice("/api/v1".length)}`;
-    const id = /^GET \/projects\/([^/]+)$/.exec(route)?.[1];
-    const known = route === "GET /projects" || route === "POST /projects" || route === "GET /connector-projects" || id !== undefined;
-    if (!known) throw new Problem(404, "not-found", "Not found", `There is no ${req.method} ${pathname} in this version of the API.`);
-    if (!projects) throw new Problem(503, "database-not-configured", "No database", "This server runs without a database. Set DATABASE_URL and restart it.");
-    if (route === "GET /projects") return sendJson(res, 200, await projects.list());
-    if (route === "GET /connector-projects") return sendJson(res, 200, await projects.available());
-    if (id !== undefined) return sendJson(res, 200, await projects.get(id));
-    return sendJson(res, 201, await projects.create(await readBody(req), req.headers["idempotency-key"] as string | undefined));
+    const path = pathname.slice("/api/v1".length);
+    const route = ROUTES.find(([method, pattern]) => method === req.method && pattern.test(path));
+    if (!route) throw new Problem(404, "not-found", "Not found", `There is no ${req.method} ${pathname} in this version of the API.`);
+    if (!use) throw new Problem(503, "database-not-configured", "No database", "This server runs without a database. Set DATABASE_URL and restart it.");
+    const [, pattern, status, run] = route;
+    sendJson(res, status, await run(use, { req, params: pattern.exec(path)!.slice(1) }));
   } catch (error) {
-    if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message);
+    if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     process.stderr.write(`nomos api: ${req.method} ${pathname}: ${(error as Error).message}\n`);
     sendProblem(res, 500, "internal-error", "Something failed on the server", "The request was not completed. Try again and check the server log if it repeats.");
   }
