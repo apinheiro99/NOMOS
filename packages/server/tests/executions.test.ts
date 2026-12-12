@@ -102,7 +102,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
   const { id, use, state, stateOf } = await governed(pool);
   const call = await mcpCaller(use);
   const move = (actor: string) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor, idempotency_key: actor });
-  const allow = async (name: string, permissions: ("read" | "execute" | "administer")[]) => {
+  const allow = async (name: string, permissions: ("read" | "execute" | "administrator")[]) => {
     const { revision, ...directory } = await use.actors.get(id);
     await use.actors.save(id, { ...directory, actors: directory.actors.map((a) => (a.name === name ? { ...a, permissions } : a)) }, revision, "test");
   };
@@ -120,7 +120,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
   assert.equal((await activate("Product Owner")).code, "not-an-agent");
   assert.equal((await use.projects.get(id)).activeVersion, 1);
 
-  await allow("Claude", ["read", "execute", "administer"]);
+  await allow("Claude", ["read", "execute", "administrator"]);
   assert.equal((await activate("Claude")).status, "active");
   assert.equal((await use.audit.list(id, { type: "activation" })).items[0].actor, "Claude");
   const { revision, ...directory } = await call("nomos_list_actors", { project_id: id });

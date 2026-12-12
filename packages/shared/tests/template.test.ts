@@ -30,9 +30,8 @@ test("only a project from the template goes without a Connector project, and eve
   assert.deepEqual(paths.sort(), ["connectorProject", "name"]);
 });
 
-test("the permission to administer is read under both of its names, and any other name is refused", () => {
+test("stored data with the old name of the administrator permission is read with the new one, and any other name is refused", () => {
   const actor = (permission: string) => Actor.safeParse({ id: "a", name: "A", kind: "agent", account: "a", permissions: ["read", permission] });
-  assert.deepEqual(actor("administrator").data, actor("administer").data);
-  assert.equal(actor("administrator").data!.permissions.length, 2);
+  for (const name of ["administer", "administrator"]) assert.deepEqual(actor(name).data!.permissions, ["read", "administrator"]);
   assert.equal(actor("admin").success, false);
 });

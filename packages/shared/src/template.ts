@@ -64,7 +64,7 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
     ...moves("human-decision", "validation", "cancelled"),
   ],
   actors: [
-    { id: "owner", name: "Product Owner", kind: "person", account: null, permissions: ["read", "execute", "administer"] },
+    { id: "owner", name: "Product Owner", kind: "person", account: null, permissions: ["read", "execute", "administrator"] },
     { id: "claude", name: "Claude", kind: "agent", account: null, permissions: ["read", "execute"] },
     { id: "gpt", name: "GPT", kind: "agent", account: null, permissions: ["read", "execute"] },
   ],
