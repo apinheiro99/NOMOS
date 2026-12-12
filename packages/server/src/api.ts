@@ -37,6 +37,8 @@ const ROUTES: Route[] = [
   ["POST", /^\/projects$/, 201, async (use, { req }) => use.projects.create(await readBody(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)$/, 200, (use, { params: [id] }) => use.projects.get(id)],
   ["GET", /^\/connector-projects$/, 200, (use) => use.projects.available()],
+  ["GET", /^\/system$/, 200, (use) => use.system.status()],
+  ["PUT", /^\/connector$/, 200, async (use, { req }) => use.system.connect(await readBody(req))],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions$/, 200, (use, { params: [id] }) => use.workflows.versions(id)],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions$/, 201, async (use, { req, params: [id] }) => {
     const { document, basedOn = null } = await readBody(req);

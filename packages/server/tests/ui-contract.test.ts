@@ -2,7 +2,6 @@ import type { AddressInfo } from "node:net";
 import { after } from "node:test";
 import { apiContract } from "../../ui/tests/api-contract.ts";
 import { createHttpApi } from "../../ui/src/api/http-api.ts";
-import { createMockApi } from "../../ui/src/api/mock-api.ts";
 import { migrate } from "../dist/db/migrate.js";
 import { createPool } from "../dist/db/project-lock.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
@@ -23,5 +22,5 @@ apiContract("HttpApi", async () => {
     await pool.end();
     await db.drop();
   });
-  return { ...createHttpApi(`http://127.0.0.1:${(http.address() as AddressInfo).port}`), system: createMockApi().system };
+  return createHttpApi(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
 }, needsDatabase);

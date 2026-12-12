@@ -13,5 +13,9 @@ export function fakeTaiga() {
     if (url === "/task-statuses") return String(params?.project) === "1" ? [{ ...TODO, name: state.todo }, DONE] : [TODO];
     throw new Error(`unexpected read ${url}`);
   };
-  return { state, source: taigaProjectSource(() => ({ get: read, getAll: read })) };
+  const check = async ({ password }: { password: string }) => {
+    if (state.down) throw new Error("connection refused");
+    if (password === "wrong") throw Object.assign(new Error("refused"), { status: 401 });
+  };
+  return { state, source: { ...taigaProjectSource(async () => ({ get: read, getAll: read })), check } };
 }

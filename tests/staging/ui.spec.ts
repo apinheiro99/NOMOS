@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 test("the UI opens, the menu navigates and the version is the one of this pipeline", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "System" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "System" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Config" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Config" })).toBeVisible();
   await expect(page.getByLabel("Server version")).toHaveText(process.env.NOMOS_EXPECTED_BUILD!);
 });
 
@@ -13,8 +13,16 @@ test.describe("with a real Taiga", () => {
   // The project can be connected only once, so a second try would fail for another reason.
   test.describe.configure({ retries: 0 });
 
-  test("a Taiga project is imported, its workflow is activated and the history tells it", async ({ page }) => {
+  test("Taiga is connected from Config, a project is imported, its workflow is activated and the history tells it", async ({ page }) => {
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
+    await page.goto("/#/config");
+    const taiga = page.getByRole("region", { name: "Connector: Taiga" });
+    await taiga.getByLabel("Address").fill("http://nomos-taiga:8000");
+    await taiga.getByLabel("Account").fill("nomos");
+    await taiga.getByLabel("Password").fill("disposable");
+    await taiga.getByRole("button", { name: "Test and save" }).click();
+    await expect(page.getByText("Taiga connected")).toBeVisible();
+
     await page.goto("/#/projects");
     await page.getByRole("button", { name: "New project" }).first().click();
     const dialog = page.getByRole("dialog", { name: "New project" });

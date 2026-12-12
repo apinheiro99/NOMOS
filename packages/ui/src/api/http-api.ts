@@ -1,12 +1,12 @@
-import { ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditPage, ConnectorProject, Drift, Project, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, Drift, Project, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
 
 type Send = { method?: "POST" | "PUT"; body?: unknown; revision?: number; key?: string };
 
-/** The real backend. `system` is not here yet: create-api.ts completes it. `origin` is only for tests, a browser uses its own. */
-export function createHttpApi(origin = ""): Omit<NomosApi, "system"> {
+/** The real backend. `origin` is only for tests, a browser uses its own. */
+export function createHttpApi(origin = ""): NomosApi {
   async function call<T extends z.ZodType>(schema: T, path: string, { method, body = {}, revision, key }: Send = {}): Promise<z.output<T>> {
     let response: Response;
     let answer: unknown;
@@ -18,7 +18,7 @@ export function createHttpApi(origin = ""): Omit<NomosApi, "system"> {
       });
       answer = await response.json();
     } catch {
-      throw new ApiError({ type: "urn:nomos:problem:unavailable", title: "NOMOS is unavailable", status: 503, code: "unavailable", detail: "The server did not answer. Check System and try again.", request_id: newId() });
+      throw new ApiError({ type: "urn:nomos:problem:unavailable", title: "NOMOS is unavailable", status: 503, code: "unavailable", detail: "The server did not answer. Check Config and try again.", request_id: newId() });
     }
     if (!response.ok) throw new ApiError(ApiProblem.parse(answer));
     return schema.parse(answer);
@@ -49,6 +49,11 @@ export function createHttpApi(origin = ""): Omit<NomosApi, "system"> {
       list: (id, filter) => call(AuditPage, `${of(id)}/audit-events?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`),
       // Uncertain effects only appear with governed execution, and its endpoint arrives together with it.
       resolve: (id, eventId, outcome, note, key) => call(AuditEvent, `${of(id)}/audit-events/${encodeURIComponent(eventId)}/resolution`, { method: "POST", body: { outcome, note }, key }),
+    },
+    system: {
+      build: async () => BuildInfo.parse(await (await fetch(`${origin}/readyz`)).json()),
+      status: () => call(SystemStatus, "/system"),
+      connect: (body) => call(SystemStatus, "/connector", { method: "PUT", body }),
     },
   };
 }

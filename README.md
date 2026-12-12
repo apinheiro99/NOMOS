@@ -351,7 +351,7 @@ npm run test:ui           # Playwright against the production build
 
 With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
 
-The Taiga Connector reads `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD`; the UI opens without them. [`.env.example`](.env.example) lists the settings needed to accept other machines.
+Connect your Taiga in the **Config** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD` are an optional starting point until something is saved there, and the only source over stdio or without a database. [`.env.example`](.env.example) lists the settings needed to accept other machines.
 
 ---
 
@@ -398,7 +398,7 @@ GitLab variables, one set for each of the environments `staging` and `production
 | `NOMOS_ALLOWED_HOSTS` | host names browsers use, such as the one of the reverse proxy |
 | `NOMOS_TUNNEL` | `on` to run the MCP tunnel; off by default |
 
-The staging E2E installs a disposable Taiga beside the server, imports and activates a project in it, and removes it. In the `.env` of staging, point to it: `TAIGA_URL=http://nomos-taiga:8000`, `TAIGA_USERNAME=nomos`, `TAIGA_PASSWORD=disposable`.
+The staging E2E installs a disposable Taiga beside the server, connects it in Config, imports and activates a project in it, and removes it.
 
 </details>
 

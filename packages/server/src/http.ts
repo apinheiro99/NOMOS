@@ -83,14 +83,14 @@ function authorized(header: string | undefined, expected?: string): boolean {
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
 
-async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer | Promise<McpServer>, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts))) return text(res, 403, "Forbidden");
   if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
   if (!authorized(req.headers.authorization, config.bearerToken)) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
 
   let server: McpServer;
   try {
-    server = serverFactory();
+    server = await serverFactory();
   } catch {
     return text(res, 500, "Internal error");
   }
@@ -106,7 +106,7 @@ async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer
 
 export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
-  serverFactory: () => McpServer = () => createNomosServer([createTaigaConnector()]),
+  serverFactory: () => McpServer | Promise<McpServer> = () => createNomosServer([createTaigaConnector()]),
   checkDatabase?: () => Promise<unknown>,
   useCases?: UseCases,
 ): Promise<Server> {

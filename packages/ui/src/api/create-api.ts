@@ -1,4 +1,3 @@
-import { BuildInfo } from "@nomos/shared";
 import { createHttpApi } from "./http-api.ts";
 import { SCENARIOS, createMockApi, type Scenario } from "./mock-api.ts";
 import type { NomosApi } from "./nomos-api.ts";
@@ -17,11 +16,10 @@ export function scenarioFrom(search: string): Scenario | null {
  */
 export async function connect(search: string): Promise<{ api: NomosApi; demo: ReadonlySet<Resource> }> {
   const scenario = scenarioFrom(search);
-  const mock = createMockApi(scenario ?? "normal");
+  const http = createHttpApi();
   const ready = async (): Promise<Record<string, unknown>> => (await fetch("/readyz")).json();
-  const system = { ...mock.system, build: async () => BuildInfo.parse(await ready()) };
   const real = scenario === null && "database" in (await ready().catch(() => ({})));
-  return real
-    ? { api: { ...createHttpApi(), system }, demo: new Set<Resource>(["system"]) }
-    : { api: { ...mock, system }, demo: new Set<Resource>(["projects", "workflows", "actors", "activations", "audit", "system"]) };
+  if (real) return { api: http, demo: new Set() };
+  const mock = createMockApi(scenario ?? "normal");
+  return { api: { ...mock, system: { ...mock.system, build: http.system.build } }, demo: new Set<Resource>(["projects", "workflows", "actors", "activations", "audit", "system"]) };
 }

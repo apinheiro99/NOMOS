@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AuditFilter, NewProject, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, validateWorkflow,
+  ActorDirectory, AuditFilter, ConnectorLogin, NewProject, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, validateWorkflow,
   type ApiProblem, type AuditEvent, type Project, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
@@ -16,13 +16,14 @@ const problem = (status: number, code: string, title: string, detail: string, ex
 export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): NomosApi {
   const data = new Map<string, ProjectData>(scenario === "empty" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
+  let system = SYSTEM;
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
   /** Every call goes through here: scenario first, then a private copy of the result, as a network would give. */
   async function answer<T>(work: () => T): Promise<T> {
     if (scenario === "slow") await new Promise((r) => setTimeout(r, slowMs));
-    if (scenario === "error") throw problem(503, "unavailable", "NOMOS is unavailable", "The server did not answer. Check System and try again.");
+    if (scenario === "error") throw problem(503, "unavailable", "NOMOS is unavailable", "The server did not answer. Check Config and try again.");
     return structuredClone(work());
   }
   /** Same key, same answer: repeating an action never runs it twice. */
@@ -142,7 +143,14 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
     },
     system: {
       build: () => answer(() => ({ build: "demo", commit: "demo" })),
-      status: () => answer(() => SYSTEM),
+      status: () => answer(() => system),
+      // The password "wrong" shows how a refusal looks.
+      connect: (input) => answer(() => {
+        const { url, username, password } = ConnectorLogin.parse(input);
+        if (password === "wrong") throw problem(422, "connector-refused", "Taiga is not connected", "Taiga refused this account. Check the account and the password. Nothing was saved.");
+        system = { ...system, connector: { ...system.connector, status: "ok", detail: "Connected", url, username } };
+        return system;
+      }),
     },
   };
 }

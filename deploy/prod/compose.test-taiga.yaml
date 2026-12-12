@@ -2,7 +2,7 @@
 #   NOMOS_E2E_PROJECT=<number> docker compose -p nomos-taiga -f deploy/prod/compose.test-taiga.yaml up -d --wait      (and: down -v)
 # It starts with one account and one project, "E2E <number>". It publishes no port and keeps its data in memory, which is why its password can be
 # written here. NOMOS only uses the API, so there is no front end, queue or worker.
-# The .env of staging points to it: TAIGA_URL=http://nomos-taiga:8000, TAIGA_USERNAME=nomos, TAIGA_PASSWORD=disposable.
+# The E2E connects it in the Config screen: http://nomos-taiga:8000, account nomos, password disposable.
 x-service: &service
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]

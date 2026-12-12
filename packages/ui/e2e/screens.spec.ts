@@ -100,10 +100,34 @@ test("audit filters, pages and settles an uncertain effect once", async ({ page 
 });
 
 test("every screen shows its error and recovers by trying again", async ({ page }) => {
-  for (const screen of ["projects", "workflow", "actors", "versions", "audit", "system"]) {
+  for (const screen of ["projects", "workflow", "actors", "versions", "audit", "config"]) {
     await page.goto(`/?scenario=error#/${screen}`);
     await expect(page.getByRole("alert").first()).toContainText("NOMOS is unavailable");
   }
+});
+
+test("the Connector is connected from Config, and a refused account changes nothing", async ({ page }) => {
+  await page.goto("/#/config");
+  const panel = page.getByRole("region", { name: "Connector: Taiga" });
+  await expect(panel.getByLabel("Address")).toHaveValue("https://taiga.example.com");
+  await expect(panel.getByLabel("Password")).toHaveValue("");
+  const save = panel.getByRole("button", { name: "Test and save" });
+  await panel.getByLabel("Address").fill("taiga.example.org");
+  await save.click();
+  await expect(panel).toContainText("Enter an address that starts with http:// or https://");
+  await expect(panel).toContainText("Enter the password");
+  await expectAccessible(page);
+  await panel.getByLabel("Address").fill("https://taiga.example.org/");
+  await panel.getByLabel("Account").fill("helper");
+  await panel.getByLabel("Password").fill("wrong");
+  await save.click();
+  await expect(panel.getByRole("alert")).toContainText("Nothing was saved");
+  await panel.getByLabel("Password").fill("right");
+  await save.click();
+  await expect(page.getByText("Taiga connected")).toBeVisible();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByLabel("Address")).toHaveValue("https://taiga.example.org");
+  await expect(panel.getByLabel("Password")).toHaveValue("");
 });
 
 test("dialogs close with Escape and give the focus back", async ({ page }) => {
