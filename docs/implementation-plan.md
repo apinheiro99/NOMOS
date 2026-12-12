@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #32, o #33, o #35 e o #37 estão em produção; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: #39 (editar o projeto e escolher o workflow), #38 (cifrar o login do Connector), #26, #28, #34, #21, #29, Git (#13), S8, S7, S9.** O #27, o #32, o #33, o #35 e o #37 estão em produção; o projeto NOMOS usa o workflow v7, com quem recebe o card em cada passagem; o #32 espera o André digitar o login de cada agente em Config. O #23 está com a release 1 em produção; a release 2 remove o token compartilhado, depois que o André trocar os tokens. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -59,7 +59,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
 - [x] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): feito no projeto NOMOS em produção (v000025)
-- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; o artefato em cada mudança de status está em produção (#25); faltam o modelo de card com 9 seções (#26), o responsável que troca junto com o status (#27) e a Story que acompanha suas Tasks (#28)
+- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; o artefato em cada mudança de status está em produção (#25); o responsável que troca junto com o status também (#27); faltam o modelo de card com 9 seções (#26) e a Story que acompanha suas Tasks (#28)
 
 **Depois, nesta ordem**
 
