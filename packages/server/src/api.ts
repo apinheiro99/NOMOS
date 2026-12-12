@@ -74,6 +74,7 @@ const ROUTES: Route[] = [
     const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
+  ["POST", /^\/projects\/([^/]+)\/audit-events\/([^/]+)\/resolution$/, 200, async (use, { req, params: [id, eventId] }) => use.executions.resolve(id, eventId, await readBody(req), key(req))],
 ];
 
 /** Routes of /api/v1. They only translate HTTP: every rule lives in the use cases. The caller already checked network, Host and Origin. */

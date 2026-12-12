@@ -50,14 +50,24 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version }));
     },
     async moveTask(project, task, { status, owner, comment }, agent) {
-      const taiga = await client(agent, true);
+      // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.
+      const notWritten = (error: Error) => error instanceof Problem ? error
+        : new Problem(502, "connector-unreachable", "Taiga was not reached", `${error.message}. Nothing was written.`);
+      let taiga: TaigaClient;
       let assigned: { assigned_to?: number } = {};
-      if (owner !== undefined) {
-        const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);
-        if (!user) throw Object.assign(new Error(`${owner} is not a member of the project`), { status: 422 });
-        assigned = { assigned_to: user.id };
+      try {
+        taiga = await client(agent, true);
+        if (owner !== undefined) {
+          const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);
+          if (!user) throw Object.assign(new Error(`${owner} is not a member of the project`), { status: 422 });
+          assigned = { assigned_to: user.id };
+        }
+      } catch (error) {
+        throw notWritten(error as Error);
       }
-      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned, ...(comment === undefined ? {} : { comment }) })) as { status: number };
+      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned, ...(comment === undefined ? {} : { comment }) }).catch((error: Error & { cause?: { code?: string } }) => {
+        throw ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(error.cause?.code ?? "") ? notWritten(error) : error;
+      })) as { status: number };
       if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");
     },
     async applyTemplate(project, template, options) {

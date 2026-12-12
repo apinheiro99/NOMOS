@@ -1,9 +1,9 @@
 import type pg from "pg";
-import { DEFAULT_ACTOR, requiredArtifact, simulate, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
-import { recordEvent } from "../audit/audit.js";
+import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
-import { Problem, idempotencyKeyRequired, pick } from "../problem.js";
+import { Problem, idempotencyKeyRequired, parseInput, pick } from "../problem.js";
 import type { ConnectorTask, ProjectSource, createProjects } from "../projects/projects.js";
 import type { Workflows } from "../workflows/workflows.js";
 
@@ -11,11 +11,11 @@ type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows;
 type Request = { item: number; to: string; actor: string; artifact?: ArtifactInput };
 /** UNCERTAIN: the Connector did not say whether it wrote. It must not be repeated. */
 export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decision: "ALLOW" | "DENY" | "UNCERTAIN"; item: number; from: string; to: string; workflowVersion: number; destinations: string[]; artifact?: WrittenArtifact; steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
-type Open = { id: string; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; settled: boolean };
+type Open = { id: string; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; status: "PENDING" | "UNCERTAIN" };
 
-const WRITE_LIMIT_MS = 15_000;
-/** A write that was cut off may still land for a while. Only after this does an untouched item prove that it never will. */
-const LATE_WRITE = "60 seconds";
+/** Longer than the limit of one request in the Connector client: a login that hangs ends there as a refusal, and only a lost write is UNCERTAIN. */
+const WRITE_LIMIT_MS = 45_000;
+const Settlement = AuditEvent.shape.resolution.unwrap().pick({ outcome: true, note: true });
 
 const destinationsOf = ({ states, transitions }: WorkflowDocument, from: string) => transitions.filter((t) => t.from === from).flatMap((t) => states.filter((s) => s.id === t.to));
 
@@ -56,26 +56,61 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       await client.query("UPDATE transition_executions SET status = $2, answer = $3, finished_at = now() WHERE id = $1", [id, status, JSON.stringify(answer)]);
       await recordEvent(client, projectId, {
         actor, type: "transition", summary: `Task #${answer.item}: ${answer.from} → ${answer.to}`, workflowVersion: answer.workflowVersion, steps: answer.steps,
-        result: ({ SUCCEEDED: "allow", FAILED: "deny", UNCERTAIN: "uncertain" } as const)[status],
+        result: ({ SUCCEEDED: "allow", FAILED: "deny", UNCERTAIN: "uncertain" } as const)[status], executionId: id,
       });
     });
   }
 
-  /** Writes whose end nobody saw: what the Connector shows now settles those it can prove, and the others are returned. */
+  /** Writes whose end nobody saw: what the Connector shows now proves those it can. A write still not shown may land later, so it waits as UNCERTAIN for a person. */
   async function reconcile(client: pg.PoolClient, projectId: string, tasks: ConnectorTask[]): Promise<Open[]> {
-    const { rows } = await client.query<Open>(`SELECT id, item_ref, item_version, from_state, to_state, to_status, answer, started_at < now() - interval '${LATE_WRITE}' AS settled FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id`, [projectId]);
+    const { rows } = await client.query<Open>("SELECT id, item_ref, item_version, from_state, to_state, to_status, answer, status FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id", [projectId]);
     const left: Open[] = [];
     for (const open of rows) {
-      const task = tasks.find((t) => t.ref === open.item_ref);
-      const proven = task?.status === open.to_status ? "SUCCEEDED" : task?.version === open.item_version && open.settled ? "FAILED" : null;
-      if (!proven) { left.push(open); continue; }
-      const detail = proven === "SUCCEEDED" ? "The Connector shows the item in the new State." : "The Connector shows the item untouched: the write never happened.";
-      await settle(client, projectId, open.id, proven, { ...open.answer, decision: proven === "SUCCEEDED" ? "ALLOW" : "DENY", reason: detail, steps: [...open.answer.steps, { name: "Reconciliation", outcome: proven === "SUCCEEDED" ? "done" : "fail", detail }] }, "NOMOS");
+      if (tasks.find((t) => t.ref === open.item_ref)?.status === open.to_status) {
+        const detail = "The Connector shows the item in the new State.";
+        await settle(client, projectId, open.id, "SUCCEEDED", { ...open.answer, decision: "ALLOW", reason: detail, steps: [...open.answer.steps, { name: "Reconciliation", outcome: "done", detail }] }, "NOMOS");
+        await client.query("UPDATE audit_events SET resolution = $2 WHERE execution_id = $1 AND result = 'uncertain'", [open.id, JSON.stringify({ outcome: "succeeded", note: detail, at: new Date().toISOString() })]);
+      } else {
+        left.push(open);
+        if (open.status === "PENDING") await settle(client, projectId, open.id, "UNCERTAIN", open.answer, "NOMOS");
+      }
     }
     return left;
   }
 
   return {
+    /** A person settles an uncertain move, once. It reads the Connector but never writes in it. */
+    async resolve(projectId: string, eventId: string, body: unknown, key: string | undefined) {
+      if (!key || key.length > 200) throw idempotencyKeyRequired();
+      const { outcome, note } = parseInput(Settlement, body, "resolution");
+      const { id, connectorProject } = await projects.get(projectId);
+      try {
+        return await withProjectLock(pool, id, async (client) => {
+          const { rows: [row] } = await client.query(`SELECT * FROM audit_events WHERE project_id = $1 AND id = $2`, [id, /^\d{1,18}$/.test(eventId) ? eventId : "0"]);
+          if (!row) throw new Problem(404, "event-not-found", "Event not found", "The event does not exist in this project.");
+          if (row.resolution) {
+            if (row.resolution.key === key) return toEvent(row);
+            throw new Problem(409, "already-settled", "Nothing to resolve", "This effect is already settled.");
+          }
+          if (row.result !== "uncertain" || row.execution_id === null) throw new Problem(409, "not-settleable", "Nothing to resolve", "Only an uncertain move recorded by this version of NOMOS can be settled.");
+          const { rows: [run] } = await client.query<Open>("SELECT id, item_ref, to_status, answer, status FROM transition_executions WHERE id = $1 AND status = 'UNCERTAIN'", [row.execution_id]);
+          if (!run) throw new Problem(409, "already-settled", "Nothing to resolve", "The Connector already settled this move.");
+          const shown = (await projects.liveTasks(connectorProject)).find((t) => t.ref === run.item_ref)?.status === run.to_status;
+          if (outcome === "failed" && shown) throw new Problem(409, "connector-shows-it", "The move happened", `The Connector shows Task #${run.item_ref} in the new State, so it cannot be settled as failed. Settle it as succeeded.`);
+          const detail = `Settled by a person as ${outcome}: ${note}`;
+          const answer = { ...run.answer, decision: outcome === "succeeded" ? "ALLOW" : "DENY", reason: detail, steps: [...run.answer.steps, { name: "Settlement", outcome: outcome === "succeeded" ? "done" : "fail", detail }] };
+          return await withTransaction(client, async () => {
+            await client.query("UPDATE transition_executions SET status = $2, answer = $3, finished_at = now() WHERE id = $1", [run.id, outcome === "succeeded" ? "SUCCEEDED" : "FAILED", JSON.stringify(answer)]);
+            const { rows: [event] } = await client.query("UPDATE audit_events SET resolution = $2 WHERE id = $1 RETURNING *", [row.id, JSON.stringify({ outcome, note, at: new Date().toISOString(), key })]);
+            return toEvent(event);
+          });
+        });
+      } catch (error) {
+        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
+        throw error;
+      }
+    },
+
     /** Where an item can go now, for this actor. It writes nothing. */
     async transitions(projectId: string, { item, actor }: Omit<Request, "to">) {
       const { document, number, directory, tasks } = await load(projectId);
@@ -127,7 +162,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
             const { rows: [{ uuid }] } = await client.query<{ uuid: string }>("SELECT uuidv7() AS uuid");
             written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author: who.name, written: before });
           }
-          const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector and settles it.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
+          const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector, and what it cannot prove a person settles in Audit.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
           const { rows } = await client.query<{ id: string }>(
             `INSERT INTO transition_executions (project_id, idempotency_key, workflow_version, actor, item_ref, item_version, from_state, to_state, to_status, answer, artifact)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
@@ -144,7 +179,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
             // A login that failed before the write (Problem) proves it too.
             const refused = error instanceof Problem || (status >= 400 && status < 500);
             const detail = error instanceof Problem ? message : refused ? `${source.name} refused the change. The item probably changed a moment ago: read it and try again.` : `${source.name} did not say whether it moved the item.`;
-            const failed = refused ? answer("DENY", detail, [...passed, { name: "Connector", outcome: "fail", detail }]) : { ...unknown, reason: `${detail} Do not repeat it: the next move reads the Connector and settles it.` };
+            const failed = refused ? answer("DENY", detail, [...passed, { name: "Connector", outcome: "fail", detail }]) : { ...unknown, reason: `${detail} Do not repeat it: the next move reads the Connector, and what it cannot prove a person settles in Audit.` };
             await settle(client, id, rows[0].id, refused ? "FAILED" : "UNCERTAIN", failed, who.name);
             return failed;
           } finally {
