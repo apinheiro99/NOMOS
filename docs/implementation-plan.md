@@ -38,6 +38,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [x] em produção, com as contas dos agentes preenchidas no padrão (v000023)
 - [x] aplicar o padrão a um projeto que já existe, com prévia (`nomos_apply_template`): feito no projeto NOMOS em produção (v000025)
+- [ ] projeto REACH MCP como modelo (pedido de 2026-12-12; vale a última Sprint dele): status, cores, tipos, prioridades, UUID e os três papéis (PO, GPT, Claude) já são iguais; faltam o modelo de card com 9 seções (#26), o artefato em cada mudança de status (#25), o responsável que troca junto com o status (#27) e a Story que acompanha suas Tasks (#28)
 
 **Depois, nesta ordem**
 
