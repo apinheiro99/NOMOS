@@ -45,6 +45,19 @@ export function taigaProjectSource(client: () => Promise<TaigaClient>): ProjectS
         throw error;
       }
     },
+    async applyTemplate(project, template, options) {
+      const { ok, modules, profile, identity } = await applyTemplate(await client(), Number(project), template, options);
+      return {
+        ok,
+        changes: [
+          ...(options.dryRun ? modules : []).map((m) => `${m}: turn ${template.modules[m as keyof typeof template.modules] ? "on" : "off"}`),
+          ...profile.resources.flatMap((r) => r.ops.map((o) => `${r.resource}: ${o.op} ${o.op === "rename" ? `${o.from} to ${o.name}` : o.name}`)),
+          ...profile.defaults.map((d) => `${d.field}: ${d.want}`),
+        ],
+        blockers: profile.blockers.map((b) => ({ list: b.resource, value: b.value, cards: Object.values(b.cards).reduce((sum, n) => sum + n, 0) })),
+        failures: [...profile.resources.flatMap((r) => r.failed), ...(options.dryRun ? [] : modules.map((m) => `${m}: not changed`)), ...(identity?.kinds.flatMap((k) => k.failed.map((f) => f.error)) ?? [])],
+      };
+    },
     async list(): Promise<ConnectorProject[]> {
       const taiga = await client();
       const me = (await taiga.get("/users/me")) as { id: number };

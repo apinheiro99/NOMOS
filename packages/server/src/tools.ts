@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ItemType, NewProject, WorkflowDocument } from "@nomos/shared";
 import { Problem } from "./problem.js";
+import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
 
 /** There are no per-agent accounts yet: the history only says which door a change came through. */
@@ -26,6 +27,9 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_create_project", "Put a project under NOMOS. With start=template NOMOS also creates it in the Connector, with the statuses, colors, workflow and actors of the project template. Nothing is in force until you activate the workflow.",
     { name: z.string(), start: NewProject.shape.start.default("template").describe("template: new Connector project; import: take over an existing one with its statuses; blank: take over one with an empty workflow"), connector_project: z.string().optional().describe("Id in the Connector, for import and blank"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") },
     (a) => answer(() => projects.create({ name: a.name, start: a.start, connectorProject: a.connector_project }, a.idempotency_key, AUTHOR)));
+  server.tool("nomos_apply_template", "Bring the Connector project of a NOMOS project to the project template: modules, statuses, issue lists, colors and UUIDs. The default is a dry run that only lists the changes. A value that still holds cards blocks everything until remap says where they go.",
+    { project_id, dry_run: z.boolean().default(true), remap: TemplateRemap.optional().describe('By list and name, for example {"task-statuses": {"Old name": "Template name"}}') },
+    (a) => answer(() => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, AUTHOR)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
   server.tool("nomos_simulate_transition", "Ask whether a work item could move from one State to another, before moving it. It writes nothing. DENY is a normal answer: it says why and where the item can go instead.",
