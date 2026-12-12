@@ -33,6 +33,11 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       project_id, from: z.string().describe("State the item is in, by name"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who asks: name of an actor of the project"),
       owner: z.string().optional().describe("Owner of the item: name of an actor. Leave it out when the item has no owner"), item_type: ItemType.default("task"), version: version.optional().describe("Default: the active version, or the newest if none is active"),
     }, (a) => answer(() => simulate(a.project_id, { from: a.from, to: a.to, actor: a.actor, owner: a.owner, itemType: a.item_type, version: a.version })));
+  server.tool("nomos_create_draft", "Open a new workflow draft, to change a workflow that is in force. It starts as a copy of a version; edit it with nomos_save_draft and put it in force with nomos_activate_workflow.",
+    { project_id, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
+      const { number, document } = await workflows.get(a.project_id, a.based_on);
+      return workflows.createDraft(a.project_id, document, number, AUTHOR);
+    }));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
