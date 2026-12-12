@@ -6,8 +6,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
-import { createProjects } from "../dist/projects/projects.js";
 import { createNomosServer } from "../dist/server.js";
+import { createUseCases } from "../dist/use-cases.js";
+import { emptyWorkflow } from "@nomos/shared";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 
 const TODO = { id: 11, name: "To Do", is_closed: false };
@@ -31,7 +32,7 @@ const website = { name: "Site", connectorProject: "1", start: "import" };
 test("projects API: import, list, get, idempotency and conflicts", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const { state, source } = fakeTaiga();
-  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), () => createNomosServer(), undefined, createProjects(pool, source));
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), () => createNomosServer(), undefined, createUseCases(pool, source));
   const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   const get = async (path: string) => { const r = await fetch(`${origin}/api/v1${path}`); return { status: r.status, body: await r.json() }; };
   const create = async (body: unknown, key?: string) => {
@@ -72,13 +73,13 @@ test("projects API: import, list, get, idempotency and conflicts", needsDatabase
   }
 }));
 
-test("projects MCP tools answer the same as the use cases", needsDatabase, () => withDatabase(async (pool) => {
+test("MCP tools answer the same as the use cases, conflicts included", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
-  const projects = createProjects(pool, fakeTaiga().source);
-  const created = await projects.create(website, "key-1");
+  const useCases = createUseCases(pool, fakeTaiga().source);
+  const created = await useCases.projects.create(website, "key-1", "test");
   const client = new Client({ name: "test", version: "1" });
   const [near, far] = InMemoryTransport.createLinkedPair();
-  await Promise.all([createNomosServer([], projects).connect(far), client.connect(near)]);
+  await Promise.all([createNomosServer([], useCases).connect(far), client.connect(near)]);
   const call = async (name: string, args = {}) => {
     const result = await client.callTool({ name, arguments: args });
     return { isError: result.isError === true, body: JSON.parse((result.content as { text: string }[])[0].text) };
@@ -87,6 +88,12 @@ test("projects MCP tools answer the same as the use cases", needsDatabase, () =>
   assert.deepEqual(await call("nomos_get_project", { project_id: created.id }), { isError: false, body: created });
   const missing = await call("nomos_get_project", { project_id: "nope" });
   assert.deepEqual([missing.isError, missing.body.code], [true, "project-not-found"]);
+  const draft = (await call("nomos_get_workflow", { project_id: created.id })).body;
+  assert.deepEqual(draft.document.states.map((s: { name: string; initial: boolean; terminal: boolean; connectorStatus: string }) => [s.name, s.initial, s.terminal, s.connectorStatus]), [["To Do", true, false, "11"], ["Done", false, true, "12"]]);
+  const save = { project_id: created.id, version: 1, revision: 1, document: emptyWorkflow() };
+  assert.equal((await call("nomos_save_draft", save)).body.revision, 2);
+  const stale = await call("nomos_save_draft", save);
+  assert.deepEqual([stale.isError, stale.body.code, stale.body.revision], [true, "revision-conflict", 2]);
   await client.close();
 }));
 
@@ -99,3 +106,41 @@ test("without a database the API says so, and the MCP catalog has no project too
     http.close();
   }
 });
+
+test("workflow drafts: two people saving at once, one wins and the other keeps the work as a new draft", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const useCases = createUseCases(pool, fakeTaiga().source);
+  const { id } = await useCases.projects.create({ ...website, start: "blank" }, "key-1", "test");
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), () => createNomosServer(), undefined, useCases);
+  const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const send = async (method: string, path: string, body: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(`${origin}/api/v1/projects/${path}`, { method, headers: { origin, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const limit = (n: number) => ({ ...emptyWorkflow(), settings: { maxActiveTasks: n, taskSelection: "FIRST" } });
+  const save = (n: number, revision = '"1"') => send("PUT", `${id}/workflow-versions/1`, limit(n), { "if-match": revision });
+  try {
+    const saves = await Promise.all([save(2), save(3)]);
+    assert.deepEqual(saves.map((r) => r.status).sort(), [200, 412]);
+    const [won, lost] = saves[0].status === 200 ? saves : [saves[1], saves[0]];
+    assert.deepEqual([lost.body.code, lost.body.revision], ["revision-conflict", 2]);
+    assert.deepEqual([won.body.revision, won.body.author], [2, "UI"]);
+
+    // Drafts created at the same time get different numbers.
+    const drafts = await Promise.all([1, 2, 3].map((n) => send("POST", `${id}/workflow-versions`, { document: limit(n), basedOn: 1 })));
+    assert.deepEqual(drafts.map((r) => r.body.number).sort(), [2, 3, 4]);
+    const versions = await (await fetch(`${origin}/api/v1/projects/${id}/workflow-versions`)).json();
+    assert.deepEqual(versions.map((v: { number: number }) => v.number), [4, 3, 2, 1]);
+    assert.deepEqual(versions[3], won.body);
+
+    assert.deepEqual([(await send("PUT", `${id}/workflow-versions/1`, limit(2))).status, (await save(2, "2")).status], [428, 428]);
+    assert.equal((await send("PUT", `${id}/workflow-versions/1`, { nope: true }, { "if-match": '"2"' })).body.code, "invalid-workflow");
+    assert.equal((await send("PUT", `${id}/workflow-versions/9`, limit(2), { "if-match": '"1"' })).body.code, "version-not-found");
+    assert.equal((await send("POST", `${id}/workflow-versions`, { document: limit(1), basedOn: 9 })).body.code, "version-not-found");
+    assert.equal((await send("POST", "nope/workflow-versions", { document: limit(1) })).body.code, "project-not-found");
+    await pool.query("UPDATE workflow_versions SET status = 'active' WHERE number = 1");
+    assert.equal((await save(5, '"2"')).body.code, "version-immutable");
+  } finally {
+    http.close();
+  }
+}));

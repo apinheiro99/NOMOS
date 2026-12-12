@@ -4,13 +4,13 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: S1 (UI aprovada pelo André em 2026-12-12) e ligar o deploy (F2).** F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
+**NEXT: S4 e S5, para ligar a UI ao backend real, e ligar o deploy (F2).** UI aprovada pelo André em 2026-12-12. F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
 
-**`main` vermelha desde a pipeline 1090:** só "Tests: Server" falha, porque o PostgreSQL do job não consegue gravar no runner ("No space left on device"; medido na pipeline 1093: 92 GB, 91 GB usados, 0 disponíveis). Os mesmos testes passam localmente com PostgreSQL 18. Liberar espaço no runner e repetir o job.
+**S1 e S2, backend pronto** (API e MCP, testados com PostgreSQL real e Taiga simulado): importar e listar projetos, ler versões, criar e salvar drafts com conflito 412. Tabelas `projects`, `connector_bindings` e `workflow_versions`. Não há tabela `states`: os States vivem no documento do workflow. O hash do documento fica para a S4, que é quem precisa dele. `author` é só "UI" ou "MCP" enquanto não houver identidade.
 
-**S1, backend pronto:** tabelas, caso de uso, `/api/v1/projects`, `/api/v1/connector-projects`, `nomos_list_projects` e `nomos_get_project`, testados com PostgreSQL real e Taiga simulado. Falta: testar com um Taiga real e trocar o mock de `projects` na UI (só junto com `workflows`, porque as duas telas usam o mesmo projeto). Não há tabela `states`: os States vivem no documento do workflow (S2) e `connector_bindings` guarda os status importados.
+Falta nas duas: testar com um Taiga real e trocar o mock na UI. A troca precisa de `actors`, `activations` e `audit` reais (S4 e S5), porque todas as telas usam o mesmo projeto.
 
-Bloqueios, todos do André: liberar disco no runner, criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
+Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
 
 ---
 
@@ -64,7 +64,7 @@ Existe e funciona:
 - CI: validate → tag → release (com GitHub e prova da imagem); staging e produção escritos e desligados até `NOMOS_DEPLOY_ENABLED=1`;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: Engine, API REST, deploy real, staging. O banco sobe com a stack, mas nenhuma tela o usa antes da S1.
+Não existe: Engine, deploy real, staging. A API já grava projetos e drafts no banco, mas as telas ainda usam dados demo.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 

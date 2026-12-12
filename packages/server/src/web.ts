@@ -21,8 +21,8 @@ export function sendJson(res: ServerResponse, status: number, body: unknown, typ
   res.writeHead(status, { ...SECURITY_HEADERS, "content-type": type, "cache-control": "no-store" }).end(JSON.stringify(body));
 }
 
-export function sendProblem(res: ServerResponse, status: number, code: string, title: string, detail: string): void {
-  const body: ApiProblem = { type: `urn:nomos:problem:${code}`, title, status, code, detail, request_id: randomUUID() };
+export function sendProblem(res: ServerResponse, status: number, code: string, title: string, detail: string, revision?: number): void {
+  const body: ApiProblem = { type: `urn:nomos:problem:${code}`, title, status, code, detail, request_id: randomUUID(), revision };
   sendJson(res, status, body, "application/problem+json");
 }
 

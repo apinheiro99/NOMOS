@@ -7,7 +7,7 @@ import type { BuildInfo } from "@nomos/shared";
 import { createNomosServer } from "./server.js";
 import { createTaigaConnector } from "./connectors/taiga/connector.js";
 import { handleApi } from "./api.js";
-import type { Projects } from "./projects/projects.js";
+import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
 import { refuseForgedWrite, sendJson, serveUi } from "./web.js";
 
@@ -108,7 +108,7 @@ export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
   serverFactory: () => McpServer = () => createNomosServer([createTaigaConnector()]),
   checkDatabase?: () => Promise<unknown>,
-  projects?: Projects,
+  useCases?: UseCases,
 ): Promise<Server> {
   const isAdmin = parseAllowlist(config.adminAllowFrom);
 
@@ -127,7 +127,7 @@ export function startNomosHttpServer(
     if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
     if (pathname.startsWith("/api/v1/")) {
       if (refuseForgedWrite(req, res)) return;
-      return void handleApi(projects, pathname, req, res);
+      return void handleApi(useCases, pathname, req, res);
     }
     void serveUi(config.uiRoot, pathname, req, res);
   });
