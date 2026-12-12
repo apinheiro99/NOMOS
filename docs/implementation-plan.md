@@ -22,7 +22,8 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] editar um projeto na página Projects: nome e workflow em vigor, escolhido ali; um rascunho pode partir do workflow de outro projeto ou do template (#39)
 - [ ] Actors e Agents viram uma coisa só: o ator entra com o login do Taiga e, se aceito, recebe o token; o projeto só diz quem participa e o que pode (#40)
 - [ ] auditoria independente do GPT (2026-12-12): conferir cada achado no código e nas regras do projeto; só o que se confirmar vira card
-- [ ] tudo na última versão estável: PostgreSQL 19 com migração ensaiada (#41) e as demais dependências, com o audit limpo (#42)
+- [ ] tudo na última versão estável: PostgreSQL 19 com migração ensaiada (#41) e as demais dependências, com o audit limpo (#42); aprovado em 2026-12-12
+- [ ] estado atual do Taiga sempre lido ao vivo, proposto pelo GPT (F-02); conferir antes do #39 (#43)
 - [ ] o login do Connector cifrado no banco, como o dos agentes (#38)
 - [x] gastar menos tokens sem perder ritmo
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
