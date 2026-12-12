@@ -335,7 +335,7 @@ NOMOS is under active development. The architecture is approved and documented; 
 | Workflow Engine, SelectionPolicy, journal on PostgreSQL | Designed, not yet built |
 | Git capability | Contract designed, not yet built |
 
-The live checklist is [`docs/implementation-plan.md`](docs/implementation-plan.md).
+Live work, order and execution evidence live in the NOMOS project in Taiga; architecture and durable invariants live in [`docs/architecture.md`](docs/architecture.md).
 
 ---
 
@@ -418,7 +418,7 @@ The staging E2E installs a disposable Taiga beside the server, connects it in Co
 packages/shared/      Contracts shared by server and UI (zod schemas, pure validation)
 packages/server/      HTTP, MCP, Connectors and PostgreSQL helpers
 packages/ui/          Web application (React), served by the server
-docs/                 Architecture and implementation plan
+docs/                 Canonical architecture and durable invariants
 deploy/prod/          Image, Compose stack and deploy transaction
 scripts/              CI gates, release and public-surface scan
 tests/                CI, release, deploy and architecture tests
@@ -451,8 +451,6 @@ tests/                CI, release, deploy and architecture tests
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) — canonical architecture and invariants.
-- [`docs/implementation-plan.md`](docs/implementation-plan.md) — live execution guide/checklist for agents and humans.
-- [`docs/connector-parity-baseline.md`](docs/connector-parity-baseline.md) — Taiga tool baseline used to prevent silent loss during the migration.
 
 ---
 
