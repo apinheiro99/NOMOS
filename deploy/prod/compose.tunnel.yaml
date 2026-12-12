@@ -1,0 +1,26 @@
+# Production adds the tunnel that gives external agents /mcp. Its binary, configuration and key are files of the host, never part of an image.
+# The tunnel is not in NOMOS_ADMIN_ALLOW_FROM, so the UI and the API refuse it.
+services:
+  nomos-tunnel:
+    container_name: ${NOMOS_STACK:-nomos}-tunnel
+    image: node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+    # The client checks its target only once, at start, so it waits for the server (after a reboot Docker starts containers in any order).
+    command:
+      - sh
+      - -c
+      - "until node -e 'fetch(\"http://nomos-server:8800/livez\").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'; do sleep 2; done; exec /usr/local/bin/tunnel-client run --config /run/nomos-tunnel/tunnel-client.yaml"
+    volumes:
+      - ${NOMOS_TUNNEL_BINARY:?}:/usr/local/bin/tunnel-client:ro
+      - ${NOMOS_TUNNEL_DIR:?}:/run/nomos-tunnel:ro
+      # The slim image has no CA store and the client verifies TLS against the system roots.
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro

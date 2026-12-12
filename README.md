@@ -349,6 +349,8 @@ npm test                  # unit, contract, server and repository tests
 npm run test:ui           # Playwright against the production build
 ```
 
+With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; without it, the UI still opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
+
 The Taiga Connector reads `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD`; the UI opens without them. [`.env.example`](.env.example) lists the settings needed to accept other machines.
 
 ---
@@ -359,10 +361,45 @@ Every push runs the full validation stage: lint, type check, tests, package chec
 
 ```mermaid
 flowchart LR
-    V[Validate] --> T[Tag tested SHA] --> R[Build release] --> P[Publish] --> D[Deploy]
+    V[Validate] --> T[Tag tested SHA] --> R[Build release<br/>Publish] --> S[Staging] --> G[Gate] --> E[E2E] --> P[Production]
+    P -.-> RB[Manual rollback]
 ```
 
-Feature branches validate only. Only a green `main` is tagged, released and published, and the release identity (version and commit) is injected into the deployed image.
+Feature branches validate only. A green `main` is tagged and built **once**: the release carries its production dependencies, and staging and production only wrap the same verified files into an image. Nothing is compiled or installed on a host.
+
+Each deploy ([`deploy/prod/deploy.ts`](deploy/prod/deploy.ts)) checks the host, takes a validated database backup, starts the candidate, and waits until `/readyz` reports its exact version and commit. If that does not happen, the previous image comes back by itself. Migrations only expand the schema, so the previous image always runs on it; restoring a backup is a human decision.
+
+```bash
+npm run test:rehearsal    # the whole deploy, failure and rollback cycle on local Docker
+```
+
+<details>
+<summary>Setting up a host and GitLab</summary>
+
+A host needs Docker with Compose, Node 24 and a deploy user that can run Docker. Under its deploy root:
+
+```text
+private/.env            mode 600, from .env.example; the rest of private/ is created by the deploy
+bin/tunnel-client       only with the tunnel
+tunnel/                 only with the tunnel: tunnel-client.yaml and key, readable by uid 1000
+```
+
+GitLab variables, one set for each of the environments `staging` and `production`:
+
+| Variable | Meaning |
+|---|---|
+| `NOMOS_DEPLOY_HOST`, `NOMOS_DEPLOY_USER`, `NOMOS_DEPLOY_ROOT` | where to deploy |
+| `NOMOS_DEPLOY_SSH_KEY_B64` | private key of the deploy user, base64, masked |
+| `NOMOS_DEPLOY_KNOWN_HOSTS` | type File: the pinned host key |
+| `NOMOS_PRIVATE_PATH` | absolute path of `private/` |
+| `NOMOS_BIND` | host address that publishes port 8800 |
+| `NOMOS_ADMIN_ALLOW_FROM` | networks that may open the UI; behind a reverse proxy, the address of the proxy; in staging also the runners |
+| `NOMOS_ALLOWED_HOSTS` | host names browsers use, such as the one of the reverse proxy |
+| `NOMOS_TUNNEL` | `on` to run the MCP tunnel; off by default |
+
+`NOMOS_DEPLOY_ENABLED=1`, for all environments, turns the deploy jobs on. Until then the pipeline ends at the release.
+
+</details>
 
 ---
 
@@ -373,8 +410,9 @@ packages/shared/      Contracts shared by server and UI (zod schemas, pure valid
 packages/server/      HTTP, MCP, Connectors and PostgreSQL helpers
 packages/ui/          Web application (React), served by the server
 docs/                 Architecture and implementation plan
+deploy/prod/          Image, Compose stack and deploy transaction
 scripts/              CI gates, release and public-surface scan
-tests/                CI, release and architecture tests
+tests/                CI, release, deploy and architecture tests
 ```
 
 ---
