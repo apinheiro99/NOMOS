@@ -5,7 +5,7 @@ import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
 
-/** There are no per-agent accounts yet: the history only says which door a change came through. */
+/** Author of what has no actor yet: a project being created, and drafts, which change nothing until activated. */
 const AUTHOR = "MCP";
 
 async function answer(work: () => Promise<unknown>) {
@@ -20,6 +20,7 @@ async function answer(work: () => Promise<unknown>) {
 
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
+const administrator = z.string().describe("Who you are: name of an agent of the project with the administer permission");
 
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
@@ -28,8 +29,8 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     { name: z.string(), start: NewProject.shape.start.default("template").describe("template: new Connector project; import: take over an existing one with its statuses; blank: take over one with an empty workflow"), connector_project: z.string().optional().describe("Id in the Connector, for import and blank"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") },
     (a) => answer(() => projects.create({ name: a.name, start: a.start, connectorProject: a.connector_project }, a.idempotency_key, AUTHOR)));
   server.tool("nomos_apply_template", "Bring the Connector project of a NOMOS project to the project template: modules, statuses, issue lists, colors and UUIDs. The default is a dry run that only lists the changes. A value that still holds cards blocks everything until remap says where they go.",
-    { project_id, dry_run: z.boolean().default(true), remap: TemplateRemap.optional().describe('By list and name, for example {"task-statuses": {"Old name": "Template name"}}') },
-    (a) => answer(() => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, AUTHOR)));
+    { project_id, actor: administrator, dry_run: z.boolean().default(true), remap: TemplateRemap.optional().describe('By list and name, for example {"task-statuses": {"Old name": "Template name"}}') },
+    (a) => answer(async () => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, (await actors.agent(a.project_id, a.actor, "administer")).name)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
   server.tool("nomos_simulate_transition", "Ask whether a work item could move from one State to another, before moving it. It writes nothing. DENY is a normal answer: it says why and where the item can go instead.",
@@ -41,9 +42,9 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     { project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), actor: z.string().describe("Who asks: name of an actor of the project") }, (a) => answer(() => executions.transitions(a.project_id, a)));
   server.tool("nomos_execute_transition", "Move a Task to another State. This is the way to change the status of a Task. ALLOW: it moved. DENY: nothing was written; it says why and where the Task can go. UNCERTAIN: the Connector did not answer; do not repeat. The error busy can be repeated.",
     {
-      project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who moves: name of an actor of the project"),
+      project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who you are: name of an agent of the project. People move items in the UI"),
       idempotency_key: z.string().min(1).max(200).describe("New for each move. Repeat the same key only when retrying"),
-    }, (a) => answer(() => executions.execute(a.project_id, a, a.idempotency_key)));
+    }, (a) => answer(async () => executions.execute(a.project_id, { ...a, actor: (await actors.agent(a.project_id, a.actor)).id }, a.idempotency_key)));
   server.tool("nomos_create_draft", "Open a new workflow draft, to change a workflow that is in force. It starts as a copy of a version; edit it with nomos_save_draft and put it in force with nomos_activate_workflow.",
     { project_id, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
       const { number, document } = await workflows.get(a.project_id, a.based_on);
@@ -52,6 +53,6 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
-    { project_id, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(() => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, AUTHOR)));
+    { project_id, actor: administrator, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await actors.agent(a.project_id, a.actor, "administer")).name)));
   server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));
 }
