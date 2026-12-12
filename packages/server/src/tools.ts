@@ -21,7 +21,7 @@ async function answer(work: () => Promise<unknown>) {
 
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
-const administrator = z.string().describe("Who you are: name of an agent of the project with the administer permission");
+const administrator = z.string().describe("Who you are: name of an agent of the project with the administrator permission");
 
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
@@ -31,7 +31,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     (a) => answer(() => projects.create({ name: a.name, start: a.start, connectorProject: a.connector_project }, a.idempotency_key, AUTHOR)));
   server.tool("nomos_apply_template", "Bring the Connector project of a NOMOS project to the project template: modules, statuses, issue lists, colors and UUIDs. The default is a dry run that only lists the changes. A value that still holds cards blocks everything until remap says where they go.",
     { project_id, actor: administrator, dry_run: z.boolean().default(true), remap: TemplateRemap.optional().describe('By list and name, for example {"task-statuses": {"Old name": "Template name"}}') },
-    (a) => answer(async () => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, (await actors.agent(a.project_id, a.actor, "administer")).name)));
+    (a) => answer(async () => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, (await actors.agent(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
   server.tool("nomos_simulate_transition", "Ask whether a work item could move from one State to another, before moving it. It writes nothing. DENY is a normal answer: it says why and where the item can go instead.",
@@ -54,9 +54,9 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
-    { project_id, actor: administrator, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await actors.agent(a.project_id, a.actor, "administer")).name)));
+    { project_id, actor: administrator, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await actors.agent(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));
   server.tool("nomos_save_actors", "Replace the list of people and agents of a project, with their permissions and the default actor of each item type. Read it with nomos_list_actors, change what you need and send everything back. It fails if the list changed after the revision you read.",
     { project_id, actor: administrator, revision: version.describe("Revision you read"), actors: ActorDirectory.shape.actors, defaults: ActorDirectory.shape.defaults },
-    (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults }, a.revision, (await actors.agent(a.project_id, a.actor, "administer")).name)));
+    (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults }, a.revision, (await actors.agent(a.project_id, a.actor, "administrator")).name)));
 }
