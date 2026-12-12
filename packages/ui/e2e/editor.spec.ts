@@ -156,6 +156,16 @@ test("a problem leads to the item that causes it", async ({ page }) => {
   await expect(page.getByText("No problems.")).toBeVisible();
 });
 
+test("a transition asks for an artifact chosen from the ones of the workflow", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await transition(page, "To Do", "In Progress").focus();
+  await page.keyboard.press("Enter");
+  await inspector(page).getByRole("button", { name: "Add Artifact Required" }).click();
+  await expect(inspector(page).getByText("Choose an artifact")).toBeVisible();
+  await inspector(page).getByRole("combobox", { name: "Artifact" }).selectOption({ label: "Blueprint 1.0.0" });
+  await expect(inspector(page).getByText("Choose an artifact")).toHaveCount(0);
+});
+
 test("a conflict keeps the work and turns it into a new draft", async ({ page }) => {
   await openEmpty(page, "?scenario=conflict");
   await page.getByRole("button", { name: "Add State" }).click();

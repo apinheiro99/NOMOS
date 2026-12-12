@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { ArtifactModels, type ArtifactModel } from "./artifacts.ts";
 import { Actor, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
-import { emptyWorkflow, type WorkflowDocument } from "./workflow.ts";
+import { emptyWorkflow, type PillUse, type WorkflowDocument } from "./workflow.ts";
 
 // What a new project is born with. It is data: the copy in the database is the one in force, DEFAULT_TEMPLATE only fills an empty one. A project
 // receives its own copy, so changing the template never changes a project that exists.
@@ -22,11 +23,14 @@ export const ProjectTemplate = z.object({
   priorities: unique(Item),
   severities: unique(Item),
   /** Between task statuses, by id. */
-  transitions: z.array(z.object({ from: z.string(), to: z.string(), ownerRequired: z.boolean() })),
+  transitions: z.array(z.object({ from: z.string(), to: z.string(), ownerRequired: z.boolean(), artifact: z.string().nullable() })),
+  /** What an agent writes to make a move. A transition names the one it asks for, by id. */
+  artifacts: ArtifactModels,
   /** With an account, the actor also becomes a member of the Connector project. Without one, it acts through the account that creates the project. */
   actors: z.array(Actor.extend({ account: Actor.shape.account.nullable() })),
   defaultActor: z.string().nullable(),
 }).refine((t) => t.transitions.every((x) => [x.from, x.to].every((id) => t.taskStatuses.some((s) => s.id === id))), { path: ["transitions"], message: "A transition points to a status that is not in the list" })
+  .refine((t) => t.transitions.every((x) => x.artifact === null || t.artifacts.some((a) => a.id === x.artifact)), { path: ["artifacts"], message: "A transition asks for an artifact that is not in the list" })
   .refine((t) => t.defaultActor === null || t.actors.some((a) => a.id === t.defaultActor), { path: ["defaultActor"], message: "The default actor is not in the list" });
 export type ProjectTemplate = z.infer<typeof ProjectTemplate>;
 
@@ -37,7 +41,9 @@ const item = (name: string, color: string) => ({ id: name.toLowerCase().replaceA
 const open = (name: string, color: string) => ({ ...item(name, color), closed: false });
 const closed = (name: string, color: string) => ({ ...item(name, color), closed: true });
 const at = (x: number, y: number, active = false) => ({ x, y, active });
-const moves = (from: string, ...targets: string[]) => targets.map((to) => ({ from, to, ownerRequired: ["in-progress", "validation", "done"].includes(to) }));
+const moves = (from: string, targets: Record<string, string | null>) => Object.entries(targets).map(([to, artifact]) => ({ from, to, ownerRequired: ["in-progress", "validation", "done"].includes(to), artifact }));
+const artifact = (name: string, version: string, sections: string[], answers: string[] = [], startsRound = false): ArtifactModel => ({ id: name.toLowerCase().replaceAll(" ", "-"), name, version, startsRound, answers, sections });
+const BLUEPRINTS = ["implementation-blueprint", "correction-blueprint"];
 
 export const DEFAULT_TEMPLATE: ProjectTemplate = {
   modules: { backlog: true, kanban: true, epics: true, issues: true, wiki: true },
@@ -57,11 +63,20 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
   priorities: [item("Low", "#64748B"), item("Normal", "#EAB308"), item("High", "#DC2626")],
   severities: [item("Minor", "#94A3B8"), item("Normal", "#3B82F6"), item("Important", "#EA580C"), item("Critical", "#B91C1C")],
   transitions: [
-    ...moves("to-do", "in-progress", "human-decision", "cancelled"),
-    ...moves("in-progress", "validation", "request", "human-decision", "to-do", "cancelled"),
-    ...moves("request", "in-progress", "human-decision", "cancelled"),
-    ...moves("validation", "done", "in-progress", "human-decision", "to-do", "cancelled"),
-    ...moves("human-decision", "validation", "cancelled"),
+    ...moves("to-do", { "in-progress": "implementation-blueprint", "human-decision": null, cancelled: null }),
+    ...moves("in-progress", { validation: "execution-handoff", request: "workflow-request", "human-decision": null, "to-do": "blocker-report", cancelled: null }),
+    ...moves("request", { "in-progress": "request-resume", "human-decision": null, cancelled: null }),
+    ...moves("validation", { done: "validation-approval", "in-progress": "correction-blueprint", "human-decision": null, "to-do": "blocker-report", cancelled: null }),
+    ...moves("human-decision", { validation: null, cancelled: null }),
+  ],
+  artifacts: [
+    artifact("Implementation Blueprint", "1.1.0", ["Objective", "Verified baseline", "Problem model", "Binding contracts", "Architecture / owners", "Files / interfaces", "Invariants", "Risks / traps", "Focused test matrix", "External proof plan", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [], true),
+    artifact("Execution Handoff", "1.1.0", ["Branch", "Commits", "Implementation", "Files changed", "Focused tests", "Typecheck", "Knowledge sources consulted", "Runtime / migration evidence", "External proof results", "Migrations / service actions", "Deviations", "Known limits", "Bug hunt", "Unrelated findings", "Prohibited actions not performed", "Working tree notes"], BLUEPRINTS),
+    artifact("Validation Approval", "1.0.0", ["Commits validated", "Cumulative diff review", "Contracts rechecked", "Owners rechecked", "Tests verified", "Runtime evidence verified", "Regression hunt", "Issues created", "Known limits", "PO gates not run", "Verdict"], [...BLUEPRINTS, "execution-handoff"]),
+    artifact("Correction Blueprint", "1.0.0", ["Objective", "Verified baseline", "Problem model", "Cumulative audit scope", "Binding contracts", "Architecture / owners", "Implementation scope", "Files / interfaces", "Invariants", "Unchanged verified invariants", "Risks / traps", "Focused test matrix", "Cumulative revalidation matrix", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [...BLUEPRINTS, "execution-handoff"], true),
+    artifact("Workflow Request", "1.0.0", ["Question", "Context / evidence"], BLUEPRINTS),
+    artifact("Request Resume", "1.0.0", ["Applied answer", "Blueprint deviation"], ["workflow-request"]),
+    artifact("Blocker Report", "1.0.0", ["Finding", "Evidence", "Blocked note", "Issue reference", "Required predecessor work"], [...BLUEPRINTS, "execution-handoff"]),
   ],
   actors: [
     { id: "owner", name: "Product Owner", kind: "person", account: null, permissions: ["read", "execute", "administrator"] },
@@ -78,9 +93,14 @@ export function templateWorkflow(template: ProjectTemplate, statuses: readonly C
     states: template.taskStatuses.map((s, i) => ({
       id: s.id, name: s.name, initial: i === 0, terminal: s.closed, active: s.active, x: s.x, y: s.y, connectorStatus: statuses.find((c) => c.name === s.name)?.id ?? null,
     })),
-    transitions: template.transitions.map(({ from, to, ownerRequired }) => ({
-      id: `${from}--${to}`, from, to, effects: [], guards: ownerRequired ? [{ id: `${from}--${to}--owner`, pill: "owner-required", version: 1, params: {} }] : [],
+    transitions: template.transitions.map(({ from, to, ownerRequired, artifact }) => ({
+      id: `${from}--${to}`, from, to, effects: [],
+      guards: [
+        ownerRequired && { id: `${from}--${to}--owner`, pill: "owner-required", version: 1, params: {} as PillUse["params"] },
+        artifact !== null && { id: `${from}--${to}--artifact`, pill: "artifact-required", version: 1, params: { artifact } as PillUse["params"] },
+      ].filter((g) => g !== false),
     })),
+    artifacts: template.artifacts,
   };
 }
 

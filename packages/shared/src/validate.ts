@@ -55,6 +55,9 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
         else if (pill.params.some((p) => p.kind === "actor" && use.params[p.name] !== DEFAULT_ACTOR && !context.actors.includes(use.params[p.name]))) {
           report("error", "actor-unknown", `${pill.name} on ${label} points to an actor that left the project.`, target);
         }
+        else if (pill.params.some((p) => p.kind === "artifact" && !doc.artifacts.some((a) => a.id === use.params[p.name]))) {
+          report("error", "artifact-unknown", `${pill.name} on ${label} points to an artifact that does not exist.`, target);
+        }
         if (!context.capabilities.includes(pill.requires)) report("error", "capability-missing", `The Connector cannot run ${pill.name} (${pill.requires}).`, target);
       }
     }

@@ -19,6 +19,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] o token do agente já sai copiado, com botão de copiar e o comando pronto para o Claude Code (#35)
 - [ ] segredos e configuração tratados só pela UI, sem copiar para arquivo; o `.env` encolhe até o mínimo (decidido em 2026-12-12: token só como hash, senha do Taiga cifrada no #32; OAuth no futuro, `architecture.md` §15.5)
 - [ ] pensar o túnel do GPT, com o Taiga MCP anterior como guia (token próprio do GPT; as peças já existem no deploy, desligadas)
+- [ ] um NOMOS novo percebe que nada está configurado e abre num guia de configuração, como o Resume Matcher; para depois (#36)
 - [ ] este arquivo deixa de guardar trabalho: o que está aberto passa para o Taiga, pelo NOMOS, e o Taiga vira a fonte de verdade e de execução (#34)
 - [ ] com o Blueprint completo no card, agentes mais baratos escrevem o código, em paralelo quando os cards são independentes, e outro agente revisa; o Claude planeja, valida e sobe
 - [ ] usar o Taiga MCP anterior como guia, sem reinventar: o que funcionou lá é lido antes de desenhar cada card; dúvida se pergunta

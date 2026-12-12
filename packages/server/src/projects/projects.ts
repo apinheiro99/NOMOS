@@ -39,7 +39,7 @@ export interface ProjectSource {
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
   /** One write, status and owner together. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
-  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string }): Promise<void>;
+  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string }): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
