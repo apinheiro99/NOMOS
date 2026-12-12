@@ -8,7 +8,7 @@ test("the template that comes with NOMOS is valid and gives a workflow that can 
   assert.deepEqual(ProjectTemplate.parse(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
   const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
   const document = templateWorkflow(DEFAULT_TEMPLATE, statuses);
-  assert.deepEqual(validateWorkflow(document, { capabilities: ["work_item.read"], statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.deepEqual(validateWorkflow(document, { capabilities: ["work_item.read", "work_item.comment"], statuses: statuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "someone"));
   const ask = (stateId: string, toId: string, ownerId: string | null = "claude") => simulate(document, directory, { stateId, toId, ownerId, actorId: "claude", itemType: "task" }).decision;
   assert.deepEqual([ask("to-do", "in-progress"), ask("to-do", "in-progress", null), ask("to-do", "done"), ask("validation", "done"), ask("done", "to-do")], ["ALLOW", "DENY", "DENY", "ALLOW", "DENY"]);

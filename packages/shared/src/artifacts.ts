@@ -24,21 +24,19 @@ export const ArtifactModels = z.array(ArtifactModel).refine((list) => unique(lis
 export const ArtifactInput = z.object({
   model: z.string().trim().min(1).max(60).describe("The AI model you are, for example claude-opus-5-5"),
   effort: z.string().trim().min(1).max(30).describe("Your reasoning effort, for example High"),
-  sections: z.record(z.string(), z.string()).describe("Text of each section, by its exact name. Write None where there is nothing to say"),
+  sections: z.record(Name, z.string()).describe("Text of each section, by its exact name. Write None where there is nothing to say. A section the model does not have is written after the others"),
 });
 export type ArtifactInput = z.infer<typeof ArtifactInput>;
 
 /** An artifact that was written, as the next ones refer to it. */
 export type WrittenArtifact = { id: string; modelId: string; name: string; round: number };
 
-/** Null when the text has exactly what the model asks for. */
+/** Null when the text has what the model asks for. Sections it does not ask for are accepted. */
 export function artifactProblem(model: ArtifactModel, input: ArtifactInput | null): string | null {
   const title = `${model.name} ${model.version}`;
   if (!input) return `This move needs the artifact ${title}, with model, effort and the sections: ${model.sections.join(", ")}.`;
   const missing = model.sections.filter((s) => !input.sections[s]?.trim());
-  const extra = Object.keys(input.sections).filter((s) => !model.sections.includes(s));
-  const said = [missing.length > 0 && `misses: ${missing.join(", ")}`, extra.length > 0 && `does not have: ${extra.join(", ")}`].filter(Boolean);
-  return said.length === 0 ? null : `The artifact ${title} ${said.join(". It ")}.`;
+  return missing.length === 0 ? null : `The artifact ${title} misses: ${missing.join(", ")}.`;
 }
 
 /** The text that goes to the item, and how the next artifacts will refer to it. `written` are the ones the item already has, oldest first. */
@@ -51,7 +49,7 @@ export function writeArtifact(model: ArtifactModel, input: ArtifactInput, move: 
     ...answered.map((w) => `${w.name}: ${w.id}`),
   ];
   return {
-    text: [header.join("\n"), ...model.sections.map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
+    text: [header.join("\n"), ...[...model.sections, ...Object.keys(input.sections).filter((s) => !model.sections.includes(s))].filter((s) => input.sections[s].trim()).map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
     artifact: { id: move.id, modelId: model.id, name: model.name, round },
   };
 }

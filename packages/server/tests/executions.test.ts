@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type pg from "pg";
+import { DEFAULT_TEMPLATE, type ArtifactInput } from "@nomos/shared";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createExecutions } from "../dist/executions/executions.js";
@@ -9,10 +10,17 @@ import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
+/** What an agent writes for a model of the template: every section it asks for. */
+const fill = (id: string, without: string[] = []): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_TEMPLATE.artifacts.find((a) => a.id === id)!.sections.filter((s) => !without.includes(s)).map((s) => [s, `text of ${s}`])) });
+const BLUEPRINT = fill("implementation-blueprint");
+
 /** A governed project with Tasks #1 to #3 in To Do, the first two with an owner. */
 async function governed(pool: pg.Pool) {
   await migrate(pool);
-  const { tables, client } = memoryTaiga();
+  const { tables, client: memory } = memoryTaiga();
+  const patches: Record<string, unknown>[] = [];
+  const taiga = memory as unknown as { patch: (path: string, body: object) => Promise<unknown> };
+  const client = { ...taiga, patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
   const real = taigaProjectSource(async () => client);
   const state = { writes: 0, move: real.moveTask };
   const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); } };
@@ -21,11 +29,18 @@ async function governed(pool: pg.Pool) {
   await use.activations.activate(id, 1, 1, "a", "test");
   const status = (name: string) => tables["task-statuses"].find((s) => s.name === name)!.id;
   tables.tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: status("To Do"), assigned_to_extra_info: ref < 3 ? { username: "owner" } : null }));
-  const stateOf = (ref: number) => tables["task-statuses"].find((s) => s.id === Number(tables.tasks[ref - 1].status))?.name;
+  const stateOf = (ref: number) => tables["task-statuses"].find((s) => s.id === Number(tables.tasks[ref - 1]?.status))?.name;
+  patches.length = 0;
   let key = 0;
-  const move = (item: number, to: string, k = `m${++key}`, executions = use.executions) => executions.execute(id, { item, to, actor: "Claude" }, k);
+  const slug = (name?: string) => name?.toLowerCase().replaceAll(" ", "-");
+  /** Sends the artifact the move asks for, unless told which. */
+  const send = (item: number, to: string, k: string, artifact?: ArtifactInput, executions = use.executions) => executions.execute(id, { item, to, actor: "Claude", artifact }, k);
+  const move = (item: number, to: string, k = `m${++key}`, executions = use.executions) => {
+    const model = DEFAULT_TEMPLATE.transitions.find((t) => t.from === slug(stateOf(item)) && t.to === slug(to))?.artifact;
+    return send(item, to, k, model ? fill(model) : undefined, executions);
+  };
   const open = async () => (await pool.query("SELECT status FROM transition_executions ORDER BY id")).rows.map((r) => r.status);
-  return { id, use, source, real, state, tables, status, stateOf, move, open };
+  return { id, use, source, real, state, tables, status, stateOf, move, send, open, patches };
 }
 
 test("a move is written once, and what the workflow forbids is never written", needsDatabase, () => withDatabase(async (pool) => {
@@ -101,7 +116,7 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
 test("through MCP an agent does only what its permissions say, and never in the name of a person", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, state, stateOf } = await governed(pool);
   const call = await mcpCaller(use);
-  const move = (actor: string) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor, idempotency_key: actor });
+  const move = (actor: string) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor, idempotency_key: actor, artifact: BLUEPRINT });
   const allow = async (name: string, permissions: ("read" | "execute" | "administrator")[]) => {
     const { revision, ...directory } = await use.actors.get(id);
     await use.actors.save(id, { ...directory, actors: directory.actors.map((a) => (a.name === name ? { ...a, permissions } : a)) }, revision, "test");
@@ -136,7 +151,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
 test("an agent with its own token acts as itself, and cannot pass as another", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, state, stateOf } = await governed(pool);
   const call = await mcpCaller(use, "claude");
-  const move = (args: object) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", idempotency_key: JSON.stringify(args), ...args });
+  const move = (args: object) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", idempotency_key: JSON.stringify(args), artifact: BLUEPRINT, ...args });
 
   for (const actor of ["GPT", "Product Owner"]) assert.ok(["not-you", "not-an-agent"].includes((await move({ actor })).code), actor);
   assert.equal(state.writes, 0);
@@ -148,4 +163,61 @@ test("an agent with its own token acts as itself, and cannot pass as another", n
 
   assert.equal((await (await mcpCaller(use, "Stranger"))("nomos_execute_transition", { project_id: id, item: 1, to: "Validation", idempotency_key: "s" })).code, "unknown-actor");
   assert.equal((await (await mcpCaller(use))("nomos_execute_transition", { project_id: id, item: 1, to: "Validation", idempotency_key: "n" })).code, "actor-required");
+}));
+
+test("a move that asks for an artifact is refused without it, and with it is one write that carries the status and the comment", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, stateOf, status: statusOf, open, send, patches } = await governed(pool);
+  const shown = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions;
+  const model = DEFAULT_TEMPLATE.artifacts[0];
+  assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections } });
+  assert.equal(shown.find((t) => t.to === "Cancelled")?.artifact, undefined);
+
+  const none = await send(1, "In Progress", "none");
+  assert.deepEqual([none.decision, none.artifact], ["DENY", undefined]);
+  assert.match(none.reason, /needs the artifact Implementation Blueprint/);
+  const short = await send(1, "In Progress", "short", fill(model.id, ["Objective", "Stop condition"]));
+  assert.match(short.reason, /misses: Objective, Stop condition/);
+  assert.deepEqual([state.writes, stateOf(1), await open()], [0, "To Do", []]);
+
+  const moved = await send(1, "In Progress", "full", { ...BLUEPRINT, sections: { ...BLUEPRINT.sections, "Own note": "extra" } });
+  assert.deepEqual([moved.decision, moved.artifact?.modelId, moved.artifact?.round, moved.artifact?.id.length], ["ALLOW", model.id, 1, 36]);
+  assert.deepEqual(await send(1, "In Progress", "full"), moved);
+  assert.equal(state.writes, 1);
+  assert.equal(patches.length, 1);
+  const { comment, status } = patches[0] as { comment: string; status: number };
+  assert.equal(status, statusOf("In Progress"));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.1.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.ok(comment.endsWith("**Own note**\nextra"));
+
+  // The text is only in the Connector.
+  const stored = JSON.stringify((await pool.query("SELECT answer, artifact FROM transition_executions")).rows) + JSON.stringify(await use.audit.list(id, {}));
+  assert.ok(!stored.includes("text of Objective"));
+  assert.deepEqual((await pool.query("SELECT artifact FROM transition_executions")).rows[0].artifact, moved.artifact);
+}));
+
+test("the second round is numbered 2, and each artifact answers the ones of the round that is open", needsDatabase, () => withDatabase(async (pool) => {
+  const { move, patches } = await governed(pool);
+  const ids = [(await move(1, "In Progress")).artifact!.id];
+  ids.push((await move(1, "Validation")).artifact!.id);
+  const again = await move(1, "In Progress");
+  assert.equal(again.artifact?.round, 2);
+  const last = await move(1, "Validation");
+  assert.equal(last.artifact?.round, 2);
+  const comments = patches.map((p) => p.comment as string);
+  assert.match(comments[1], new RegExp(`Round: 1\nImplementation Blueprint: ${ids[0]}\n`));
+  assert.match(comments[2], new RegExp(`Round: 2\nImplementation Blueprint: ${ids[0]}\nExecution Handoff: ${ids[1]}\n`));
+  assert.match(comments[3], new RegExp(`Round: 2\nCorrection Blueprint: ${again.artifact!.id}\n`));
+}));
+
+test("a write settled later keeps its artifact and counts for the next round", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, source, real, state, stateOf, open, move, patches } = await governed(pool);
+  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  assert.equal((await move(1, "In Progress", "lost", createExecutions(pool, source, use, 50))).decision, "UNCERTAIN");
+  state.move = real.moveTask;
+  const { artifact } = (await pool.query("SELECT artifact FROM transition_executions")).rows[0];
+  assert.equal(artifact.modelId, "implementation-blueprint");
+  assert.equal((await move(1, "Validation")).artifact?.round, 1);
+  assert.deepEqual(await open(), ["SUCCEEDED", "SUCCEEDED"]);
+  assert.equal(stateOf(1), "Validation");
+  assert.match(patches[1].comment as string, new RegExp(`Round: 1\nImplementation Blueprint: ${artifact.id}\n`));
 }));

@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { DEFAULT_ACTOR, simulate, type Actor, type ActorDirectory, type Simulation, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { DEFAULT_ACTOR, requiredArtifact, simulate, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -8,9 +8,9 @@ import type { ConnectorTask, ProjectSource, createProjects } from "../projects/p
 import type { Workflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors> };
-type Request = { item: number; to: string; actor: string };
+type Request = { item: number; to: string; actor: string; artifact?: ArtifactInput };
 /** UNCERTAIN: the Connector did not say whether it wrote. It must not be repeated. */
-export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decision: "ALLOW" | "DENY" | "UNCERTAIN"; item: number; from: string; to: string; workflowVersion: number; destinations: string[]; steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
+export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decision: "ALLOW" | "DENY" | "UNCERTAIN"; item: number; from: string; to: string; workflowVersion: number; destinations: string[]; artifact?: WrittenArtifact; steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
 type Open = { id: string; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; settled: boolean };
 
 const WRITE_LIMIT_MS = 15_000;
@@ -37,8 +37,8 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     if (!state) throw new Problem(409, "unknown-state", "The item is outside the workflow", `Task #${task.ref} is in a status that no State of the active workflow maps to. Move it in the Connector, or map the status.`);
     return state;
   };
-  const judge = (document: WorkflowDocument, directory: ActorDirectory, task: ConnectorTask, from: WorkflowState, to: WorkflowState, actor: Actor) =>
-    simulate(document, directory, { stateId: from.id, toId: to.id, actorId: actor.id, itemType: "task", ownerId: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.id ?? task.owner });
+  const judge = (document: WorkflowDocument, directory: ActorDirectory, task: ConnectorTask, from: WorkflowState, to: WorkflowState, actor: Actor, artifact?: ArtifactInput | null) =>
+    simulate(document, directory, { stateId: from.id, toId: to.id, actorId: actor.id, itemType: "task", ownerId: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.id ?? task.owner, artifact });
 
   /** Null when the move keeps the limit. A limit already broken from outside may stay as it is, never get worse. */
   function overLimit(document: WorkflowDocument, tasks: ConnectorTask[], open: Open[], from: WorkflowState, to: WorkflowState): string | null {
@@ -85,12 +85,13 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
         transitions: destinationsOf(document, from.id).map((to) => {
           const { decision, reason } = judge(document, directory, task, from, to, who);
           const full = decision === "ALLOW" ? overLimit(document, tasks, [], from, to) : null;
-          return full ? { to: to.name, decision: "DENY", reason: full } : { to: to.name, decision, reason };
+          const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
+          return { to: to.name, ...(full ? { decision: "DENY", reason: full } : { decision, reason }), ...(model && { artifact: { name: model.name, version: model.version, sections: model.sections } }) };
         }),
       };
     },
 
-    async execute(projectId: string, { item, to: wanted, actor }: Request, key: string | undefined): Promise<ExecutionAnswer> {
+    async execute(projectId: string, { item, to: wanted, actor, artifact }: Request, key: string | undefined): Promise<ExecutionAnswer> {
       if (!key || key.length > 200) throw idempotencyKeyRequired();
       const { id } = await projects.get(projectId);
       try {
@@ -102,7 +103,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
           const task = find(tasks, item), from = stateOf(document, task);
           const to = pick(document.states, wanted, "state"), who = pick(directory.actors, actor, "actor");
-          const verdict = judge(document, directory, task, from, to, who);
+          const verdict = judge(document, directory, task, from, to, who, artifact ?? null);
           const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
             ({ decision, reason, item, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
           const passed = verdict.steps.filter((s) => s.outcome !== "planned") as ExecutionAnswer["steps"];
@@ -118,16 +119,24 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
           const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
           const assignee = transition.effects.filter((e) => e.pill === "assign-actor").map((e) => (e.params.actor === DEFAULT_ACTOR ? directory.defaults.task : e.params.actor)).map((a) => directory.actors.find((x) => x.id === a)!).at(-1);
+          const model = requiredArtifact(document, transition);
+          let written: ReturnType<typeof writeArtifact> | undefined;
+          if (model) {
+            // The ones the item already has, oldest first. A reconciled write counts too: its row kept the reference.
+            const before = (await client.query<{ artifact: WrittenArtifact }>("SELECT artifact FROM transition_executions WHERE project_id = $1 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item])).rows.map((r) => r.artifact);
+            const { rows: [{ uuid }] } = await client.query<{ uuid: string }>("SELECT uuidv7() AS uuid");
+            written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author: who.name, written: before });
+          }
           const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector and settles it.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
           const { rows } = await client.query<{ id: string }>(
-            `INSERT INTO transition_executions (project_id, idempotency_key, workflow_version, actor, item_ref, item_version, from_state, to_state, to_status, answer)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-            [id, key, number, who.name, item, task.version, from.name, to.name, to.connectorStatus, JSON.stringify(unknown)]);
+            `INSERT INTO transition_executions (project_id, idempotency_key, workflow_version, actor, item_ref, item_version, from_state, to_state, to_status, answer, artifact)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+            [id, key, number, who.name, item, task.version, from.name, to.name, to.connectorStatus, JSON.stringify(unknown), written && JSON.stringify(written.artifact)]);
 
           let timer: NodeJS.Timeout | undefined;
           const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), writeLimitMs); });
           try {
-            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account }), limit]);
+            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account, comment: written?.text }), limit]);
           } catch (error) {
             const { status = 0, message } = error as Error & { status?: number };
             process.stderr.write(`nomos executions: ${source.name} did not move #${item}: ${message}\n`);
@@ -140,7 +149,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           } finally {
             clearTimeout(timer);
           }
-          const done = answer("ALLOW", verdict.reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : [])]);
+          const done = { ...answer("ALLOW", verdict.reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : [])]), ...(written && { artifact: written.artifact }) };
           await settle(client, id, rows[0].id, "SUCCEEDED", { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) }, who.name);
           return { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) };
         });

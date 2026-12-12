@@ -56,7 +56,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     calls[name] = await connect(token);
   }
   const [claudeCall, gpt] = [calls.Claude, calls.GPT];
-  let project = { id: "", connectorProject: "" }, taiga = 0, task: Task, inProgress = 0;
+  let project = { id: "", connectorProject: "" }, taiga = 0, task: Task, inProgress = 0, todo = 0;
 
   await t.test("Claude creates a project from the template and activates version 1", async () => {
     project = await ok(claudeCall, "nomos_create_project", { name: `E2E ${number} agent`, start: "template", idempotency_key: `e2e-${number}-agent` });
@@ -72,6 +72,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const now = await ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id, version: 2 });
     assert.deepEqual([now.number, now.status, now.document.settings.maxActiveTasks], [2, "active", max]);
     inProgress = Number(now.document.states.find((s) => s.name === "In Progress")!.connectorStatus);
+    todo = Number(now.document.states.find((s) => s.name === "To Do")!.connectorStatus);
   });
 
   await t.test("Claude saves the actors with one more person and reads them back", async () => {
@@ -94,9 +95,19 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     taiga = Number(full.connectorProject);
     const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
     task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, assigned_to: me.id });
-    const move = await ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-move` });
-    assert.equal(move.decision, "ALLOW");
+    const move = (key: string, artifact?: unknown) => ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-${key}`, artifact });
+    // To Do → In Progress asks for an Implementation Blueprint.
+    assert.equal((await move("no-artifact")).decision, "DENY");
+    assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, todo);
+    const shown = await ok<{ transitions: { to: string; artifact?: { name: string; sections: string[] } }[] }>(claudeCall, "nomos_get_transitions", { project_id: project.id, item: task.ref, actor: "Claude" });
+    const asked = shown.transitions.find((x) => x.to === "In Progress")!.artifact!;
+    assert.equal(asked.name, "Implementation Blueprint");
+    const allowed = await move("move", { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) });
+    assert.equal(allowed.decision, "ALLOW");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
+    const history = await ok<{ comment?: string }[]>(claudeCall, "taiga_task_history", { id: task.id });
+    const comment = history.find((h) => h.comment?.includes("Schema: Implementation Blueprint"))?.comment ?? "";
+    for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.1.0", "Round: 1"]) assert.ok(comment.includes(line), line);
   });
 
   await t.test("a move the workflow does not have is denied, and the status cannot be changed around it", async () => {

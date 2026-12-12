@@ -13,7 +13,7 @@ export type ProjectData = {
   drift: Drift | null;
 };
 
-export const CAPABILITIES = ["work_item.read", "work_item.assign", "workflow.status"];
+export const CAPABILITIES = ["work_item.read", "work_item.assign", "work_item.comment", "workflow.status"];
 
 export const SYSTEM: SystemStatus = {
   database: { status: "ok", detail: "Example data in memory" },
@@ -48,6 +48,7 @@ const at = (day: number, minute = 0) => new Date(START + day * DAY + minute * 60
 
 const gptOnly: WorkflowDocument = {
   ...emptyWorkflow(),
+  artifacts: [{ id: "blueprint", name: "Blueprint", version: "1.0.0", startsRound: true, answers: [], sections: ["Objective"] }],
   states: [
     state("todo", "To Do", 40, 160, { initial: true }),
     state("progress", "In Progress", 280, 160, { active: true }),

@@ -162,6 +162,8 @@ EFFECTS
 
 Each pill has a stable ID, typed parameters, capability requirements, versioned implementation and tests.
 
+The guard Artifact Required asks whoever moves a work item for a typed artifact (a model of the workflow, with named sections). NOMOS checks it and writes it as a comment of the work item in the same write that moves it.
+
 **Configuration composes behavior. Configuration does not invent behavior.**
 
 ---

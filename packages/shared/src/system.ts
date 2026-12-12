@@ -8,6 +8,7 @@ export type BuildInfo = z.infer<typeof BuildInfo>;
 export const CAPABILITY_LABELS: Readonly<Record<string, string>> = {
   "work_item.read": "Read work items",
   "work_item.assign": "Assign work items",
+  "work_item.comment": "Comment on work items",
   "workflow.status": "Create and rename statuses",
   "work_item.conditional_update": "Conditional updates",
 };
