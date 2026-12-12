@@ -1,7 +1,6 @@
 # CI contract: every push runs the full validate stage. Everything after it runs only on the default branch.
 # Delivery: one release goes through staging, its gate and its E2E before production; production changes by itself, only the rollback is manual.
-# The jobs that touch a host exist only while the project variable NOMOS_DEPLOY_ENABLED is "1" (it must not be scoped to an environment, because
-# rules are evaluated before a job has one). README, "Delivery pipeline", lists the other variables.
+# README, "Delivery pipeline", lists the variables that the jobs of a host need.
 # Tag contract: vYYYY.MM.NNNNNN[-fail], written only by default-branch pipelines on the tested commit.
 # GitLab requirement: allow CI_JOB_TOKEN to push to this same repository.
 # GitHub publication: after a green default-branch pipeline, "Publish GitHub" pushes the exact tested commit and its green tag using
@@ -242,7 +241,7 @@ ci-tag-red:
   rules:
     - if: '$CI_COMMIT_TAG'
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_DEPLOY_ENABLED == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
 .staging:
   extends: .delivery
@@ -339,7 +338,7 @@ ci-tag-red:
   rules:
     - if: '$CI_COMMIT_TAG'
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_DEPLOY_ENABLED == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: manual
       allow_failure: true
   script:
