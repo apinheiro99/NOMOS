@@ -1330,6 +1330,14 @@ nomos-private/  # credenciais, configuração privada, dados persistentes/ops
 
 A localização física final é decisão de deploy posterior.
 
+Credenciais são tratadas pela UI, sem copiar para arquivo:
+
+- token MCP de um agente: criado em Config, já copiado e mostrado uma vez; o banco guarda só o hash, porque a UI não tem login e um token legível ficaria exposto a quem alcança a tela;
+- senha que o NOMOS usa para entrar em outro sistema (Taiga): guardada cifrada, com a chave fora do banco (#32);
+- `.env` do host: encolhe até a senha do banco e essa chave.
+
+**Futuro (pedido do André em 2026-12-12): autorização OAuth do MCP.** O agente pede acesso, o NOMOS abre a tela e a pessoa clica em Aprovar, sem token para copiar. Exige login de pessoa na UI. Fica fora até ser pedido.
+
 ---
 
 ## 15.6 Verificação de efeitos externos
