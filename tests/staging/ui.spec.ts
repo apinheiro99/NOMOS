@@ -28,6 +28,8 @@ test.describe("with a real Taiga", () => {
     await expect(page.getByText("Taiga connected")).toBeVisible();
     await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
+    const watcher = await page.context().newPage();
+    await watcher.goto("/#/projects");
     await page.goto("/#/projects");
     await page.getByRole("button", { name: "New project" }).first().click();
     const dialog = page.getByRole("dialog", { name: "New project" });
@@ -41,6 +43,9 @@ test.describe("with a real Taiga", () => {
     await page.getByRole("button", { name: "Activate", exact: true }).click();
     await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
     await expect(page.getByText("Active v1")).toBeVisible();
+    // The second page was never touched: it follows by itself.
+    await expect(watcher.getByRole("listitem").filter({ hasText: name }).getByText("v1 active")).toBeVisible({ timeout: 20_000 });
+    await watcher.close();
 
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
     await expect(page.getByText(/activated/i).first()).toBeVisible();

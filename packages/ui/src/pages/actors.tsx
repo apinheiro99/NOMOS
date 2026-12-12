@@ -27,7 +27,8 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const [removing, setRemoving] = useState<Actor | null>(null);
   const save = useMutation({
     mutationFn: (next: ActorDirectory) => api.actors.save(project.id, next),
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      await queries.cancelQueries({ queryKey: keys.actors(project.id) });
       queries.setQueryData(keys.actors(project.id), saved);
       void queries.invalidateQueries({ queryKey: keys.audit(project.id) });
       setEditing(null);

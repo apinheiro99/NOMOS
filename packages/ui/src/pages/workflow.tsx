@@ -16,8 +16,10 @@ export function Workflow({ project }: { project: Project }) {
   const actors = useActors(project.id);
   const [opening, setOpening] = useState(0);
   const key = keys.versions(project.id);
-  const store = (saved: WorkflowVersion) =>
+  const store = async (saved: WorkflowVersion) => {
+    await queries.cancelQueries({ queryKey: key });
     queries.setQueryData<WorkflowVersion[]>(key, (list = []) => [saved, ...list.filter((v) => v.number !== saved.number)].sort((a, b) => b.number - a.number));
+  };
 
   return (
     <Loaded query={versions}>{(list) => (
