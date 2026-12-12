@@ -77,6 +77,23 @@ test("the template in the database wins over the one that ships with NOMOS", nee
   assert.deepEqual(tables.memberships.map((m) => [m.username, m.role]), [["claude-code", tables.roles.find((r) => r.name === "Claude")?.id]]);
 }));
 
+test("an existing project is brought to the template only after a dry run says what changes", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, tables, client } = memoryTaiga();
+  const old = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const { id } = await use.projects.create({ name: "Old", start: "import", connectorProject: String(old.id) }, "k", "test");
+  const before = state.writes;
+  const preview = await use.projects.applyTemplate(id, { dryRun: true }, "test");
+  assert.equal(state.writes, before);
+  for (const change of ["kanban: turn on", "task-statuses: rename New to To Do", "epic-statuses: create Archived"]) assert.ok(preview.changes.includes(change), change);
+  const applied = await use.projects.applyTemplate(id, { dryRun: false }, "test");
+  assert.deepEqual([applied.ok, applied.failures], [true, []]);
+  assert.deepEqual((await use.projects.get(id)).statuses.map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
+  assert.equal(tables.projects[0].is_epics_activated, true);
+  assert.deepEqual((await use.projects.applyTemplate(id, { dryRun: true }, "test")).changes, []);
+}));
+
 test("a status that still holds cards blocks the template until somebody says where they go", async () => {
   const { state, tables, client } = memoryTaiga();
   const { id } = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });

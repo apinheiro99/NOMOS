@@ -1,11 +1,25 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { NewProject, Project, emptyDirectory, firstWorkflow, templateDirectory, templateWorkflow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
 import type { Templates } from "../templates/templates.js";
 import { insertDraft } from "../workflows/workflows.js";
+
+export const TemplateRemap = z.record(z.string(), z.record(z.string(), z.string()));
+export type TemplateRemap = z.infer<typeof TemplateRemap>;
+
+/** What applying the template to an existing project changes, or would change. */
+export interface TemplateReport {
+  /** False when something blocks it: then nothing was written. */
+  ok: boolean;
+  changes: string[];
+  /** Values that still hold cards, and how many. Say where the cards go to continue. */
+  blockers: { list: string; value: string; cards: number }[];
+  failures: string[];
+}
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
@@ -18,6 +32,8 @@ export interface ProjectSource {
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
   /** A new project of the Connector, already like the template. When it fails it leaves nothing behind. */
   create(name: string, template: ProjectTemplate): Promise<ConnectorProject>;
+  /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
+  applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
@@ -65,6 +81,25 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
       const taken = new Set(rows.map((r) => r.id));
       return all.filter((p) => !taken.has(p.id));
+    },
+
+    /** A dry run only reports. Members and actors stay as they are: they belong to the project. */
+    async applyTemplate(id: string, options: { dryRun: boolean; remap?: TemplateRemap }, author: string): Promise<TemplateReport> {
+      const { connectorProject } = await this.get(id);
+      const { template } = await templates.get();
+      const report = await ask(() => source.applyTemplate(connectorProject, template, options));
+      if (options.dryRun || report.blockers.length > 0) return report;
+      const statuses = await ask(() => source.statuses(connectorProject));
+      const client = await pool.connect();
+      try {
+        await withTransaction(client, async () => {
+          await client.query("UPDATE connector_bindings SET statuses = $2 WHERE project_id::text = $1", [id, JSON.stringify(statuses)]);
+          await recordEvent(client, id, { actor: author, type: "configuration", summary: "Template applied to the Connector project", workflowVersion: null, steps: [{ name: "Connector", outcome: report.ok ? "done" : "fail", detail: [...report.changes, ...report.failures].join(". ") || "Nothing to change." }] });
+        });
+      } finally {
+        client.release();
+      }
+      return report;
     },
 
     async create(input: unknown, idempotencyKey: string | undefined, author: string): Promise<Project> {

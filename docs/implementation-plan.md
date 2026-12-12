@@ -35,7 +35,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] New project: opção "a partir do padrão" (em dev)
 - [x] Config: área para editar o padrão (em dev)
 - [x] provado em dev num Taiga 6 descartável: módulos, listas, membros e UUIDv7; repetir não muda nada
-- [ ] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
+- [x] provado no staging (E2E cria um projeto pelo padrão e ativa o fluxo)
 - [ ] em produção, com as contas dos agentes preenchidas no padrão
 
 **Depois, nesta ordem**
