@@ -379,7 +379,8 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 A host needs Docker with Compose, Node 24 and a deploy user that can run Docker. Under its deploy root:
 
 ```text
-private/.env            mode 600, from .env.example; the rest of private/ is created by the deploy
+nomos-private/.env      mode 600, from .env.example. Everything that must survive is in nomos-private/: the deploy
+                        adds the database and its backups. Never a part of this repository or of an image
 bin/tunnel-client       only with the tunnel
 tunnel/                 only with the tunnel: tunnel-client.yaml and key, readable by uid 1000
 ```
@@ -391,11 +392,13 @@ GitLab variables, one set for each of the environments `staging` and `production
 | `NOMOS_DEPLOY_HOST`, `NOMOS_DEPLOY_USER`, `NOMOS_DEPLOY_ROOT` | where to deploy |
 | `NOMOS_DEPLOY_SSH_KEY_B64` | private key of the deploy user, base64, masked |
 | `NOMOS_DEPLOY_KNOWN_HOSTS` | type File: the pinned host key |
-| `NOMOS_PRIVATE_PATH` | absolute path of `private/` |
+| `NOMOS_PRIVATE_PATH` | absolute path of `nomos-private/` |
 | `NOMOS_BIND` | host address that publishes port 8800 |
 | `NOMOS_ADMIN_ALLOW_FROM` | networks that may open the UI; behind a reverse proxy, the address of the proxy; in staging also the runners |
 | `NOMOS_ALLOWED_HOSTS` | host names browsers use, such as the one of the reverse proxy |
 | `NOMOS_TUNNEL` | `on` to run the MCP tunnel; off by default |
+
+The staging E2E installs a disposable Taiga beside the server, imports and activates a project in it, and removes it. In the `.env` of staging, point to it: `TAIGA_URL=http://nomos-taiga:8000`, `TAIGA_USERNAME=nomos`, `TAIGA_PASSWORD=disposable`.
 
 `NOMOS_DEPLOY_ENABLED=1`, for all environments, turns the deploy jobs on. Until then the pipeline ends at the release.
 

@@ -196,6 +196,18 @@ test("remote deploy: a missing variable stops before anything is sent; rollback 
   assert.throws(() => parseRequest(["deploy", "--evidence", "x"]), /usage/);
 });
 
+test("remote deploy: the test Taiga needs only the SSH variables, starts from nothing and is removed with its data", () => {
+  const ssh = { ...sshEnv, NOMOS_PRIVATE_PATH: "", NOMOS_BIND: "", NOMOS_ADMIN_ALLOW_FROM: "" };
+  const up = sshRecorder();
+  assert.equal(remoteDeploy(parseRequest(["test-taiga-up", "--project", "8123"]), ssh, up.run), 0);
+  assert.match(up.remote[2], /compose\.test-taiga\.yaml down -v && NOMOS_E2E_PROJECT=8123 docker compose -p nomos-taiga .* up -d --wait$/);
+  const down = sshRecorder();
+  assert.equal(remoteDeploy(parseRequest(["test-taiga-down"]), ssh, down.run), 0);
+  assert.match(down.remote[2], /compose\.test-taiga\.yaml down -v$/);
+  assert.throws(() => parseRequest(["test-taiga-up", "--project", "1; reboot"]), /usage/);
+  assert.throws(() => parseRequest(["test-taiga-up"]), /usage/);
+});
+
 test("remote deploy: a target that exits 0 without a result is a failure", () => {
   assert.throws(() => remoteDeploy({ command: "rollback", evidence: "unused" }, sshEnv, sshRecorder(0, "").run), /without a deployment result/);
 });

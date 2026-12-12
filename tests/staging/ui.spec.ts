@@ -7,3 +7,28 @@ test("the UI opens, the menu navigates and the version is the one of this pipeli
   await expect(page.getByRole("heading", { level: 1, name: "System" })).toBeVisible();
   await expect(page.getByLabel("Server version")).toHaveText(process.env.NOMOS_EXPECTED_BUILD!);
 });
+
+// The whole path of a first project, against the disposable Taiga that this job installed (deploy/prod/compose.test-taiga.yaml).
+test.describe("with a real Taiga", () => {
+  // The project can be connected only once, so a second try would fail for another reason.
+  test.describe.configure({ retries: 0 });
+
+  test("a Taiga project is imported, its workflow is activated and the history tells it", async ({ page }) => {
+    const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
+    await page.goto("/#/projects");
+    await page.getByRole("button", { name: "New project" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "New project" });
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByLabel("Connector project").selectOption({ label: name });
+    await dialog.getByRole("button", { name: "Create project" }).click();
+
+    await expect(page.getByText("Draft v1")).toBeVisible();
+    for (const status of ["New", "In progress", "Ready for test", "Closed", "Needs Info"]) await expect(page.getByRole("group", { name: status }).or(page.getByText(status, { exact: true })).first()).toBeVisible();
+    await page.getByRole("button", { name: "Activate", exact: true }).click();
+    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
+    await expect(page.getByText("Active v1")).toBeVisible();
+
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
+    await expect(page.getByText(/activated/i).first()).toBeVisible();
+  });
+});

@@ -1,0 +1,86 @@
+# A disposable Taiga, so that the E2E of staging never touches a real one. The Staging E2E job installs it beside the stack and removes it at the end:
+#   NOMOS_E2E_PROJECT=<number> docker compose -p nomos-taiga -f deploy/prod/compose.test-taiga.yaml up -d --wait      (and: down -v)
+# It starts with one account and one project, "E2E <number>". It publishes no port and keeps its data in memory, which is why its password can be
+# written here. NOMOS only uses the API, so there is no front end, queue or worker.
+# The .env of staging points to it: TAIGA_URL=http://nomos-taiga:8000, TAIGA_USERNAME=nomos, TAIGA_PASSWORD=disposable.
+x-service: &service
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  nomos-taiga:
+    <<: *service
+    container_name: ${NOMOS_STACK:-nomos}-taiga
+    image: taigaio/taiga-back@sha256:4beed8f62c9ffbbcea824aa01c48fa72a2c2f713be6732e2ee37d2e777843f51
+    init: true
+    user: taiga
+    depends_on:
+      nomos-taiga-postgres: { condition: service_healthy }
+    environment:
+      DJANGO_SETTINGS_MODULE: settings.nomos
+      POSTGRES_DB: taiga
+      POSTGRES_USER: taiga
+      POSTGRES_PASSWORD: disposable
+      POSTGRES_HOST: nomos-taiga-postgres
+      TAIGA_SECRET_KEY: disposable
+      TAIGA_SITES_SCHEME: http
+      TAIGA_SITES_DOMAIN: nomos-taiga:8000
+      CELERY_ENABLED: "False"
+      WEBHOOKS_ENABLED: "False"
+      ENABLE_TELEMETRY: "False"
+      NOMOS_E2E_PROJECT: ${NOMOS_E2E_PROJECT:-1}
+    # The entrypoint of the image needs root and spends minutes changing the owner of files that nobody writes.
+    entrypoint:
+      - sh
+      - -c
+      - "python manage.py migrate -v 0 && python manage.py loaddata initial_project_templates && python manage.py shell -c \"exec(open('seed.py').read())\" && exec gunicorn taiga.wsgi --bind 0.0.0.0:8000 --workers 2 --worker-tmp-dir /dev/shm"
+    configs:
+      - { source: settings, target: /taiga-back/settings/nomos.py }
+      - { source: seed, target: /taiga-back/seed.py }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/v1/stats/discover', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    networks: [default, nomos]
+
+  nomos-taiga-postgres:
+    <<: *service
+    container_name: ${NOMOS_STACK:-nomos}-taiga-postgres
+    image: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment:
+      POSTGRES_USER: taiga
+      POSTGRES_PASSWORD: disposable
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, taiga]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+networks:
+  default:
+    internal: true
+  # The network of the running NOMOS stack.
+  nomos:
+    external: true
+    name: ${NOMOS_STACK:-nomos}_default
+
+configs:
+  settings:
+    content: |
+      from .config import *
+      # The default of this image needs a RabbitMQ server.
+      EVENTS_PUSH_BACKEND = "taiga.events.backends.postgresql.EventsPushBackend"
+      EVENTS_PUSH_BACKEND_OPTIONS = {}
+  seed:
+    content: |
+      import os
+      from django.contrib.auth import get_user_model
+      from taiga.projects.models import Project, ProjectTemplate
+      user = get_user_model().objects.create_user("nomos", "nomos@example.com", "disposable", full_name="NOMOS")
+      # NOMOS outlives this Taiga and remembers projects by id, so every installation needs an id of its own.
+      number = int(os.environ["NOMOS_E2E_PROJECT"])
+      project = Project.objects.create(id=number, name=f"E2E {number}", description="NOMOS E2E", owner=user, creation_template=ProjectTemplate.objects.get(slug="scrum"))
+      assert project.memberships.filter(user=user).exists()

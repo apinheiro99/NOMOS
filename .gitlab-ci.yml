@@ -307,7 +307,12 @@ ci-tag-red:
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
     - export NOMOS_STAGING_URL="http://$NOMOS_DEPLOY_HOST:8800"
     - export NOMOS_EXPECTED_BUILD="$(node -p 'JSON.parse(require("fs").readFileSync("release/manifest.json","utf8")).buildId')"
+    - export NOMOS_E2E_PROJECT="$CI_JOB_ID"
+    - node scripts/git-ci/remote-deploy.ts test-taiga-up --project "$NOMOS_E2E_PROJECT"
     - npm run test:staging
+  # Runs after a failure too. Job-long, so that no other pipeline finds or removes this Taiga.
+  after_script:
+    - node scripts/git-ci/remote-deploy.ts test-taiga-down
   artifacts:
     when: on_failure
     expire_in: 14 days
