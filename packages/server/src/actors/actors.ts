@@ -1,0 +1,32 @@
+import type pg from "pg";
+import { ActorDirectory } from "@nomos/shared";
+import { recordEvent } from "../audit/audit.js";
+import { withTransaction } from "../db/project-lock.js";
+import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
+
+export const createActors = (pool: pg.Pool) => ({
+  async get(projectId: string): Promise<ActorDirectory> {
+    const { rows } = await pool.query("SELECT revision, directory FROM actor_directories WHERE project_id::text = $1", [projectId]);
+    if (rows.length === 0) throw projectNotFound();
+    return ActorDirectory.parse({ ...rows[0].directory, revision: rows[0].revision });
+  },
+
+  async save(projectId: string, input: unknown, revision: number, author: string): Promise<ActorDirectory> {
+    const directory = parseInput(ActorDirectory.omit({ revision: true }), input, "actor-directory");
+    const ids = new Set(directory.actors.map((a) => a.id));
+    if (ids.size !== directory.actors.length) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "Two actors have the same id.");
+    if (Object.values(directory.defaults).some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");
+    const client = await pool.connect();
+    try {
+      await withTransaction(client, async () => {
+        const { rows } = await client.query("UPDATE actor_directories SET directory = $3, revision = revision + 1 WHERE project_id::text = $1 AND revision = $2 RETURNING project_id", [projectId, revision, JSON.stringify(directory)]);
+        if (rows.length === 0) throw revisionConflict((await this.get(projectId)).revision);
+        const active = await client.query("SELECT number FROM workflow_versions WHERE project_id = $1 AND status = 'active'", [rows[0].project_id]);
+        await recordEvent(client, rows[0].project_id, { actor: author, type: "configuration", summary: "Actors changed", workflowVersion: active.rows[0]?.number ?? null, steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
+      });
+    } finally {
+      client.release();
+    }
+    return { ...directory, revision: revision + 1 };
+  },
+});

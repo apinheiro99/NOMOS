@@ -20,11 +20,14 @@ async function answer(work: () => Promise<unknown>) {
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
 
-export function registerNomosTools(server: McpServer, { projects, workflows }: UseCases): void {
+export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
   server.tool("nomos_get_project", "Get one project governed by NOMOS, with the Connector statuses of its last import.", { project_id }, (a) => answer(() => projects.get(a.project_id)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
+  server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
+    { project_id, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(() => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, AUTHOR)));
+  server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));
 }

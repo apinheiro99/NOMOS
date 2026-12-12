@@ -1,9 +1,9 @@
 import {
-  ActorDirectory, AuditFilter, NewProject, WorkflowDocument, diffWorkflows, emptyWorkflow, hasErrors, validateWorkflow,
-  type ActivationPlan, type ApiProblem, type AuditEvent, type Project, type WorkflowState, type WorkflowVersion,
+  ActorDirectory, AuditFilter, NewProject, WorkflowDocument, emptyDirectory, firstWorkflow, hasErrors, planActivation, validateWorkflow,
+  type ApiProblem, type AuditEvent, type Project, type WorkflowVersion,
 } from "@nomos/shared";
 import { newId } from "../new-id.ts";
-import { AVAILABLE, CAPABILITIES, SYSTEM, emptyDirectory, seed, type ProjectData } from "./fixtures.ts";
+import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "slow", "error", "conflict"] as const;
@@ -54,22 +54,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const record = (p: ProjectData, event: Pick<AuditEvent, "summary" | "type" | "steps">) =>
     p.audit.unshift({ id: `event-${newId()}`, at: now(), actor: "You", result: "allow", workflowVersion: p.project.activeVersion, requestId: `req-${newId()}`, resolution: null, ...event });
 
-  function plan(p: ProjectData, number: number): ActivationPlan {
-    const version = findVersion(p, number);
-    const active = p.versions.find((v) => v.status === "active");
-    const statusName = (id: string) => p.project.statuses.find((s) => s.id === id)?.name;
-    return {
-      version: number,
-      revision: version.revision,
-      replaces: active?.number ?? null,
-      changes: diffWorkflows(active?.document ?? emptyWorkflow(), version.document),
-      connectorWrites: version.document.states.flatMap((s) => {
-        if (s.connectorStatus === null) return [`Create status "${s.name}"`];
-        const name = statusName(s.connectorStatus);
-        return name === s.name ? [] : [`Rename status "${name}" to "${s.name}"`];
-      }),
-    };
-  }
+  const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.project.statuses);
 
   return {
     projects: {
@@ -82,13 +67,11 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const project: Project = {
           id: newId(), name, connector: "taiga", connectorProject, statuses: source.statuses, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
-        const states = start === "blank" ? [] : source.statuses.map((s, i): WorkflowState => ({
-          id: newId(), name: s.name, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 240, y: 160,
-        }));
+        const document = firstWorkflow(start, source.statuses, newId);
         const created: ProjectData = { project, versions: [], directory: emptyDirectory(), audit: [], drift: null };
-        addVersion(created, { ...emptyWorkflow(), states }, null);
+        addVersion(created, document, null);
         data.set(project.id, created);
-        record(created, { type: "configuration", summary: `Project ${name} created`, steps: [{ name: "Import", outcome: "done", detail: `${states.length} States imported.` }] });
+        record(created, { type: "configuration", summary: `Project ${name} created`, steps: [{ name: "Import", outcome: "done", detail: `${document.states.length} States imported.` }] });
         return project;
       })),
     },

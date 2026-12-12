@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Project } from "@nomos/shared";
 import { useBuild, useProjects } from "./api/context.ts";
-import { DEMO_RESOURCES } from "./api/create-api.ts";
+import type { Resource } from "./api/create-api.ts";
 import { Backdrop } from "./components/brand.tsx";
 import { DriftBanner } from "./components/drift-banner.tsx";
 import { Icon } from "./components/icons.tsx";
@@ -9,7 +9,8 @@ import { Badge, EmptyState, LinkButton, Loaded } from "./components/ui.tsx";
 import { NAV, type NavItem } from "./nav.ts";
 import { hrefTo, navigate, useRoute } from "./router.ts";
 
-export function App() {
+/** `demo`: resources answered by example data. Their screens carry a badge. */
+export function App({ demo }: { demo: ReadonlySet<Resource> }) {
   const route = useRoute();
   const projects = useProjects();
   const item = NAV.find((n) => n.id === route.page) ?? NAV[0];
@@ -27,7 +28,7 @@ export function App() {
         <header className="page-header">
           <span className="page-icon"><Icon name={item.icon} size={24} /></span>
           <div><h1>{item.label}</h1><p className="muted">{item.subtitle}</p></div>
-          {item.resources.some((r) => DEMO_RESOURCES.has(r)) && <Badge tone="warn">Demo data</Badge>}
+          {item.resources.some((r) => demo.has(r)) && <Badge tone="warn">Demo data</Badge>}
           {project && (
             <label><span className="muted small">Project</span>
               <select value={project.id} onChange={(e) => navigate(item.id, e.target.value)}>

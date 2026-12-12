@@ -349,7 +349,7 @@ npm test                  # unit, contract, server and repository tests
 npm run test:ui           # Playwright against the production build
 ```
 
-With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; without it, the UI still opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
+With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
 
 The Taiga Connector reads `TAIGA_URL`, `TAIGA_USERNAME` and `TAIGA_PASSWORD`; the UI opens without them. [`.env.example`](.env.example) lists the settings needed to accept other machines.
 

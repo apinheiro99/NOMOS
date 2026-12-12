@@ -4,11 +4,11 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: S4 e S5, para ligar a UI ao backend real, e ligar o deploy (F2).** UI aprovada pelo André em 2026-12-12. F0, F1, F3 e F4 estão prontas, com dados demo. Os arquivos da F2 estão prontos e ensaiados em Docker local, mas nada foi implantado.
+**NEXT: ligar o deploy (F2) e testar com um Taiga real.** Depois: S3 (simulação no MCP), S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
 
-**S1 e S2, backend pronto** (API e MCP, testados com PostgreSQL real e Taiga simulado): importar e listar projetos, ler versões, criar e salvar drafts com conflito 412. Tabelas `projects`, `connector_bindings` e `workflow_versions`. Não há tabela `states`: os States vivem no documento do workflow. O hash do documento fica para a S4, que é quem precisa dele. `author` é só "UI" ou "MCP" enquanto não houver identidade.
+**S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI usa o backend real e só a tela System leva o selo Demo; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 
-Falta nas duas: testar com um Taiga real e trocar o mock na UI. A troca precisa de `actors`, `activations` e `audit` reais (S4 e S5), porque todas as telas usam o mesmo projeto.
+Pendências dessas fatias: nunca rodou contra um Taiga real; permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
 
 Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
 
@@ -64,7 +64,7 @@ Existe e funciona:
 - CI: validate → tag → release (com GitHub e prova da imagem); staging e produção escritos e desligados até `NOMOS_DEPLOY_ENABLED=1`;
 - logo em `docs/assets/logo.svg`.
 
-Não existe: Engine, deploy real, staging. A API já grava projetos e drafts no banco, mas as telas ainda usam dados demo.
+Não existe: Engine, deploy real, staging. Com banco, as telas já usam a API real, exceto System.
 
 Decisões encerradas (não reabrir): sem GitGate nem merge authorization (Git é capability); sem continuations; sem engineering review legado; legado Taiga MCP removido, sem cutover a fazer; sem SQLite.
 
