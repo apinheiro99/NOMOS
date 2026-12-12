@@ -4,13 +4,15 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: ligar o deploy (F2) e testar com um Taiga real.** Depois: S3 (simulação no MCP), S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
+**NEXT: ligar o deploy (F2).** Depois: S3 (simulação no MCP), S6 (execução governada) e S8 (escrever no Connector). UI aprovada pelo André em 2026-12-12.
 
 **S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI usa o backend real e só a tela System leva o selo Demo; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 
-Pendências dessas fatias: nunca rodou contra um Taiga real; permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
+Importar, ativar e auditar foi provado contra um Taiga 6 descartável (`deploy/prod/compose.test-taiga.yaml`), pelo mesmo E2E que roda em staging.
 
-Bloqueios, todos do André: criar `.env` e diretórios nos hosts, criar as variáveis de §6.6 e por último `NOMOS_DEPLOY_ENABLED=1` (lista no README, "Delivery pipeline"; valores em `nomos-private/deploy/infrastructure.md`).
+Pendências dessas fatias: permissões dos Actors são gravadas, mas nada as aplica antes da S6; tools diretas do Taiga ainda mudam propriedade governada (parte da S4); ativar um workflow que exige criar ou renomear status é recusado até a S8; `author` é só "UI" ou "MCP"; a tela System ainda é demo. Não há tabela `states` (os States vivem no documento) nem `actor_bindings` (a conta fica no Actor).
+
+Para ligar o deploy falta, nos dois hosts: a pasta `nomos-private/` com o `.env` e a chave pública do deploy; no GitLab: `NOMOS_DEPLOY_SSH_KEY_B64`, `NOMOS_DEPLOY_KNOWN_HOSTS` e por último `NOMOS_DEPLOY_ENABLED=1`. As demais variáveis já existem. `NOMOS_DEPLOY_ENABLED` é provisória: sai quando o deploy funcionar, como no Reach.
 
 ---
 
@@ -325,15 +327,15 @@ Projeto Compose `nomos`; `container_name` fixo em **todos** os serviços, sem su
 
 ```text
 <raiz>/nomos-<env>/
-  private/            nunca montado no server
+  nomos-private/      tudo que precisa sobreviver; nunca no Git público, nunca montado no server
     .env              segredos do ambiente, modo 600
     postgres/         dados do banco (dono: usuário do postgres)
     backups/
+    credentials/, config/   só produção: Publish GitHub
   state/              current, previous, lock do deploy
     status/           montado read-only no server
   bin/tunnel-client   só produção
   tunnel/             yaml + chave, modo 600; só produção
-  nomos-private/      só produção: credenciais do Publish GitHub
 ```
 
 Apagar e recriar containers não perde nada. Senhas de staging e produção são diferentes.
@@ -372,7 +374,7 @@ Escopo por ambiente (`staging`, `production`); protegidas; mascaradas quando seg
 
 Chave SSH própria do NOMOS, uma por ambiente. `resource_group`: `nomos-staging` e `nomos-production`.
 
-Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PASSWORD`, `DATABASE_URL`, `NOMOS_MCP_TOKEN`, `TAIGA_URL`, `TAIGA_USERNAME`, `TAIGA_PASSWORD`. Staging usa um projeto Taiga descartável, nunca projeto real.
+Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PASSWORD`, `DATABASE_URL`, `NOMOS_MCP_TOKEN`, `TAIGA_URL`, `TAIGA_USERNAME`, `TAIGA_PASSWORD`. Staging nunca usa um Taiga real: o job `Staging E2E` instala um Taiga descartável ao lado do server, testa o fluxo e o remove, mesmo em falha.
 
 ---
 
@@ -531,7 +533,7 @@ Segundo Connector, LangGraph, linguagem de políticas, pills executáveis pelo u
 | F0 | acesso ao GitLab (token restrito) e ok para push |
 | F2 | chave do túnel |
 | F4 | aprovar a UI |
-| S1 | projeto Taiga descartável para staging |
+| S1 | Taiga descartável em staging: resolvido, o próprio job `Staging E2E` instala e remove |
 
 ---
 

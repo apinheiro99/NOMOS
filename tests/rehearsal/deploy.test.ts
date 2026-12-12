@@ -11,6 +11,7 @@ import { deploy, readState, rollback, type Target } from "../../deploy/prod/depl
 import { stagingGate } from "../../scripts/git-ci/staging-gate.ts";
 import { build as buildRelease, readRelease } from "../../scripts/release.ts";
 
+const migrations = readdirSync(path.join(import.meta.dirname, "../../packages/server/migrations")).length;
 const COMMIT = "a".repeat(40);
 const buildId = (n: number) => `v2026.12.00000${n}`;
 const id = randomBytes(3).toString("hex");
@@ -60,7 +61,7 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
     const result = await deploy(target, release(1), 1);
     assert.equal(result.ok, true, JSON.stringify(result));
     await gatePasses(1);
-    assert.equal(sql("SELECT name FROM pgmigrations"), "0001_projects");
+    assert.equal(sql("SELECT count(*) FROM pgmigrations"), String(migrations));
     assert.deepEqual(docker("ps", "--format", "{{.Names}}", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").sort(), [`${stack}-postgres`, `${stack}-server`]);
     assert.throws(() => docker("exec", `${stack}-server`, "sh", "-c", "touch /opt/nomos/x"), /Read-only/);
     assert.equal(docker("exec", `${stack}-server`, "id", "-u"), "1000");
@@ -74,10 +75,10 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
   });
 
   await t.test("a newer release replaces it and leaves a backup that restores", async () => {
-    derive(1, 2, (app) => writeFileSync(path.join(app, "packages/server/migrations/0002_next.sql"), "-- Up Migration\nALTER TABLE projects ADD COLUMN note text;\n"));
+    derive(1, 2, (app) => writeFileSync(path.join(app, "packages/server/migrations/9001_next.sql"), "-- Up Migration\nALTER TABLE projects ADD COLUMN note text;\n"));
     assert.equal((await deploy(target, release(2), 2)).ok, true);
     await gatePasses(2);
-    assert.equal(sql("SELECT count(*) FROM pgmigrations"), "2");
+    assert.equal(sql("SELECT count(*) FROM pgmigrations"), String(migrations + 1));
     const newest = readdirSync(path.join(target.private, "backups")).filter((f) => f.endsWith(".dump")).sort().at(-1)!;
     docker("exec", `${stack}-postgres`, "createdb", "-U", "nomos", "restored");
     docker("cp", path.join(target.private, "backups", newest), `${stack}-postgres:/tmp/restore.dump`);
@@ -87,7 +88,7 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
 
   await t.test("a candidate with a broken server and one with a broken migration both give the place back", async () => {
     derive(2, 3, (app) => writeFileSync(path.join(app, "packages/server/dist/http-index.js"), "process.exit(1);\n"));
-    derive(2, 4, (app) => writeFileSync(path.join(app, "packages/server/migrations/0003_bad.sql"), "-- Up Migration\nDROP TABLE projects;\nSELECT no_such_function();\n"));
+    derive(2, 4, (app) => writeFileSync(path.join(app, "packages/server/migrations/9002_bad.sql"), "-- Up Migration\nDROP TABLE projects CASCADE;\nSELECT no_such_function();\n"));
     for (const n of [3, 4]) {
       const result = await deploy(target, release(n), n);
       assert.equal(result.ok, false);
