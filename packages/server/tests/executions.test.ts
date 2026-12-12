@@ -5,6 +5,7 @@ import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createExecutions } from "../dist/executions/executions.js";
 import { createUseCases } from "../dist/use-cases.js";
+import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
@@ -96,3 +97,32 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
   assert.equal((await use.audit.list(id, { result: "uncertain" })).items.length, 2);
 }));
 
+
+test("through MCP an agent does only what its permissions say, and never in the name of a person", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, stateOf } = await governed(pool);
+  const call = await mcpCaller(use);
+  const move = (actor: string) => call("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor, idempotency_key: actor });
+  const allow = async (name: string, permissions: ("read" | "execute" | "administer")[]) => {
+    const { revision, ...directory } = await use.actors.get(id);
+    await use.actors.save(id, { ...directory, actors: directory.actors.map((a) => (a.name === name ? { ...a, permissions } : a)) }, revision, "test");
+  };
+
+  assert.equal((await move("Product Owner")).code, "not-an-agent");
+  await allow("Claude", ["read"]);
+  const refused = await move("Claude");
+  assert.deepEqual([refused.decision, refused.steps.at(-1).name], ["DENY", "Permission"]);
+  assert.equal(state.writes, 0);
+
+  const draft = await call("nomos_create_draft", { project_id: id });
+  const activate = (actor: string) => call("nomos_activate_workflow", { project_id: id, actor, version: draft.number, revision: 1, idempotency_key: "v2" });
+  await allow("Claude", ["read", "execute"]);
+  for (const answer of [await activate("Claude"), await call("nomos_apply_template", { project_id: id, actor: "Claude", dry_run: false })]) assert.equal(answer.code, "permission-denied");
+  assert.equal((await activate("Product Owner")).code, "not-an-agent");
+  assert.equal((await use.projects.get(id)).activeVersion, 1);
+
+  await allow("Claude", ["read", "execute", "administer"]);
+  assert.equal((await activate("Claude")).status, "active");
+  assert.equal((await use.audit.list(id, { type: "activation" })).items[0].actor, "Claude");
+  await move("GPT");
+  assert.equal(stateOf(1), "In Progress");
+}));

@@ -1,14 +1,26 @@
 import type pg from "pg";
-import { ActorDirectory } from "@nomos/shared";
+import { ActorDirectory, type Actor, type Permission } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
+import { pick } from "../workflows/simulation.js";
 
 export const createActors = (pool: pg.Pool) => ({
   async get(projectId: string): Promise<ActorDirectory> {
     const { rows } = await pool.query("SELECT revision, directory FROM actor_directories WHERE project_id::text = $1", [projectId]);
     if (rows.length === 0) throw projectNotFound();
     return ActorDirectory.parse({ ...rows[0].directory, revision: rows[0].revision });
+  },
+
+  /**
+   * Who is calling through MCP. Every agent shares one token, so the caller says its name: it may be an agent of the project, never a person.
+   * Otherwise any agent would get the permissions of the Product Owner by asking in their name. People act in the UI.
+   */
+  async agent(projectId: string, name: string, permission?: Permission): Promise<Actor> {
+    const actor = pick((await this.get(projectId)).actors, name, "actor");
+    if (actor.kind !== "agent") throw new Problem(403, "not-an-agent", "Only agents act through MCP", `${actor.name} is a person and acts in the NOMOS UI. Use the name of the agent you are.`);
+    if (permission && !actor.permissions.includes(permission)) throw new Problem(403, "permission-denied", "Not allowed", `${actor.name} does not have the "${permission}" permission in this project. A person can give it on the Actors page.`);
+    return actor;
   },
 
   async save(projectId: string, input: unknown, revision: number, author: string): Promise<ActorDirectory> {
