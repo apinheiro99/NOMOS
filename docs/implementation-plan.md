@@ -4,7 +4,7 @@ Documento único e autocontido de execução. Quem for executar lê este arquivo
 Regras de domínio (Engine, journal, locks, limites): [`architecture.md`](architecture.md). Se os dois divergirem sobre **domínio**, vale a arquitetura; sobre **ordem, ferramentas, CI/CD e deploy**, vale este plano.
 Hosts, usuários e caminhos reais ficam em `nomos-private/deploy/infrastructure.md` (nunca aqui: este repositório é público).
 
-**NEXT: provar em produção #6, #7 e #22 (o Claude já tem a permissão de administrar). Depois, na ordem da Sprint: #30, #31, #23, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S8 (escrever no Connector). A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
+**NEXT: provar em produção #6, #7 e #22 (o Claude já tem a permissão de administrar). Depois, na ordem da Sprint: #30, #31, #23, #32, #25 (começado na branch local `feature/typed-artifacts`), #27, #26, #28, #21, #24, #29.** Depois: S11 (Git, #13), S8, S7, S9. A ordem do dia vive na Sprint do Taiga. Meta do André: no fim, o trabalho de construir o NOMOS é gerido só pelo NOMOS. UI aprovada pelo André em 2026-12-12.
 
 ### Pedidos em aberto (2026-12-12)
 
@@ -15,6 +15,9 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [ ] a permissão `administer` passa a se chamar `administrator` em todo lugar (#30)
 - [ ] no staging ninguém mexe à mão: o agente que testa já nasce administrador e o E2E prova tudo (#31)
 - [ ] cada agente entra no Taiga com o próprio login, e o Taiga mostra quem fez; a senha é digitada na UI, junto da conta do ator (#32; antes, um token MCP por agente, #23)
+- [ ] usar o Taiga MCP anterior como guia, sem reinventar: o que funcionou lá é lido antes de desenhar cada card; dúvida se pergunta
+- [ ] Git dentro do fluxo (S11, #13), logo depois dos cards abertos da Sprint 1. O fluxo antigo falhava por excesso de travas, às vezes na hora do push: achar esses casos antes de planejar
+- [x] o Taiga é a fonte de verdade do trabalho: o Claude cria, altera e reordena cards livremente
 - [x] Human Decision só recebe card que precisa do André; o resto espera em Validation
 
 **Projeto NOMOS no Taiga, igual aos outros**
@@ -54,7 +57,7 @@ O dia a dia anda no Taiga, projeto NOMOS, Sprint 1. Esta lista só garante que n
 - [x] S6: mover card pelo NOMOS (#20): em produção (v000025), e os cards do NOMOS já andam só por ele
 - [ ] S6: permissões valem (#22) e resultado incerto resolvido por uma pessoa (#21)
 - [x] barreira: tool direta do Taiga não muda status governado (#16), junto com a S6 (#8)
-- [ ] S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12), S11 (#13)
+- [ ] S11 (#13), S8 (#9), S7 (#10), túnel (#11, depende do André: id e chave), S9 (#12)
 
 **S1, S2, S4 e S5 funcionam de ponta a ponta** com PostgreSQL real e Taiga simulado. Com `DATABASE_URL`, a UI inteira usa o backend real; sem banco, ou com `?scenario=`, tudo é dado demo. O adapter HTTP passa na mesma suíte de contrato do mock.
 
