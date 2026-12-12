@@ -1,0 +1,69 @@
+import { z } from "zod";
+
+// The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
+
+export const PillUse = z.object({
+  id: z.string().min(1),
+  pill: z.string().min(1),
+  version: z.number().int().positive(),
+  params: z.record(z.string(), z.string()),
+});
+export type PillUse = z.infer<typeof PillUse>;
+
+export const WorkflowState = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(60),
+  initial: z.boolean(),
+  terminal: z.boolean(),
+  /** Counts against `settings.maxActiveTasks`. */
+  active: z.boolean(),
+  /** Connector status this State maps to. `null`: the status is created on activation. */
+  connectorStatus: z.string().nullable(),
+  x: z.number(),
+  y: z.number(),
+});
+export type WorkflowState = z.infer<typeof WorkflowState>;
+
+export const Transition = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  guards: z.array(PillUse),
+  effects: z.array(PillUse),
+});
+export type Transition = z.infer<typeof Transition>;
+
+export const WorkflowSettings = z.object({
+  /** `null`: unlimited. */
+  maxActiveTasks: z.number().int().positive().nullable(),
+  taskSelection: z.enum(["FIRST", "LAST"]),
+});
+export type WorkflowSettings = z.infer<typeof WorkflowSettings>;
+
+export const WorkflowDocument = z.object({
+  schemaVersion: z.literal(1),
+  states: z.array(WorkflowState),
+  transitions: z.array(Transition),
+  settings: WorkflowSettings,
+});
+export type WorkflowDocument = z.infer<typeof WorkflowDocument>;
+
+export const emptyWorkflow = (): WorkflowDocument => ({
+  schemaVersion: 1,
+  states: [],
+  transitions: [],
+  settings: { maxActiveTasks: 1, taskSelection: "FIRST" },
+});
+
+export const WorkflowVersion = z.object({
+  number: z.number().int().positive(),
+  status: z.enum(["draft", "active", "archived"]),
+  /** Optimistic concurrency token: it changes on every save (ETag / If-Match). */
+  revision: z.number().int().positive(),
+  basedOn: z.number().int().positive().nullable(),
+  author: z.string(),
+  updatedAt: z.iso.datetime(),
+  activatedAt: z.iso.datetime().nullable(),
+  document: WorkflowDocument,
+});
+export type WorkflowVersion = z.infer<typeof WorkflowVersion>;

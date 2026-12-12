@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ApiError, type NomosApi } from "../src/api/nomos-api.ts";
+import { emptyWorkflow } from "@nomos/shared";
+
+const rejectsWith = (status: number, work: () => Promise<unknown>) =>
+  assert.rejects(work, (e) => e instanceof ApiError && e.problem.status === status && e.problem.detail.length > 0);
+
+/** The behavior every NomosApi adapter must have. The HTTP adapter runs this same suite, so the mock cannot lie. */
+export function apiContract(name: string, create: () => NomosApi) {
+  const project = async (api: NomosApi, start: "import" | "blank") => {
+    const [source] = await api.projects.available();
+    return api.projects.create({ name: "Contract", connectorProject: source.id, start }, "key-1");
+  };
+
+  test(`${name}: creating a project is idempotent and imports the Connector statuses`, async () => {
+    const api = create();
+    const before = (await api.projects.list()).length;
+    const created = await project(api, "import");
+    const [source] = await api.projects.available();
+    assert.notEqual(source?.id, created.connectorProject);
+    const again = await api.projects.create({ name: "Other", connectorProject: created.connectorProject, start: "blank" }, "key-1");
+    assert.equal(again.id, created.id);
+    assert.equal((await api.projects.list()).length, before + 1);
+    const [draft] = await api.workflows.versions(created.id);
+    assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), created.statuses.map((s) => s.id));
+  });
+
+  test(`${name}: a stale save loses with 412 and changes nothing`, async () => {
+    const api = create();
+    const { id } = await project(api, "blank");
+    const [draft] = await api.workflows.versions(id);
+    const saved = await api.workflows.saveDraft(id, draft.number, { ...emptyWorkflow(), settings: { maxActiveTasks: 7, taskSelection: "LAST" } }, draft.revision);
+    assert.notEqual(saved.revision, draft.revision);
+    await rejectsWith(412, () => api.workflows.saveDraft(id, draft.number, emptyWorkflow(), draft.revision));
+    assert.equal((await api.workflows.versions(id))[0].document.settings.maxActiveTasks, 7);
+    const directory = await api.actors.get(id);
+    await api.actors.save(id, directory);
+    await rejectsWith(412, () => api.actors.save(id, directory));
+  });
+
+  test(`${name}: activation runs once, freezes the version and refuses an invalid workflow`, async () => {
+    const api = create();
+    const { id } = await project(api, "import");
+    const [draft] = await api.workflows.versions(id);
+    const plan = await api.activations.plan(id, draft.number);
+    const active = await api.activations.activate(id, plan, "activate-1");
+    assert.equal(active.status, "active");
+    assert.deepEqual(await api.activations.activate(id, plan, "activate-1"), active);
+    await rejectsWith(409, () => api.workflows.saveDraft(id, active.number, emptyWorkflow(), active.revision));
+    const next = await api.workflows.createDraft(id, emptyWorkflow(), active.number);
+    await rejectsWith(422, async () => api.activations.activate(id, await api.activations.plan(id, next.number), "activate-2"));
+    assert.equal((await api.projects.list()).find((p) => p.id === id)?.activeVersion, active.number);
+  });
+
+  test(`${name}: the audit pages through everything exactly once, newest first`, async () => {
+    const api = create();
+    const { id } = await project(api, "blank");
+    for (let i = 0; i < 4; i++) await api.actors.save(id, await api.actors.get(id));
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await api.audit.list(id, { limit: 2, cursor });
+      seen.push(...page.items.map((e) => e.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    assert.equal(seen.length, 5);
+    assert.equal(new Set(seen).size, 5);
+  });
+
+  test(`${name}: an unknown project is a 404 that explains itself`, async () => {
+    await rejectsWith(404, () => create().workflows.versions("nope"));
+  });
+}

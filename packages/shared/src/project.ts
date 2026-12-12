@@ -1,0 +1,51 @@
+import { z } from "zod";
+
+export const ItemType = z.enum(["story", "task", "issue"]);
+export type ItemType = z.infer<typeof ItemType>;
+
+export const Permission = z.enum(["read", "execute", "administer"]);
+export type Permission = z.infer<typeof Permission>;
+
+export const Actor = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(60),
+  kind: z.enum(["person", "agent"]),
+  /** Account of this actor in the Connector. */
+  account: z.string().trim().min(1).max(60),
+  permissions: z.array(Permission),
+});
+export type Actor = z.infer<typeof Actor>;
+
+export const ActorDirectory = z.object({
+  revision: z.number().int().positive(),
+  actors: z.array(Actor),
+  defaults: z.record(ItemType, z.string().nullable()),
+});
+export type ActorDirectory = z.infer<typeof ActorDirectory>;
+
+export const ConnectorStatus = z.object({ id: z.string().min(1), name: z.string().min(1), closed: z.boolean() });
+export type ConnectorStatus = z.infer<typeof ConnectorStatus>;
+
+export const Project = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  connector: z.string(),
+  connectorProject: z.string(),
+  /** Statuses that exist today in the Connector project. */
+  statuses: z.array(ConnectorStatus),
+  capabilities: z.array(z.string()),
+  activeVersion: z.number().int().positive().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type Project = z.infer<typeof Project>;
+
+/** A project that already exists in the Connector and can be put under NOMOS. */
+export const ConnectorProject = z.object({ id: z.string(), name: z.string(), statuses: z.array(ConnectorStatus) });
+export type ConnectorProject = z.infer<typeof ConnectorProject>;
+
+export const NewProject = z.object({
+  name: z.string().trim().min(1, "Give the project a name").max(60),
+  connectorProject: z.string().min(1, "Choose a Connector project"),
+  start: z.enum(["import", "blank"]),
+});
+export type NewProject = z.infer<typeof NewProject>;

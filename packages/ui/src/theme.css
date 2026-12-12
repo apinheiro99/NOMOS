@@ -1,0 +1,23 @@
+/* The only file with literal colors (a test enforces it). */
+:root {
+  color-scheme: dark;
+  --c-bg: #070a14;
+  --c-surface: rgba(15, 18, 32, 0.72);
+  --c-elevated: #161b2e;
+  --c-border: rgba(139, 148, 199, 0.18);
+  /* Outline of inputs and buttons: at least 3:1 on every surface. */
+  --c-control: #727ba6;
+  --c-text: #f3f5fb;
+  --c-muted: #a3abc7;
+  --c-accent: #8b7dff;
+  --c-accent-strong: #6c5ce7;
+  --c-accent-soft: rgba(139, 125, 255, 0.16);
+  --c-on-accent: #ffffff;
+  --c-accent-2: #00b8d9;
+  --c-ok: #2ddf8a;
+  --c-warn: #f2b829;
+  --c-bad: #ff667a;
+  --c-guard: #f2b829;
+  --c-effect: #00b8d9;
+  --c-backdrop: rgba(3, 5, 12, 0.72);
+}

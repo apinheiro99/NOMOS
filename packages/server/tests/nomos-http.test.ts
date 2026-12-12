@@ -7,13 +7,14 @@ import { createNomosServer } from "../dist/server.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 
 test("NOMOS HTTP defaults are loopback + /mcp and external bind needs opt-in", () => {
-  assert.deepEqual(parseNomosHttpConfig({}), { host: "127.0.0.1", port: 8800, path: "/mcp", allowNonLoopback: false, allowedOrigins: [] });
+  const { host, port, path } = parseNomosHttpConfig({});
+  assert.deepEqual({ host, port, path }, { host: "127.0.0.1", port: 8800, path: "/mcp" });
   assert.throws(() => parseNomosHttpConfig({ NOMOS_HTTP_HOST: "0.0.0.0" }), /non-loopback/);
   assert.equal(parseNomosHttpConfig({ NOMOS_HTTP_HOST: "0.0.0.0", NOMOS_HTTP_ALLOW_NON_LOOPBACK: "1" }).host, "0.0.0.0");
 });
 
 const testFactory = () => createNomosServer([createTaigaConnector({})]);
-const http = await startNomosHttpServer({ host: "127.0.0.1", port: 0, path: "/mcp", allowNonLoopback: false, allowedOrigins: [] }, testFactory);
+const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), testFactory);
 after(() => http.close());
 const addr = http.address();
 if (!addr || typeof addr === "string") throw new Error("unexpected address");
@@ -35,7 +36,7 @@ test("NOMOS HTTP rejects wrong path/method", async () => {
 });
 
 test("NOMOS HTTP bearer is optional but enforced when configured", async () => {
-  const protectedServer = await startNomosHttpServer({ host: "127.0.0.1", port: 0, path: "/mcp", allowNonLoopback: false, allowedOrigins: [], bearerToken: "placeholder-token" }, testFactory);
+  const protectedServer = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_MCP_TOKEN: "placeholder-token" }), testFactory);
   try {
     const a = protectedServer.address(); if (!a || typeof a === "string") throw new Error("unexpected address");
     const url = new URL(`http://127.0.0.1:${a.port}/mcp`);

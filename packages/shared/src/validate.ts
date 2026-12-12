@@ -1,0 +1,78 @@
+import { findPill, pillParams } from "./pills.ts";
+import type { WorkflowDocument } from "./workflow.ts";
+
+export type Target = { type: "state" | "transition"; id: string };
+export type Problem = { severity: "error" | "warning"; code: string; message: string; target: Target | null };
+
+export type ValidationContext = {
+  capabilities: readonly string[];
+  /** Ids of the statuses that exist in the Connector. */
+  statuses: readonly string[];
+};
+
+/** Pure validation of a workflow document. The UI uses it to warn, the server to decide. Errors block activation. */
+export function validateWorkflow(doc: WorkflowDocument, context: ValidationContext): Problem[] {
+  const problems: Problem[] = [];
+  const report = (severity: Problem["severity"], code: string, message: string, target: Target | null = null) => problems.push({ severity, code, message, target });
+  const states = new Map(doc.states.map((s) => [s.id, s]));
+  const name = (id: string) => states.get(id)?.name ?? "a missing State";
+
+  const initial = doc.states.filter((s) => s.initial);
+  if (initial.length === 0) report("error", "initial-missing", "Choose the initial State.");
+  for (const s of initial.slice(1)) report("error", "initial-duplicate", `Only one State can be initial: ${initial[0].name} already is.`, { type: "state", id: s.id });
+
+  const names = new Set<string>();
+  const statuses = new Set<string>();
+  for (const s of doc.states) {
+    const target: Target = { type: "state", id: s.id };
+    const key = s.name.trim().toLowerCase();
+    if (names.has(key)) report("error", "state-name-duplicate", `There is more than one State called ${s.name}.`, target);
+    names.add(key);
+    if (s.connectorStatus === null) continue;
+    if (!context.statuses.includes(s.connectorStatus)) report("error", "mapping-missing", `${s.name} points to a Connector status that no longer exists.`, target);
+    else if (statuses.has(s.connectorStatus)) report("error", "mapping-duplicate", `${s.name} shares its Connector status with another State.`, target);
+    statuses.add(s.connectorStatus);
+  }
+
+  const pairs = new Set<string>();
+  for (const t of doc.transitions) {
+    const target: Target = { type: "transition", id: t.id };
+    const label = `${name(t.from)} → ${name(t.to)}`;
+    if (!states.has(t.from) || !states.has(t.to)) report("error", "transition-dangling", `${label} points to a State that does not exist.`, target);
+    const pair = JSON.stringify([t.from, t.to]);
+    if (pairs.has(pair)) report("error", "transition-duplicate", `${label} exists more than once.`, target);
+    pairs.add(pair);
+    for (const [kind, uses] of [["guard", t.guards], ["effect", t.effects]] as const) {
+      for (const use of uses) {
+        const pill = findPill(use.pill, use.version);
+        if (!pill || pill.kind !== kind) {
+          report("error", "pill-unknown", `${label} uses an unknown ${kind}: ${use.pill} v${use.version}.`, target);
+          continue;
+        }
+        if (!pillParams(pill).safeParse(use.params).success) report("error", "pill-params", `Fill in ${pill.name} on ${label}.`, target);
+        if (!context.capabilities.includes(pill.requires)) report("error", "capability-missing", `The Connector cannot run ${pill.name} (${pill.requires}).`, target);
+      }
+    }
+  }
+
+  if (doc.states.length > 0 && !doc.states.some((s) => s.terminal)) report("warning", "terminal-missing", "No State is final, so work never finishes.");
+  for (const s of doc.states) {
+    if (!s.terminal && !doc.transitions.some((t) => t.from === s.id)) report("warning", "state-dead-end", `Nothing leaves ${s.name}, and it is not final.`, { type: "state", id: s.id });
+  }
+  if (initial.length === 1) {
+    const reached = reachableFrom(doc, initial[0].id);
+    for (const s of doc.states) {
+      if (!reached.has(s.id)) report("warning", "state-unreachable", `${s.name} cannot be reached from ${initial[0].name}.`, { type: "state", id: s.id });
+    }
+  }
+  return problems;
+}
+
+function reachableFrom(doc: WorkflowDocument, start: string): Set<string> {
+  const reached = new Set([start]);
+  // A Set visits items added while it is being iterated, so this walks the whole graph.
+  for (const id of reached) for (const t of doc.transitions) if (t.from === id) reached.add(t.to);
+  return reached;
+}
+
+export const hasErrors = (problems: readonly Problem[]): boolean => problems.some((p) => p.severity === "error");

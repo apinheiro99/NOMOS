@@ -21,8 +21,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/server/package.json ./packages/server/
+COPY packages/ui/package.json ./packages/ui/
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/server/dist ./packages/server/dist
+COPY --from=builder /app/packages/ui/dist ./packages/ui/dist
 ENTRYPOINT ["node", "packages/server/dist/http-index.js"]

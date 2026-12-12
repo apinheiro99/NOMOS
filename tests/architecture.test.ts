@@ -6,7 +6,7 @@ import test from "node:test";
 
 const PACKAGES = path.resolve(import.meta.dirname, "../packages");
 const SOURCE = /\.tsx?$/;
-const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
+const IMPORT = /(?:\bfrom\s*|(?<!["'])\bimport\s*\(?\s*)["']([^"']+)["']/g;
 
 type Import = { file: string; target: string };
 
@@ -50,6 +50,19 @@ test("shared depends on zod only", () => {
 test("the server engine knows nothing about PostgreSQL, HTTP, MCP or Connectors", () => {
   const bad = inside("server/src/engine/").filter((i) => /^(pg|node:https?|@modelcontextprotocol\/)/.test(i.target) || /server\/src\/(db|http|mcp|connectors)/.test(resolved(i)));
   assert.deepEqual(bad, []);
+});
+
+test("the canvas library stays inside canvas/", () => {
+  assert.deepEqual(violations(imports.filter((i) => !i.file.startsWith("ui/src/workflow/canvas/")), (t) => t.startsWith("@xyflow/")), []);
+});
+
+test("colors live in theme.css only", () => {
+  const root = path.join(PACKAGES, "ui/src");
+  const literal = /#[0-9a-f]{3,8}\b(?=[;,\s"'])|\b(rgba?|hsla?|oklch)\(/i;
+  const offenders = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.(css|tsx?)$/.test(f) && f !== "theme.css")
+    .flatMap((f) => readFileSync(path.join(root, f), "utf8").split("\n").flatMap((line, i) => (literal.test(line) ? [`${f}:${i + 1}`] : [])));
+  assert.deepEqual(offenders, []);
 });
 
 test("no import cycles", () => {

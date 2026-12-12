@@ -373,7 +373,7 @@ Cada container recebe só as variáveis que usa. No `.env` do host: `POSTGRES_PA
 
 Pré-voo (cada item falho vira bloqueio registrado aqui, não gambiarra):
 
-- [ ] `Publish GitHub` verde (falhou no pipeline 1079; a pasta privada foi criada depois no host, falta provar com retry);
+- [x] `Publish GitHub` verde (provado no retry do pipeline 1079). O `Deploy Image Contract` falhava porque o `.dockerignore` excluía `src/`; corrigido na F0;
 - [ ] confirmar quantos runners executam de fato em paralelo e com que tags (só foi visto um registro com `concurrent=1`);
 - [ ] runner alcança staging por SSH e pela porta 8800; 8800 livre nos dois hosts;
 - [ ] acesso à API do GitLab para criar as variáveis de §6.6, com token restrito aos projetos NOMOS.
@@ -389,13 +389,13 @@ Workspace:
 
 ### F1 — Casca da UI
 
-- [ ] `packages/ui` com Vite, React, `nav.ts`, tema, fundo, logo, favicon;
-- [ ] componentes base: `Button`, `Panel`, `Field`, `Badge`, `Dialog`, `Toast`, `EmptyState`, `ErrorState`, `Skeleton`;
-- [ ] `NomosApi`, `MockApi`, `createApi`, schemas iniciais em `shared`;
-- [ ] Overview e System mockados; demais itens com `EmptyState` honesto;
-- [ ] server entrega a UI, `/livez`, `/readyz`, allowlist e cabeçalhos (§3.4);
-- [ ] correção do `/mcp` sem token, com regressão;
-- [ ] Playwright: navegação, teclado, axe, visual; `Tests: UI` na CI.
+- [x] `packages/ui` com Vite, React, `nav.ts`, tema, fundo, logo, favicon;
+- [x] componentes base: `Button`, `Panel`, `Field`, `Badge`, `Dialog`, `Toast`, `EmptyState`, `ErrorState`, `Skeleton`;
+- [x] `NomosApi`, `MockApi`, `createApi`, schemas iniciais em `shared`;
+- [x] Overview e System mockados; demais itens com `EmptyState` honesto;
+- [x] server entrega a UI, `/livez`, `/readyz`, allowlist e cabeçalhos (§3.4);
+- [x] correção do `/mcp` sem token, com regressão;
+- [x] Playwright: navegação, teclado, axe, visual; `Tests: UI` na CI.
 
 **Aceite:** um comando sobe o server em :8800 e a UI abre com o menu completo; peer fora da allowlist recebe 403; `/mcp` sem token não responde em bind externo.
 

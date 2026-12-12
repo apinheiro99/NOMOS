@@ -1,0 +1,50 @@
+import type {
+  ActivationPlan, ActorDirectory, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorProject, Drift, NewProject, Project,
+  SystemStatus, WorkflowDocument, WorkflowVersion,
+} from "@nomos/shared";
+
+/** The only door between the screens and the backend. Every method rejects with ApiError. */
+export interface NomosApi {
+  projects: {
+    list(): Promise<Project[]>;
+    /** Connector projects that are not under NOMOS yet. */
+    available(): Promise<ConnectorProject[]>;
+    create(input: NewProject, idempotencyKey: string): Promise<Project>;
+  };
+  workflows: {
+    /** Newest first. */
+    versions(projectId: string): Promise<WorkflowVersion[]>;
+    /** Rejects with 412 when `revision` is not the current one. */
+    saveDraft(projectId: string, number: number, document: WorkflowDocument, revision: number): Promise<WorkflowVersion>;
+    createDraft(projectId: string, document: WorkflowDocument, basedOn: number | null): Promise<WorkflowVersion>;
+  };
+  actors: {
+    get(projectId: string): Promise<ActorDirectory>;
+    /** Rejects with 412 when the directory changed since it was read. */
+    save(projectId: string, directory: ActorDirectory): Promise<ActorDirectory>;
+  };
+  activations: {
+    plan(projectId: string, number: number): Promise<ActivationPlan>;
+    activate(projectId: string, plan: Pick<ActivationPlan, "version" | "revision">, idempotencyKey: string): Promise<WorkflowVersion>;
+    drift(projectId: string): Promise<Drift | null>;
+  };
+  audit: {
+    list(projectId: string, filter: AuditFilter): Promise<AuditPage>;
+    resolve(projectId: string, eventId: string, outcome: "succeeded" | "failed", note: string, idempotencyKey: string): Promise<AuditEvent>;
+  };
+  system: {
+    build(): Promise<BuildInfo>;
+    status(): Promise<SystemStatus>;
+  };
+}
+
+export class ApiError extends Error {
+  readonly problem: ApiProblem;
+  constructor(problem: ApiProblem) {
+    super(problem.detail);
+    this.name = "ApiError";
+    this.problem = problem;
+  }
+}
+
+export const isConflict = (error: unknown): error is ApiError => error instanceof ApiError && error.problem.status === 412;

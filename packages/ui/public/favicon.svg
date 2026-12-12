@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="NOMOS">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6C5CE7"/>
+      <stop offset="1" stop-color="#00B8D9"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="26" fill="#0F1220"/>
+  <path d="M30 90 V30 L90 90 V30" fill="none" stroke="url(#g)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30" cy="90" r="9" fill="#0F1220" stroke="url(#g)" stroke-width="6"/>
+  <circle cx="30" cy="30" r="9" fill="#0F1220" stroke="url(#g)" stroke-width="6"/>
+  <circle cx="90" cy="90" r="9" fill="#0F1220" stroke="url(#g)" stroke-width="6"/>
+  <circle cx="90" cy="30" r="9" fill="#0F1220" stroke="url(#g)" stroke-width="6"/>
+</svg>

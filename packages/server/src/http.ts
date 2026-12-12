@@ -1,9 +1,13 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import path from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { createNomosServer } from "./server.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { BuildInfo } from "@nomos/shared";
+import { createNomosServer } from "./server.js";
 import { createTaigaConnector } from "./connectors/taiga/connector.js";
+import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
+import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
 export type NomosHttpConfig = {
   host: string;
@@ -11,21 +15,23 @@ export type NomosHttpConfig = {
   path: string;
   allowNonLoopback: boolean;
   allowedOrigins: string[];
+  /** Host names, besides localhost and IP addresses, that browsers may use to reach this server. */
+  allowedHosts: string[];
+  /** Addresses and CIDR ranges that may use the UI and the API. Empty: nobody. */
+  adminAllowFrom: string;
+  uiRoot: string;
+  build: BuildInfo;
   bearerToken?: string;
 };
 
-const loopback = (host: string) => host === "127.0.0.1" || host === "localhost" || host === "::1";
-const allowedHost = (host: string | undefined) => {
-  if (!host) return false;
-  const value = host.toLowerCase();
-  return value === "localhost" || value.startsWith("localhost:") || value === "127.0.0.1" || value.startsWith("127.0.0.1:") || value === "[::1]" || value.startsWith("[::1]:");
-};
+const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
+const list = (raw: string | undefined) => (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
 const allowedOrigin = (origin: string | undefined, configured: readonly string[]) => {
   if (origin === undefined) return true;
   if (configured.includes(origin)) return true;
   try {
-    const u = new URL(origin);
-    return loopback(u.hostname);
+    return isLoopback(new URL(origin).hostname);
   } catch {
     return false;
   }
@@ -39,10 +45,26 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
   const allowNonLoopback = env.NOMOS_HTTP_ALLOW_NON_LOOPBACK === "1";
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("NOMOS_HTTP_PORT must be an integer from 0 to 65535");
   if (!path.startsWith("/")) throw new Error("NOMOS_HTTP_PATH must start with /");
-  if (!loopback(host) && !allowNonLoopback) throw new Error("non-loopback NOMOS_HTTP_HOST requires NOMOS_HTTP_ALLOW_NON_LOOPBACK=1");
-  const allowedOrigins = (env.NOMOS_HTTP_ALLOWED_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  return { host, port, path, allowNonLoopback, allowedOrigins, ...(env.NOMOS_MCP_TOKEN ? { bearerToken: env.NOMOS_MCP_TOKEN } : {}) };
+  if (!isLoopback(host) && !allowNonLoopback) throw new Error("non-loopback NOMOS_HTTP_HOST requires NOMOS_HTTP_ALLOW_NON_LOOPBACK=1");
+  // On a loopback bind only this machine can connect, so it is the default audience. Any other bind must name its audience.
+  const adminAllowFrom = env.NOMOS_ADMIN_ALLOW_FROM ?? (isLoopback(host) ? "127.0.0.0/8,::1" : "");
+  parseAllowlist(adminAllowFrom);
+  return {
+    host,
+    port,
+    path,
+    allowNonLoopback,
+    allowedOrigins: list(env.NOMOS_HTTP_ALLOWED_ORIGINS),
+    allowedHosts: list(env.NOMOS_ALLOWED_HOSTS),
+    adminAllowFrom,
+    uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
+    build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
+    ...(env.NOMOS_MCP_TOKEN ? { bearerToken: env.NOMOS_MCP_TOKEN } : {}),
+  };
 }
+
+/** Reachable from other machines without a token would mean open to anyone: in that case /mcp does not exist. */
+export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "bearerToken">): boolean => isLoopback(config.host) || Boolean(config.bearerToken);
 
 function authorized(header: string | undefined, expected?: string): boolean {
   if (!expected) return true;
@@ -53,35 +75,50 @@ function authorized(header: string | undefined, expected?: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
+const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
+  void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
+
+async function handleMcp(config: NomosHttpConfig, serverFactory: () => McpServer, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts))) return text(res, 403, "Forbidden");
+  if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
+  if (!authorized(req.headers.authorization, config.bearerToken)) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
+
+  let server: McpServer;
+  try {
+    server = serverFactory();
+  } catch {
+    return text(res, 500, "Internal error");
+  }
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => { void transport.close(); void server.close(); });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res);
+  } catch {
+    if (!res.headersSent) text(res, 500, "Internal error");
+  }
+}
+
 export function startNomosHttpServer(
   config: NomosHttpConfig = parseNomosHttpConfig(),
   serverFactory: () => McpServer = () => createNomosServer([createTaigaConnector()]),
 ): Promise<Server> {
-  const http = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname !== config.path) return void res.writeHead(404, { "content-type": "text/plain" }).end("Not found");
-    if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (loopback(config.host) && !allowedHost(req.headers.host))) {
-      return void res.writeHead(403, { "content-type": "text/plain" }).end("Forbidden");
-    }
-    if (req.method !== "POST") return void res.writeHead(405, { allow: "POST", "content-type": "text/plain" }).end("Method not allowed");
-    if (!authorized(req.headers.authorization, config.bearerToken)) {
-      return void res.writeHead(401, { "content-type": "text/plain", "www-authenticate": "Bearer" }).end("Unauthorized");
-    }
+  const isAdmin = parseAllowlist(config.adminAllowFrom);
 
-    let server: McpServer;
-    try {
-      server = serverFactory();
-    } catch {
-      return void res.writeHead(500, { "content-type": "text/plain" }).end("Internal error");
+  const http = createServer((req, res) => {
+    const pathname = URL.parse(req.url ?? "/", "http://localhost")?.pathname;
+    if (pathname === undefined) return text(res, 400, "Bad request");
+    if (pathname === "/livez") return sendJson(res, 200, { status: "alive" });
+    if (pathname === "/readyz") return sendJson(res, 200, { status: "ready", ...config.build });
+    if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, req, res) : text(res, 404, "Not found");
+
+    // Everything else is for people: only listed networks, judged by the socket address (forwarding headers can be forged).
+    if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
+    if (pathname.startsWith("/api/v1/")) {
+      if (refuseForgedWrite(req, res)) return;
+      return sendProblem(res, 404, "not-found", "Not found", `There is no ${req.method} ${pathname} in this version of the API.`);
     }
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on("close", () => { void transport.close(); void server.close(); });
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res);
-    } catch {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" }).end("Internal error");
-    }
+    void serveUi(config.uiRoot, pathname, req, res);
   });
 
   return new Promise((resolve, reject) => {

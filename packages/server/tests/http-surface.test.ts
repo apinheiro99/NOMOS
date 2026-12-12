@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test, { after } from "node:test";
+import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
+import { isTrustedHost, parseAllowlist } from "../dist/network.js";
+import { createNomosServer } from "../dist/server.js";
+
+const uiRoot = mkdtempSync(path.join(tmpdir(), "nomos-ui-"));
+mkdirSync(path.join(uiRoot, "assets"));
+writeFileSync(path.join(uiRoot, "index.html"), "<title>NOMOS</title>");
+writeFileSync(path.join(uiRoot, "assets", "app-abc123.js"), "1");
+writeFileSync(path.join(uiRoot, "secret.txt"), "not served");
+
+async function start(env: NodeJS.ProcessEnv) {
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_UI_ROOT: uiRoot, ...env }), () => createNomosServer());
+  after(() => http.close());
+  return `http://127.0.0.1:${(http.address() as { port: number }).port}`;
+}
+
+const EXTERNAL = { NOMOS_HTTP_HOST: "0.0.0.0", NOMOS_HTTP_ALLOW_NON_LOOPBACK: "1" };
+const initialize = {
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }),
+};
+
+// fetch() does not let a test forge Host, so these go through node:http.
+const statusWithHost = (base: string, host: string, path = "/") =>
+  new Promise<number | undefined>((resolve, reject) => {
+    request(base, { path, headers: { host } }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject).end();
+  });
+
+test("regression: /mcp without a token does not exist on an external bind", async () => {
+  const open = await start(EXTERNAL);
+  assert.equal((await fetch(`${open}/mcp`, initialize)).status, 404);
+  const closed = await start({ ...EXTERNAL, NOMOS_MCP_TOKEN: "placeholder-token" });
+  assert.equal((await fetch(`${closed}/mcp`, initialize)).status, 401);
+  assert.equal((await fetch(`${closed}/mcp`, { ...initialize, headers: { ...initialize.headers, authorization: "Bearer placeholder-token" } })).status, 200);
+  const local = await start({});
+  assert.equal((await fetch(`${local}/mcp`, initialize)).status, 200);
+});
+
+test("probes answer anyone and report the build; the UI and the API answer only listed networks", async () => {
+  const base = await start({ ...EXTERNAL, NOMOS_BUILD: "v2026.12.000001", NOMOS_BUILD_COMMIT: "abc" });
+  assert.equal((await fetch(`${base}/livez`)).status, 200);
+  assert.deepEqual(await (await fetch(`${base}/readyz`)).json(), { status: "ready", build: "v2026.12.000001", commit: "abc" });
+  for (const p of ["/", "/assets/app-abc123.js", "/api/v1/projects"]) {
+    assert.equal((await fetch(base + p, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403, p);
+  }
+  const allowed = await start({ ...EXTERNAL, NOMOS_ADMIN_ALLOW_FROM: "127.0.0.1" });
+  assert.equal((await fetch(allowed)).status, 200);
+});
+
+test("the UI is served with a strict policy and nothing outside it is reachable", async () => {
+  const base = await start({});
+  const index = await fetch(base);
+  assert.match(await index.text(), /NOMOS/);
+  assert.match(index.headers.get("content-security-policy") ?? "", /default-src 'self'.*frame-ancestors 'none'/);
+  assert.equal(index.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(index.headers.get("cache-control"), "no-cache");
+  assert.match((await fetch(`${base}/assets/app-abc123.js`)).headers.get("cache-control") ?? "", /immutable/);
+  for (const p of ["/secret.txt", "/assets/..%2fsecret.txt", "/assets/nope.js"]) assert.equal((await fetch(base + p)).status, 404, p);
+  assert.equal((await fetch(base, { method: "POST" })).status, 405);
+});
+
+test("a foreign Host name is refused, so DNS rebinding cannot reach the UI", async () => {
+  const base = await start({ NOMOS_ALLOWED_HOSTS: "nomos.example.com" });
+  assert.equal(await statusWithHost(base, "evil.example.com"), 403);
+  assert.equal(await statusWithHost(base, "nomos.example.com:8800"), 200);
+});
+
+test("regression: a malformed request target is a 400, not a crash", async () => {
+  const base = await start({});
+  assert.equal(await statusWithHost(base, "localhost", "//"), 400);
+  assert.equal((await fetch(`${base}/livez`)).status, 200);
+});
+
+test("API writes need the same origin and a JSON body; errors are problem+json", async () => {
+  const base = await start({});
+  const write = (headers: Record<string, string>) => fetch(`${base}/api/v1/nope`, { method: "POST", headers, body: "{}" });
+  const json = { "content-type": "application/json" };
+  assert.equal((await write(json)).status, 403);
+  assert.equal((await write({ ...json, origin: "https://evil.example.com" })).status, 403);
+  assert.equal((await write({ origin: base, "content-type": "text/plain" })).status, 415);
+  const missing = await write({ ...json, origin: base });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("content-type"), "application/problem+json");
+  assert.equal((await missing.json()).code, "not-found");
+});
+
+test("the allowlist understands addresses and ranges, and refuses typos", () => {
+  const allow = parseAllowlist("203.0.113.0/24, 2001:db8::1");
+  assert.equal(allow("203.0.113.9"), true);
+  assert.equal(allow("::ffff:203.0.113.9"), true);
+  assert.equal(allow("2001:db8::1"), true);
+  assert.equal(allow("203.0.114.1"), false);
+  assert.equal(allow(undefined), false);
+  assert.equal(parseAllowlist("")("127.0.0.1"), false);
+  for (const bad of ["nope", "203.0.113.0/33", "203.0.113.0/", "203.0.113.0/8/8"]) assert.throws(() => parseAllowlist(bad), /NOMOS_ADMIN_ALLOW_FROM/, bad);
+  assert.equal(isTrustedHost("[::1]:8800", []), true);
+  assert.equal(isTrustedHost(undefined, []), false);
+});

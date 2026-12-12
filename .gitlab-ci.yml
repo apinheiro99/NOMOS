@@ -2,7 +2,7 @@
 # Tag contract: vYYYY.MM.NNNNNN[-fail], written only by default-branch pipelines on the tested commit.
 # GitLab requirement: allow CI_JOB_TOKEN to push to this same repository.
 # GitHub publication: after a green default-branch pipeline, "Publish GitHub" pushes the exact tested commit and its green tag using
-# host-local private credentials (TAIGA_PRIVATE_PATH, a checkout of taiga-private); nothing secret is tracked here.
+# host-local private credentials (NOMOS_PRIVATE_PATH, a checkout of nomos-private); nothing secret is tracked here.
 image: node:24-bookworm
 
 stages:
@@ -86,6 +86,20 @@ default:
   script:
     - 'node scripts/ci-gate.ts "Tests: Repository" npm run test:repository'
 
+# Same image as `npm run test:ui:snapshots`: screenshots depend on its fonts and browser.
+"Tests: UI":
+  extends: .tests
+  image: mcr.microsoft.com/playwright:v1.66.0-noble
+  parallel: 4
+  script:
+    - 'node scripts/ci-gate.ts "Tests: UI" npm run test:ui -- --shard=$CI_NODE_INDEX/$CI_NODE_TOTAL'
+  artifacts:
+    when: on_failure
+    expire_in: 14 days
+    paths:
+      - packages/ui/test-results/
+      - packages/ui/playwright-report/
+
 "Package Check":
   extends:
     - .branch-push-only
@@ -151,6 +165,7 @@ ci-tag-red:
     - "Tests: Core"
     - "Tests: Server"
     - "Tests: Repository"
+    - "Tests: UI"
     - "Package Check"
     - "Release Check"
   script:
