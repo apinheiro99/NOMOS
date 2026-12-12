@@ -140,7 +140,7 @@ flowchart LR
 
 The Connector declares capabilities and which properties an operation mutates. The admission boundary decides whether a direct operation is allowed against the active project's governed properties.
 
-### LEGO, not arbitrary policy code
+### Composable building blocks, not arbitrary policy code
 
 NOMOS does not turn workflow configuration into a scripting platform.
 
@@ -225,7 +225,7 @@ max_active_tasks = N | UNLIMITED
 
 Selection is an observation of the **current Taiga state/order**, never a reservation.
 
-### PostgreSQL, not distributed infrastructure theater
+### PostgreSQL as the single durable store
 
 The approved v1 uses PostgreSQL for configuration, workflow versions, activation, audit, journal and concurrency coordination.
 
