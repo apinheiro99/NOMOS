@@ -57,6 +57,8 @@ const ROUTES: Route[] = [
     const revision = ifMatch(req);
     return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
   }],
+  ["PATCH", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => use.workflows.rename(id, Number(number), await readBody(req), AUTHOR)],
+  ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteDraft(id, Number(number), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/drift$/, 200, (use, { params: [id] }) => use.activations.drift(id)],

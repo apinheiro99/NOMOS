@@ -23,6 +23,7 @@ export class DraftSaver {
   #running: Promise<void> | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #status: SaveStatus = "saved";
+  #deleted = false;
 
   constructor(options: Options) {
     this.#options = { delayMs: 600, retryMs: 5000, ...options };
@@ -44,10 +45,11 @@ export class DraftSaver {
     return this.#running;
   }
 
-  /** Way out of a conflict that keeps both works: the other person's draft stays, this one becomes a new version. */
+  /** Way out of a conflict that keeps both works: the other person's draft, if it still exists, stays, and this one becomes a new version. */
   async keepAsNewDraft(): Promise<void> {
     const document = this.#pending ?? this.#version.document;
-    const version = await this.#options.api.createDraft(this.#options.projectId, document, this.#version.number);
+    const version = await this.#options.api.createDraft(this.#options.projectId, document, this.#deleted ? null : this.#version.number);
+    this.#deleted = false;
     this.#settle(document, version);
     this.#report("saved");
     if (this.#pending) await this.flush();
@@ -67,8 +69,9 @@ export class DraftSaver {
         const { number, status, revision } = this.#version;
         this.#settle(document, status === "draft" ? await api.saveDraft(projectId, number, document, revision) : await api.createDraft(projectId, document, number));
       } catch (error) {
-        // 409: the draft was activated elsewhere. Like a lost revision, only a person can say what to do with this work.
-        if (isConflict(error) || (error instanceof ApiError && error.problem.status === 409)) this.#report("conflict");
+        this.#deleted = error instanceof ApiError && error.problem.code === "version-not-found";
+        // 409: the draft was activated elsewhere. Like a deleted draft or a lost revision, only a person can say what to do with this work.
+        if (this.#deleted || isConflict(error) || (error instanceof ApiError && error.problem.status === 409)) this.#report("conflict");
         else {
           this.#report("offline");
           this.#schedule(retryMs);

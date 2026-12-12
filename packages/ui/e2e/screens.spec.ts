@@ -62,8 +62,37 @@ test("versions compare and an old one comes back as a new draft", async ({ page 
   await page.getByRole("combobox", { name: "From" }).selectOption("1");
   await expect(page.getByText("Validation → In Progress")).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole("button", { name: "Restore as new draft from v1" }).click();
+  await page.getByRole("button", { name: "Edit as new draft from v1" }).click();
+  await expect(page.getByText("Draft v4", { exact: true })).toBeVisible();
+  await page.goBack();
   await expect(page.getByRole("list", { name: "Versions" }).getByRole("listitem").first()).toContainText("v4 from v1");
+});
+
+test("versions get a name, an older draft is still edited and a draft is deleted after confirming", async ({ page }) => {
+  await page.goto("/#/versions/gpt-only");
+  const rows = page.getByRole("list", { name: "Versions" }).getByRole("listitem");
+  await expect(rows.filter({ hasText: "active" }).first()).toContainText("up to 1 active card");
+  await page.getByRole("button", { name: "Rename v2" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("One agent");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(rows.nth(1)).toContainText("v2 One agent");
+
+  // The new draft takes the name, and the older draft v3 still opens.
+  await page.getByRole("button", { name: "Edit as new draft from v2" }).click();
+  await expect(page.getByText("Draft v4", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(rows.first()).toContainText("v4 One agent from v2");
+  await page.getByRole("link", { name: "Edit v3" }).click();
+  await expect(page.getByText("Draft v3", { exact: true })).toBeVisible();
+  await page.goBack();
+
+  await expect(page.getByRole("button", { name: "Delete v2" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Delete v4" }).click();
+  await page.getByRole("button", { name: "Delete draft" }).click();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("button", { name: "Edit as new draft from v2" }).click();
+  await expect(page.getByText("Draft v5", { exact: true })).toBeVisible();
 });
 
 test("drift is visible on the project and activation settles it", async ({ page }) => {

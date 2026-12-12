@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
 type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null> };
-type Version = { number: number; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; connectorStatus: string | null }[] } };
+type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; connectorStatus: string | null }[] } };
 type Task = { id: number; ref: number; version: number; status: number };
 const clients: Client[] = [], created: { id: string }[] = [];
 
@@ -73,6 +73,19 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.deepEqual([now.number, now.status, now.document.settings.maxActiveTasks], [2, "active", max]);
     inProgress = Number(now.document.states.find((s) => s.name === "In Progress")!.connectorStatus);
     todo = Number(now.document.states.find((s) => s.name === "To Do")!.connectorStatus);
+  });
+
+  await t.test("Claude names the version in force and deletes a draft, whose number never comes back; GPT may not", async () => {
+    const before = await ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id, version: 2 });
+    const named = await ok<Version>(claudeCall, "nomos_rename_workflow", { project_id: project.id, version: 2, name: "Delivery" });
+    assert.deepEqual(named, { ...before, name: "Delivery" });
+    const draft = await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id });
+    assert.deepEqual([draft.number, draft.name], [3, "Delivery"]);
+    await refused(gpt, "nomos_rename_workflow", { project_id: project.id, version: 2, name: "Mine" }, "permission-denied");
+    await refused(gpt, "nomos_delete_draft", { project_id: project.id, version: 3 }, "permission-denied");
+    await ok(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 3 });
+    await refused(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 2 }, "version-used");
+    assert.equal((await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id })).number, 4);
   });
 
   await t.test("Claude saves the actors with one more person and reads them back", async () => {

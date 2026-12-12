@@ -132,6 +132,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
   const activate = (actor: string) => call("nomos_activate_workflow", { project_id: id, actor, version: draft.number, revision: 1, idempotency_key: "v2" });
   await allow("Claude", ["read", "execute"]);
   for (const answer of [await activate("Claude"), await call("nomos_apply_template", { project_id: id, actor: "Claude", dry_run: false })]) assert.equal(answer.code, "permission-denied");
+  for (const [tool, args] of [["nomos_rename_workflow", { name: "Mine" }], ["nomos_delete_draft", {}]] as const) assert.equal((await call(tool, { project_id: id, actor: "Claude", version: draft.number, ...args })).code, "permission-denied", tool);
   assert.equal((await activate("Product Owner")).code, "not-an-agent");
   assert.equal((await use.projects.get(id)).activeVersion, 1);
 

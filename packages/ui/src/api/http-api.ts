@@ -3,7 +3,7 @@ import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
 
-type Send = { method?: "POST" | "PUT" | "DELETE"; body?: unknown; revision?: number; key?: string };
+type Send = { method?: "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; revision?: number; key?: string };
 
 /** The real backend. `origin` is only for tests, a browser uses its own. */
 export function createHttpApi(origin = ""): NomosApi {
@@ -39,6 +39,8 @@ export function createHttpApi(origin = ""): NomosApi {
       versions: (id) => call(z.array(WorkflowVersion), `${of(id)}/workflow-versions`),
       saveDraft: (id, number, body, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PUT", body, revision }),
       createDraft: (id, document, basedOn) => call(WorkflowVersion, `${of(id)}/workflow-versions`, { method: "POST", body: { document, basedOn } }),
+      rename: (id, number, name) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PATCH", body: { name } }),
+      deleteDraft: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
     },
     actors: {
       get: (id) => call(ActorDirectory, `${of(id)}/actors`),
