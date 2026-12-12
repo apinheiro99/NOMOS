@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="NOMOS logo" width="120" height="120">
+
 # NOMOS
 
 ### Normative Orchestration & Methodology Organization System
