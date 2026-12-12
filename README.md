@@ -63,6 +63,47 @@ No giant NxN permission matrix. No hidden fallback transition.
 
 ---
 
+## A governed transition, step by step
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Agent as Human or AI agent
+    participant API as MCP / API
+    participant Engine as Workflow Engine
+    participant Journal as Journal (PostgreSQL)
+    participant Conn as Connector (Taiga)
+
+    Agent->>API: move item to "Validation"
+    API->>Engine: request transition
+    Engine->>Engine: edge exists? guards pass?
+    alt no edge or a guard fails
+        Engine-->>Agent: denied (deny by default)
+    else allowed
+        Engine->>Journal: record PENDING
+        Engine->>Conn: apply the effects
+        Conn-->>Engine: result read back from the backend
+        Engine->>Journal: SUCCEEDED / FAILED / UNCERTAIN
+        Engine-->>Agent: outcome
+    end
+```
+
+An ambiguous outcome is never guessed: a write that timed out is recorded as `UNCERTAIN` and reconciled against the backend's real state.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> SUCCEEDED
+    PENDING --> FAILED
+    PENDING --> UNCERTAIN
+    UNCERTAIN --> SUCCEEDED: backend confirms
+    UNCERTAIN --> FAILED: backend denies
+    SUCCEEDED --> [*]
+    FAILED --> [*]
+```
+
+---
+
 ## What makes NOMOS different
 
 ### Taiga remains the operational truth
