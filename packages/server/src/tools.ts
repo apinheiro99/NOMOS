@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { WorkflowDocument } from "@nomos/shared";
+import { ItemType, WorkflowDocument } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import type { UseCases } from "./use-cases.js";
 
@@ -20,11 +20,16 @@ async function answer(work: () => Promise<unknown>) {
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
 
-export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations }: UseCases): void {
+export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, simulate }: UseCases): void {
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
   server.tool("nomos_get_project", "Get one project governed by NOMOS, with the Connector statuses of its last import.", { project_id }, (a) => answer(() => projects.get(a.project_id)));
   server.tool("nomos_get_workflow", "Get one workflow version of a project, with its document and revision.", { project_id, version: version.optional().describe("Default: the newest version") },
     (a) => answer(() => workflows.get(a.project_id, a.version)));
+  server.tool("nomos_simulate_transition", "Ask whether a work item could move from one State to another, before moving it. It writes nothing. DENY is a normal answer: it says why and where the item can go instead.",
+    {
+      project_id, from: z.string().describe("State the item is in, by name"), to: z.string().describe("State you want, by name"), actor: z.string().describe("Who asks: name of an actor of the project"),
+      owner: z.string().optional().describe("Owner of the item: name of an actor. Leave it out when the item has no owner"), item_type: ItemType.default("task"), version: version.optional().describe("Default: the active version, or the newest if none is active"),
+    }, (a) => answer(() => simulate(a.project_id, { from: a.from, to: a.to, actor: a.actor, owner: a.owner, itemType: a.item_type, version: a.version })));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, AUTHOR)));
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
