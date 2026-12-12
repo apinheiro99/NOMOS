@@ -10,6 +10,7 @@
   },
   "files": [
     "packages/*/dist/**",
+    "packages/server/migrations/**",
     "packages/*/package.json"
   ],
   "scripts": {
@@ -24,6 +25,8 @@
     "check:public-surface": "node scripts/public-surface.ts",
     "check:package": "npm run build && node scripts/check-package-contents.ts",
     "check:release": "node --test \"tests/release/*.test.ts\"",
+    "test:staging": "playwright test -c tests/staging",
+    "test:rehearsal": "npm run build && node --test \"tests/rehearsal/*.test.ts\"",
     "lint": "eslint .",
     "prototype": "node scripts/prototype-server.mjs",
     "test:ui": "npm run build && npm run test:e2e -w @nomos/ui --",
