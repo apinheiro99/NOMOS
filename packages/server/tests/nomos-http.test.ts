@@ -35,16 +35,14 @@ test("NOMOS HTTP rejects wrong path/method", async () => {
   assert.equal((await fetch(`${base}/mcp`)).status, 405);
 });
 
-test("NOMOS HTTP bearer is optional but enforced when configured", async () => {
-  const protectedServer = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_MCP_TOKEN: "placeholder-token" }), testFactory);
+test("NOMOS HTTP without a database has no agent tokens: a bearer is refused, anonymous preview works on loopback", async () => {
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), testFactory);
   try {
-    const a = protectedServer.address(); if (!a || typeof a === "string") throw new Error("unexpected address");
+    const a = server.address(); if (!a || typeof a === "string") throw new Error("unexpected address");
     const url = new URL(`http://127.0.0.1:${a.port}/mcp`);
-    const bad = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }) });
-    assert.equal(bad.status, 401);
-    const client = new Client({ name: "nomos-http-auth", version: "1" });
-    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: "Bearer placeholder-token" } } }));
-    assert.equal((await client.listTools()).tools.length, 244);
-    await client.close();
-  } finally { protectedServer.close(); }
+    const init = { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }) };
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    assert.equal((await fetch(url, { ...init, headers: { ...headers, authorization: "Bearer plainword" } })).status, 401);
+    assert.equal((await fetch(url, { ...init, headers })).status, 200);
+  } finally { server.close(); }
 });

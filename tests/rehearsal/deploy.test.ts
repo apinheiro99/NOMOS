@@ -54,7 +54,7 @@ after(() => {
 test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_000 }, async (t) => {
   mkdirSync(target.private);
   const hex = randomBytes(12).toString("hex");
-  writeFileSync(path.join(target.private, ".env"), `POSTGRES_PASSWORD=${hex}\nDATABASE_URL=postgres://nomos:${hex}@nomos-postgres:5432/nomos\nNOMOS_MCP_TOKEN=${hex}\n`, { mode: 0o600 });
+  writeFileSync(path.join(target.private, ".env"), `POSTGRES_PASSWORD=${hex}\nDATABASE_URL=postgres://nomos:${hex}@nomos-postgres:5432/nomos\n`, { mode: 0o600 });
   buildRelease({ buildId: buildId(1), repositoryCommit: COMMIT, out: release(1) });
 
   await t.test("first deploy: migrated, ready, accepted by the gate, hardened", async () => {

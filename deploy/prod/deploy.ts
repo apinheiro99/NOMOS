@@ -94,7 +94,7 @@ function preflight(t: Target, deps: Deps) {
   else {
     if (statSync(env).mode & 0o077) problems.push(`${env} must have mode 600`);
     const values = parseEnv(readFileSync(env, "utf8"));
-    for (const name of ["POSTGRES_PASSWORD", "DATABASE_URL", ...(t.tunnel ? ["NOMOS_MCP_TOKEN"] : [])]) if (!values[name]) problems.push(`${name} is not set in ${env}`);
+    for (const name of ["POSTGRES_PASSWORD", "DATABASE_URL"]) if (!values[name]) problems.push(`${name} is not set in ${env}`);
     if (deps.freeBytes(t.private) < MIN_FREE_BYTES) problems.push(`less than 2 GiB free in ${t.private}`);
   }
   if (t.tunnel) for (const file of [tunnelBinary(t), path.join(tunnelDir(t), "tunnel-client.yaml")]) if (!existsSync(file)) problems.push(`${file} is missing`);

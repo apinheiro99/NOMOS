@@ -36,11 +36,19 @@ const statusWithHost = (base: string, host: string, path = "/") =>
 test("regression: /mcp without a token does not exist on an external bind", async () => {
   const open = await start(EXTERNAL);
   assert.equal((await fetch(`${open}/mcp`, initialize)).status, 404);
-  const closed = await start({ ...EXTERNAL, NOMOS_MCP_TOKEN: "placeholder-token" });
-  assert.equal((await fetch(`${closed}/mcp`, initialize)).status, 401);
-  assert.equal((await fetch(`${closed}/mcp`, { ...initialize, headers: { ...initialize.headers, authorization: "Bearer placeholder-token" } })).status, 200);
   const local = await start({});
   assert.equal((await fetch(`${local}/mcp`, initialize)).status, 200);
+});
+
+test("with a database /mcp always asks for a token, on any bind; no database token means anonymous", async () => {
+  const withDb = { DATABASE_URL: "postgres://placeholder/none" };
+  for (const env of [{ ...EXTERNAL, ...withDb }, withDb]) {
+    const base = await start(env);
+    assert.equal((await fetch(`${base}/mcp`, initialize)).status, 401);
+    assert.equal((await fetch(`${base}/mcp`, { ...initialize, headers: { ...initialize.headers, authorization: "Bearer plainword" } })).status, 401);
+  }
+  const preview = await start({});
+  assert.equal((await fetch(`${preview}/mcp`, { ...initialize, headers: { ...initialize.headers, authorization: "Bearer plainword" } })).status, 401);
 });
 
 test("probes answer anyone and report the build; the UI and the API answer only listed networks", async () => {
