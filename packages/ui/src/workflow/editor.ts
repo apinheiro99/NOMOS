@@ -1,4 +1,4 @@
-import type { PillUse, WorkflowDocument, WorkflowSettings, WorkflowState } from "@nomos/shared";
+import { ArtifactModels, findPill, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
@@ -12,7 +12,10 @@ export type Edit =
   | { type: "add-pill"; transitionId: string; kind: "guard" | "effect"; use: PillUse }
   | { type: "update-pill"; transitionId: string; id: string; params: Record<string, string> }
   | { type: "remove-pill"; transitionId: string; id: string }
-  | { type: "update-settings"; patch: Partial<WorkflowSettings> };
+  | { type: "update-settings"; patch: Partial<WorkflowSettings> }
+  | { type: "add-artifact"; id: string }
+  | { type: "update-artifact"; id: string; patch: Partial<Omit<ArtifactModel, "id">> }
+  | { type: "remove-artifact"; id: string };
 
 const LIST = { guard: "guards", effect: "effects" } as const;
 
@@ -38,6 +41,19 @@ function patchItems<T extends object>(items: T[], match: (item: T) => boolean, p
 
 const withStates = (doc: WorkflowDocument, states: WorkflowState[]) => (states === doc.states ? doc : { ...doc, states });
 const withTransitions = (doc: WorkflowDocument, transitions: WorkflowDocument["transitions"]) => (transitions === doc.transitions ? doc : { ...doc, transitions });
+
+/** Where an artifact model is used: the Transitions that require it and the artifacts that answer it. Empty means it can be deleted. */
+export function artifactReferences(doc: WorkflowDocument, id: string): string[] {
+  const label = (stateId: string) => doc.states.find((s) => s.id === stateId)?.name ?? "?";
+  const transitions = doc.transitions.filter((t) => [...t.guards, ...t.effects].some((u) => findPill(u.pill, u.version)?.params.some((p) => p.kind === "artifact" && u.params[p.name] === id)));
+  return [
+    ...transitions.map((t) => `Required by the Transition ${label(t.from)} → ${label(t.to)}`),
+    ...doc.artifacts.filter((a) => a.id !== id && a.answers.includes(id)).map((a) => `Answered by the artifact ${a.name}`),
+  ];
+}
+
+/** The document with a new artifact list, or the same document when the list would not be valid: the draft never holds what the server refuses. */
+const withArtifacts = (doc: WorkflowDocument, artifacts: ArtifactModel[]) => (artifacts === doc.artifacts || !ArtifactModels.safeParse(artifacts).success ? doc : { ...doc, artifacts });
 
 /** Applies one edit. An edit that changes nothing returns the very same document, so it never becomes an undo step. */
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
@@ -74,6 +90,17 @@ export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
       const keep = (uses: PillUse[]) => uses.filter((u) => u.id !== edit.id);
       return withTransitions(doc, patchItems(doc.transitions, (t) => t.id === edit.transitionId, (t) => ({ guards: keep(t.guards), effects: keep(t.effects) })));
     }
+    case "add-artifact": {
+      const taken = new Set(doc.artifacts.map((a) => a.name.toLowerCase()));
+      let n = 1;
+      while (taken.has(`artifact ${n}`)) n += 1;
+      return doc.artifacts.some((a) => a.id === edit.id) ? doc : withArtifacts(doc, [...doc.artifacts, { id: edit.id, name: `Artifact ${n}`, version: "1.0.0", startsRound: false, answers: [], sections: ["Summary"] }]);
+    }
+    case "update-artifact":
+      return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, () => edit.patch));
+    case "remove-artifact":
+      // An artifact in use is never removed behind its users' back.
+      return !doc.artifacts.some((a) => a.id === edit.id) || artifactReferences(doc, edit.id).length > 0 ? doc : { ...doc, artifacts: doc.artifacts.filter((a) => a.id !== edit.id) };
     case "update-settings": {
       const [settings] = patchItems([doc.settings], () => true, () => edit.patch);
       return settings === doc.settings ? doc : { ...doc, settings };
