@@ -18,9 +18,10 @@ export function FirstRunGate({ children }: { children: ReactNode }) {
   const [tokenOpen, setTokenOpen] = useState(false);
   if (!system.data || !agents.data || !projects.data) return children;
   const { connector } = system.data;
-  const missing = connector.status === "off" ? 1 : agents.data.length === 0 ? 2 : projects.data.length === 0 ? 3 : null;
+  // An existing project proves the first installation is done: later gaps (a revoked token, a Connector down) are Config's to show.
+  if (projects.data.length > 0) return children;
+  const missing = connector.status === "off" ? 1 : agents.data.length === 0 ? 2 : 3;
   const step = missing === 3 && tokenOpen ? 2 : missing;
-  if (!step) return children;
   return (
     <section aria-label="First run setup">
       <h2>Step {step} of 3: {TITLES[step - 1]}</h2>

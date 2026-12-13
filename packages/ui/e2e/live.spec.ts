@@ -196,3 +196,20 @@ test("A configured NOMOS never opens the guide", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
 });
+
+test("An existing project ends the guide even with no agent token", async ({ page }) => {
+  await serve(page, createMockApi("normal"), false);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
+});
+
+test("An existing project with the Connector down never opens the guide", async ({ page }) => {
+  const mock = createMockApi("normal");
+  const status = mock.system.status;
+  mock.system.status = async () => ({ ...(await status()), connector: { ...(await status()).connector, status: "down" as const } });
+  await serve(page, mock, false);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
+});
