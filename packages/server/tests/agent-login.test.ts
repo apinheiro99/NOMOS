@@ -173,6 +173,10 @@ test("over MCP an agent writes in Taiga with its own login, and a login that can
     const call = await connect(token);
     assert.equal(JSON.parse((await move(call, 1, "m1")).text).decision, "ALLOW");
     assert.equal(taiga.seen.patches.at(-1)?.user, "claude", "Taiga records the move in the name of the agent");
+    // Reading the transitions needs no actor with an own token; another name is refused like in the other tools.
+    assert.equal((await call("nomos_get_transitions", { project_id: projectId, item: 2 })).isError, undefined);
+    const other = await call("nomos_get_transitions", { project_id: projectId, item: 2, actor: "Somebody Else" });
+    assert.ok(other.isError, other.text);
 
     // Without a login of its own the agent acts as the account of the Connector.
     await useCases!.agents.removeLogin(id);
