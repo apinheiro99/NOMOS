@@ -746,6 +746,8 @@ Effects externos precisam ser recuperáveis/idempotentes quando possível.
 
 Receptor da transição: cada transição do template diz quem recebe o card (`receiver`: um ator, o ator padrão do tipo ou nulo para manter o responsável). O template vira um effect `assign-actor` por transição, e o move grava status e responsável no mesmo PATCH. Um template salvo sem o campo herda o receptor da transição equivalente do template padrão, se o ator existir nele; nada é gravado.
 
+Roteamento de Request: o artifact Workflow Request tem a seção `Recipient actor` (id ou nome de um ator do projeto, validado na execução). Dois effects genéricos: `assign-recipient` (In Progress → Request) atribui ao destinatário nomeado; `assign-author` (Request → In Progress) atribui ao autor autenticado do último artifact do modelo configurado (Workflow Request) no histórico do card. O autor e o destinatário ficam no `artifact` registrado da execução (`author`, `recipient`, ids de ator); execuções antigas caem para o nome do ator gravado. Sem tabela de roteamento e sem nome de ator no código.
+
 ### 5.6 Workflow inexistente / edge inexistente
 
 Fail closed.

@@ -14,6 +14,8 @@ const unique = <T extends z.ZodType<{ name: string }>>(item: T) =>
 
 /** Between statuses of one list, by id. `receiver` is who gets the card with the move: an actor id, DEFAULT_ACTOR, or null to keep the assignee. */
 const Move = z.object({ from: z.string(), to: z.string(), ownerRequired: z.boolean(), artifact: z.string().nullable(), receiver: z.string().nullable(), /** Actor id that alone may take it. */ actor: z.string().nullable().optional(), /** Blocked state the move leaves the card in; absent keeps it. */ blocked: z.boolean().optional(),
+  /** Artifact whose Recipient actor receives the card, by id. Replaces receiver. */ recipient: z.string().optional(),
+  /** Artifact model whose latest author receives the card back, by id. Replaces receiver. */ returnsTo: z.string().optional(),
   /** Story moves only: every Task of the Story must be closed (the guard Tasks Closed). */ tasksClosed: z.boolean().optional() });
 
 export const ProjectTemplate = z.object({
@@ -41,6 +43,7 @@ export const ProjectTemplate = z.object({
   defaultActor: z.string().nullable(),
 }).refine((t) => t.transitions.every((x) => [x.from, x.to].every((id) => t.taskStatuses.some((s) => s.id === id))) && t.storyTransitions.every((x) => [x.from, x.to].every((id) => t.storyStatuses.some((s) => s.id === id))), { path: ["transitions"], message: "A transition points to a status that is not in the list" })
   .refine((t) => [...t.transitions, ...t.storyTransitions].every((x) => x.artifact === null || t.artifacts.some((a) => a.id === x.artifact)), { path: ["artifacts"], message: "A transition asks for an artifact that is not in the list" })
+  .refine((t) => [...t.transitions, ...t.storyTransitions].every((x) => [x.recipient, x.returnsTo].every((id) => id === undefined || t.artifacts.some((a) => a.id === id))), { path: ["artifacts"], message: "A transition routes the card by an artifact that is not in the list" })
   .refine((t) => [...t.transitions, ...t.storyTransitions].every((x) => x.receiver === null || x.receiver === DEFAULT_ACTOR || t.actors.some((a) => a.id === x.receiver)), { path: ["transitions"], message: "A transition hands the card to an actor that is not in the list" })
   .refine((t) => [...t.transitions, ...t.storyTransitions].every((x) => x.actor == null || x.actor === DEFAULT_ACTOR || t.actors.some((a) => a.id === x.actor)), { path: ["transitions"], message: "A transition is reserved to an actor that is not in the list" })
   .refine((t) => t.defaultActor === null || t.actors.some((a) => a.id === t.defaultActor), { path: ["defaultActor"], message: "The default actor is not in the list" });
@@ -59,6 +62,8 @@ const decided = <T extends object>(list: T[]) => list.map((m) => ({ ...m, actor:
 const artifact = (name: string, version: string, sections: string[], answers: string[] = [], startsRound = false): ArtifactModel => ({ id: name.toLowerCase().replaceAll(" ", "-"), name, version, startsRound, answers, sections });
 /** Moves of a Story: nobody owns it, no card is handed over, and closing it needs every Task closed. */
 const storyMoves = (from: string, targets: Record<string, string | null>) => Object.entries(targets).map(([to, artifact]) => ({ from, to, ownerRequired: false, artifact, receiver: null, ...(["validation", "done"].includes(to) && from !== "human-decision" ? { tasksClosed: true } : {}) }));
+/** A request names its recipient; whoever answers it sends the card back to whoever asked. */
+const routed = (list: ReturnType<typeof moves>, to: string, route: { recipient: string } | { returnsTo: string }) => list.map((m) => (m.to === to ? { ...m, receiver: null, ...route } : m));
 const BLUEPRINTS = ["implementation-blueprint", "correction-blueprint"];
 
 export const DEFAULT_TEMPLATE: ProjectTemplate = {
@@ -81,8 +86,8 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
   severities: [item("Minor", "#94A3B8"), item("Normal", "#3B82F6"), item("Important", "#EA580C"), item("Critical", "#B91C1C")],
   transitions: [
     ...moves("to-do", { "in-progress": "implementation-blueprint", "human-decision": "human-decision-request", cancelled: null }),
-    ...moves("in-progress", { validation: "execution-handoff", request: "workflow-request", "human-decision": "human-decision-request", "to-do": "blocker-report", cancelled: null }),
-    ...moves("request", { "in-progress": "request-resume", "human-decision": "human-decision-request", cancelled: null }),
+    ...routed(moves("in-progress", { validation: "execution-handoff", request: "workflow-request", "human-decision": "human-decision-request", "to-do": "blocker-report", cancelled: null }), "request", { recipient: "workflow-request" }),
+    ...routed(moves("request", { "in-progress": "request-resume", "human-decision": "human-decision-request", cancelled: null }), "in-progress", { returnsTo: "workflow-request" }),
     ...moves("validation", { done: "validation-approval", "in-progress": "correction-blueprint", "human-decision": "human-decision-request", "to-do": "blocker-report", cancelled: null }),
     ...decided(moves("human-decision", { validation: "human-decision-resolution", cancelled: "human-decision-resolution" })),
   ],
@@ -99,7 +104,7 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
     artifact("Execution Handoff", "1.1.0", ["Branch", "Commits", "Implementation", "Files changed", "Focused tests", "Typecheck", "Knowledge sources consulted", "Runtime / migration evidence", "External proof results", "Migrations / service actions", "Deviations", "Known limits", "Bug hunt", "Unrelated findings", "Prohibited actions not performed", "Working tree notes"], BLUEPRINTS),
     artifact("Validation Approval", "1.0.0", ["Commits validated", "Cumulative diff review", "Contracts rechecked", "Owners rechecked", "Tests verified", "Runtime evidence verified", "Regression hunt", "Issues created", "Known limits", "PO gates not run", "Verdict"], [...BLUEPRINTS, "execution-handoff"]),
     artifact("Correction Blueprint", "1.1.0", ["Objective", "Verified baseline", "Execution context", "Problem model", "Cumulative audit scope", "Binding contracts", "Architecture / owners", "Implementation scope", "Files / interfaces", "Invariants", "Unchanged verified invariants", "Risks / traps", "Focused test matrix", "Cumulative revalidation matrix", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [...BLUEPRINTS, "execution-handoff"], true),
-    artifact("Workflow Request", "1.0.0", ["Question", "Context / evidence"], BLUEPRINTS),
+    artifact("Workflow Request", "1.1.0", ["Recipient actor", "Question", "Context / evidence"], BLUEPRINTS),
     artifact("Request Resume", "1.0.0", ["Applied answer", "Blueprint deviation"], ["workflow-request"]),
     artifact("Human Decision Request", "1.0.0", ["Decision needed", "Context / evidence", "Options"], BLUEPRINTS),
     artifact("Human Decision Resolution", "1.0.0", ["Decision", "Rationale"], ["human-decision-request"]),
@@ -120,10 +125,12 @@ const storyState = (id: string) => `story-${id}`;
 
 /** The first draft of a project created from the template, tied to the statuses the Connector really has. */
 export function templateWorkflow(template: ProjectTemplate, statuses: readonly ConnectorStatus[], storyStatuses: readonly ConnectorStatus[] = []): WorkflowDocument {
-  const transitions = (list: ProjectTemplate["transitions"], id: (status: string) => string) => list.map(({ from, to, ownerRequired, artifact, receiver, actor, blocked, tasksClosed }) => ({
+  const transitions = (list: ProjectTemplate["transitions"], id: (status: string) => string) => list.map(({ from, to, ownerRequired, artifact, receiver, actor, blocked, recipient, returnsTo, tasksClosed }) => ({
     id: `${id(from)}--${id(to)}`, from: id(from), to: id(to),
     effects: [
       receiver !== null && { id: `${id(from)}--${id(to)}--receiver`, pill: "assign-actor", version: 1, params: { actor: receiver } as PillUse["params"] },
+      recipient !== undefined && { id: `${id(from)}--${id(to)}--recipient`, pill: "assign-recipient", version: 1, params: { artifact: recipient } as PillUse["params"] },
+      returnsTo !== undefined && { id: `${id(from)}--${id(to)}--author`, pill: "assign-author", version: 1, params: { artifact: returnsTo } as PillUse["params"] },
       blocked !== undefined && { id: `${id(from)}--${id(to)}--blocked`, pill: "set-blocked", version: 1, params: { value: String(blocked) } as PillUse["params"] },
     ].filter((e) => e !== false),
     guards: [

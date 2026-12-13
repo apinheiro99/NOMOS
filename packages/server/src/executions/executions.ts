@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -25,6 +25,7 @@ const OPEN = "SELECT id, item_type, item_ref, item_version, from_state, to_state
 const WRITE_LIMIT_MS = 45_000;
 const Settlement = AuditEvent.shape.resolution.unwrap().pick({ outcome: true, note: true });
 
+const transitionOf = ({ transitions }: WorkflowDocument, from: WorkflowState, to: WorkflowState) => transitions.find((t) => t.from === from.id && t.to === to.id);
 const destinationsOf = ({ states, transitions }: WorkflowDocument, from: string) => transitions.filter((t) => t.from === from).flatMap((t) => states.filter((s) => s.id === t.to));
 const statesOf = (document: WorkflowDocument, type: GovernedItem) => document.states.filter((s) => s.itemType === type);
 /** Refs of the Tasks of a Story that are not in a final State. A Task in a status no State maps to is not known to be closed. */
@@ -124,15 +125,24 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const answer = (decision: ExecutionAnswer["decision"], why: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
       ({ decision, reason: why, item: item_ref, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
     const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
-    const assignee = transition.effects.filter((e) => e.pill === "assign-actor").map((e) => (e.params.actor === DEFAULT_ACTOR ? directory.defaults[type] : e.params.actor)).map((a) => directory.actors.find((x) => x.id === a)!).at(-1);
+    const history = (await client.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item_ref, type])).rows;
+    const before = history.map((r) => r.artifact);
+    const recipient = transition.effects.some((e) => e.pill === "assign-recipient") ? recipientOf(directory.actors, artifact as ArtifactInput | undefined) : undefined;
+    const returnTo = transition.effects.find((e) => e.pill === "assign-author")?.params.artifact;
+    const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
+    const returned = last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor));
+    const assignee = transition.effects.flatMap((e) => e.pill === "assign-actor"
+      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? directory.defaults[type] : e.params.actor))!]
+      : e.pill === "assign-recipient" ? [recipient!]
+      : e.pill === "assign-author" ? [returned!]
+      : []).at(-1);
     const blocked = transition.effects.find((e) => e.pill === "set-blocked")?.params.value;
     const model = requiredArtifact(document, transition);
     let written: ReturnType<typeof writeArtifact> | undefined;
     if (model) {
-      // The ones the item already has, oldest first. A reconciled write counts too: its row kept the reference.
-      const before = (await client.query<{ artifact: WrittenArtifact }>("SELECT artifact FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item_ref, type])).rows.map((r) => r.artifact);
       const { rows: [{ uuid }] } = await client.query<{ uuid: string }>("SELECT uuidv7() AS uuid");
-      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, written: before });
+      const authorId = directory.actors.find((a) => a.name === author)?.id;
+      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, authorId, recipient: recipient?.id, written: before });
     }
     const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector, and what it cannot prove a person settles in Audit.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
     const { rows } = await client.query<{ id: string }>(
@@ -327,6 +337,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
           const found = find(live, type, item), from = stateOf(document, type, found);
           const to = pick(statesOf(document, type), wanted, "state"), who = pick(directory.actors, actor, "actor");
+          const history = (await client.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item, type])).rows;
           const verdict = judge(document, directory, type, found, tasks, from, to, who, artifact ?? null);
           const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
             ({ decision, reason, item, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
@@ -334,7 +345,13 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const pending = open.find((o) => o.item_type === type && o.item_ref === item);
           const full = overLimit(document, tasks, open, from, to);
           const notStarted = startRefusal(document, stories, type, found, from, to);
+          const target = transitionOf(document, from, to);
+          const returnTo = target?.effects.find((e) => e.pill === "assign-author")?.params.artifact;
+          const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
+          const returned = last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor));
+          const noAuthor = returnTo !== undefined && !returned ? `No artifact of ${document.artifacts.find((a) => a.id === returnTo)?.name ?? returnTo} by an actor of this project is on the item, so there is nobody to send it back to.` : null;
           const refusal = verdict.decision === "DENY" ? answer("DENY", verdict.reason, passed)
+            : noAuthor ? answer("DENY", noAuthor, [...passed, { name: "Assign Author", outcome: "fail", detail: noAuthor }])
             : pending ? answer("DENY", "The result of the previous move of this item is still unknown. Look at it in Audit before moving it again.", [...passed, { name: "Previous move", outcome: "fail", detail: `${pending.from_state} → ${pending.to_state} is not settled.` }])
             : full ? answer("DENY", full, [...passed, { name: "Active limit", outcome: "fail", detail: full }])
             : notStarted ? answer("DENY", notStarted, [...passed, { name: "Story started", outcome: "fail", detail: notStarted }]) : null;
@@ -346,7 +363,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const done = await perform(client, { id, ctx: live, type, item: found, from, to, author: who.name, key, reason: verdict.reason, passed, artifact, agent });
           if (done.decision !== "ALLOW" || type !== "task") return done;
           // The Task is already moved and journaled: a Story that cannot be promoted now must not turn that into a failure.
-          // A Story that cannot be promoted now stays owed: the next move or settlement finds it by `sweep`.
+          // A Story that cannot be promoted now stays owed: the next move or settlement finds it by sweep.
           const promoted = (await sweep(client, id, live).catch((error: Error) => void process.stderr.write(`nomos executions: Story of #${item} was not promoted: ${error.message}\n`)))?.find((p) => p.storyId === (found as ConnectorTask).story);
           return promoted ? { ...done, promotion: promoted.promotion } : done;
         });

@@ -738,4 +738,34 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
   const call = await mcpCaller(use, "Claude");
   assert.equal((await call("nomos_get_task_context", { project_id: id, item: 1 })).executionPacket.round, 2);
   assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Purpose");
+
+test("Request: the recipient is chosen by the requester, the card returns to whoever asked, in both directions", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, status, stateOf, tables } = await governed(pool);
+  tables.tasks[0].status = status("In Progress");
+  const ask = (actor: string, to: string, k: string, recipient: string) => use.executions.execute(id, { item: 1, to, actor, artifact: { ...fill("workflow-request"), sections: { ...fill("workflow-request").sections, "Recipient actor": recipient } } }, k);
+  const answer = (actor: string, k: string) => use.executions.execute(id, { item: 1, to: "In Progress", actor, artifact: fill("request-resume") }, k);
+  const assigned = (a: { steps: { name: string; detail: string }[] }) => a.steps.find((s) => s.name === "Assign Actor" || s.name.startsWith("Assign"))?.detail;
+
+  // A recipient outside the project is refused and nothing moves.
+  const bad = await ask("Claude", "Request", "r0", "nobody");
+  assert.equal(bad.decision, "DENY");
+  assert.match(bad.reason, /Recipient actor/);
+  assert.equal(stateOf(1), "In Progress");
+
+  // Claude asks GPT; GPT answers; it goes back to Claude.
+  const toGpt = await ask("Claude", "Request", "r1", "gpt");
+  assert.equal(toGpt.decision, "ALLOW");
+  assert.equal(assigned(toGpt), "Assigned to GPT.");
+  assert.equal(stateOf(1), "Request");
+  const back = await answer("GPT", "r2");
+  assert.equal(back.decision, "ALLOW");
+  assert.equal(assigned(back), "Assigned to Claude.");
+
+  // GPT asks Claude (by name); the answer goes back to GPT, not to a fixed actor.
+  const toClaude = await ask("GPT", "Request", "r3", "Claude");
+  assert.equal(assigned(toClaude), "Assigned to Claude.");
+  const home = await answer("Claude", "r4");
+  assert.equal(assigned(home), "Assigned to GPT.");
+  const { rows } = await pool.query("SELECT artifact->>'author' AS a, artifact->>'recipient' AS r FROM transition_executions WHERE artifact->>'modelId' = 'workflow-request' ORDER BY id");
+  assert.deepEqual(rows, [{ a: "claude", r: "gpt" }, { a: "gpt", r: "claude" }]);
 }));
