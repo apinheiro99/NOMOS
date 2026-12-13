@@ -832,6 +832,8 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. O editor do draft deve permitir criar, alterar e remover modelos de artifact no mesmo contexto em que o fluxo é desenhado; o inspector de uma Transition escolhe `Artifact Required` apenas entre os modelos daquele mesmo draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. Não existe segundo store de templates.
+
 ### 6.4 Catálogo de pills
 
 Tela dedicada deve mostrar:
@@ -1849,6 +1851,8 @@ Regras operacionais:
 10. no projeto NOMOS dogfood atual, GPT é o administrador operacional: cria/ordena trabalho, administra permissões de atores quando necessário, move To Do -> In Progress com Blueprint completo, valida, corrige, integra Git e fecha Done; Claude não é administrador e atua somente como executor das Tasks atribuídas; Human Decision pertence ao Product Owner.
 11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, Bridge, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
 12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
+13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
+14. até a notificação (#45), cada ator consulta seus cards atribuídos em `Request`; depois, Bridge entrega somente o ponteiro e o destinatário reidrata o card.
 
 O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
