@@ -24,6 +24,7 @@ Este arquivo existe apenas para continuidade entre chats enquanto o próprio NOM
 - Não usar prompts externos como segunda fonte de execução.
 - Não criar plano Markdown de backlog; necessidade confirmada vira card no Taiga.
 - Feature branch valida; main gera release/deploy.
+- Cada wave usa no máximo 3 Tasks independentes. Cada Task trabalha em branch/worktree próprio; GPT integra as três na branch da wave, resolve conflitos e valida o conjunto. `main` recebe apenas a integração consolidada da wave, não commits incrementais de Task/admin durante a execução.
 - Bridge/notificação carrega somente ponteiro.
 - Worktree/branch são isolamentos transitórios; limpar após integração.
 - `.mjs` é tooling transitório; capability permanente migra para TypeScript tipado.
