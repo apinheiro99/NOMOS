@@ -289,6 +289,29 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       };
     },
 
+    /** The sections every card of the project is written with. Read before creating a card. */
+    async contract(projectId: string) {
+      const { document, number } = await load(projectId);
+      return { workflowVersion: number, sections: document.cardSections };
+    },
+
+    /** Everything an agent needs to act on a Task from a pointer: the stable card, the live state and the Execution Packet of the open round. All of it is read now from the Connector and NOMOS; nothing here is stored or copied. */
+    async context(projectId: string, { item }: { item: number }) {
+      const { project, document, number, directory, tasks } = await load(projectId);
+      const task = find(tasks, "task", item), state = stateOf(document, "task", task);
+      const [{ description, comments }, { rows }] = await Promise.all([
+        projects.taskContext(project.connectorProject, task as ConnectorTask),
+        pool.query<{ artifact: WrittenArtifact }>("SELECT artifact FROM transition_executions WHERE project_id = $1 AND item_type = 'task' AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id DESC", [projectId, item]),
+      ]);
+      const starts = rows.map((r) => r.artifact).find((a) => document.artifacts.find((m) => m.id === a.modelId)?.startsRound);
+      const text = starts && comments.find((c) => c.includes(`Artifact: ${starts.id}`));
+      return {
+        item, subject: task.subject, state: state.name, owner: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.name ?? task.owner, version: task.version, workflowVersion: number,
+        card: { sections: document.cardSections, description },
+        executionPacket: starts && text ? { artifact: starts.id, name: starts.name, round: starts.round, text } : null,
+      };
+    },
+
     async execute(projectId: string, { item, to: wanted, actor, artifact, type = "task" }: Request, key: string | undefined, agent?: string): Promise<ExecutionAnswer> {
       if (!key || key.length > 200) throw idempotencyKeyRequired();
       const { id } = await projects.get(projectId);

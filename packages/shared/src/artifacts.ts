@@ -6,6 +6,10 @@ import { z } from "zod";
 const unique = (list: readonly string[]) => new Set(list.map((x) => x.trim().toLowerCase())).size === list.length;
 const Name = z.string().trim().min(1, "Give it a name").max(60).regex(/^[^\n*]+$/, "A name has one line and no *");
 
+/** The sections every card is born with. A project keeps its own list in its workflow, and the template says what a new project starts with. */
+export const CARD_SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+export const CardSections = z.array(Name).min(1, "A card needs at least one section").refine(unique, "Two card sections have the same name");
+
 export const ArtifactModel = z.object({
   id: z.string().min(1),
   name: Name,

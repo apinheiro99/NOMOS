@@ -1311,6 +1311,8 @@ Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a
 3. **Execution Packet tipado** — o último artifact requerido pela transição que colocou a Task no estado atual (por exemplo Implementation Blueprint ou Correction Blueprint), contendo os inputs operacionais daquela rodada;
 4. **TransitionContract/ExecutionPlan** — requisitos e Effects resolvidos pelo NOMOS para a próxima ação governada.
 
+**Superfícies de leitura.** `nomos_get_card_contract` devolve as seções do Card Contract do projeto (campo `cardSections` do workflow, copiado do template ao nascer; editável no template em Config e, por projeto, no draft do workflow). `nomos_get_task_context` devolve, a partir de `(project_id, item)`, a descrição do card, o estado e owner vivos e o Execution Packet: o último artifact que inicia rodada (Implementation Blueprint ou Correction Blueprint, que inclui a seção **Execution context** com repository, branch, worktree, base revision, actor e model/effort), lido do comentário do Connector. Nada é guardado nem copiado; uma correção escreve um novo artifact e o anterior permanece no histórico.
+
 A Bridge/notification não duplica nenhum desses dados. O operador pode dizer apenas **“execute as Tasks atribuídas a você que estão In Progress”**; o agente descobre as Tasks, lê cada contexto e executa sem prompt externo específico por Task.
 
 #### Roteamento multi-target — contrato comum

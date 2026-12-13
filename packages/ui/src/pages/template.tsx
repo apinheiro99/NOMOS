@@ -92,6 +92,19 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
       </ul>
       <div className="row"><Button onClick={add}>Add to {LISTS[list].toLowerCase()}</Button></div>
       <fieldset className="fieldset">
+        <legend>Card sections</legend>
+        <p className="muted small">Every card is written with these sections, in this order. Agents read them before creating a card.</p>
+        <ul className="list" aria-label="Card sections">
+          {form.cardSections.map((section, i) => (
+            <li key={i}>
+              <input aria-label={`Card section ${i + 1}`} maxLength={60} value={section} onChange={(e) => setForm({ ...form, cardSections: form.cardSections.map((x, j) => (j === i ? e.target.value : x)) })} />
+              <Button weight="tertiary" aria-label={`Remove card section ${section || i + 1}`} disabled={form.cardSections.length === 1} onClick={() => setForm({ ...form, cardSections: form.cardSections.filter((_, j) => j !== i) })}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+        <div className="row"><Button onClick={() => setForm({ ...form, cardSections: [...form.cardSections, ""] })}>Add card section</Button></div>
+      </fieldset>
+      <fieldset className="fieldset">
         <legend>Account in Taiga of each actor</legend>
         <p className="muted small">An actor with an account becomes a member of every new project. Leave it empty to use the account NOMOS connects with.</p>
         <div className="grid">

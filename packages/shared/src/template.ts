@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ArtifactModels, type ArtifactModel } from "./artifacts.ts";
+import { ArtifactModels, CardSections, CARD_SECTIONS, type ArtifactModel } from "./artifacts.ts";
 import { Actor, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
 import { DEFAULT_ACTOR } from "./pills.ts";
 import { emptyWorkflow, type PillUse, type WorkflowDocument } from "./workflow.ts";
@@ -34,6 +34,8 @@ export const ProjectTemplate = z.object({
   storyTransitions: z.array(Move).default([]),
   /** What an agent writes to make a move. A transition names the one it asks for, by id. */
   artifacts: ArtifactModels,
+  /** The sections of the description of every card (the Card Contract). A new project starts with these. */
+  cardSections: CardSections,
   /** With an account, the actor also becomes a member of the Connector project. Without one, it acts through the account that creates the project. */
   actors: z.array(Actor.extend({ account: Actor.shape.account.nullable() })),
   defaultActor: z.string().nullable(),
@@ -91,11 +93,12 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = {
     ...storyMoves("validation", { done: "validation-approval", "in-progress": "correction-blueprint", "human-decision": "human-decision-request", cancelled: null }),
     ...decided(storyMoves("human-decision", { validation: "human-decision-resolution", cancelled: "human-decision-resolution" })),
   ],
+  cardSections: CARD_SECTIONS,
   artifacts: [
-    artifact("Implementation Blueprint", "1.1.0", ["Objective", "Verified baseline", "Problem model", "Binding contracts", "Architecture / owners", "Files / interfaces", "Invariants", "Risks / traps", "Focused test matrix", "External proof plan", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [], true),
+    artifact("Implementation Blueprint", "1.2.0", ["Objective", "Verified baseline", "Execution context", "Problem model", "Binding contracts", "Architecture / owners", "Files / interfaces", "Invariants", "Risks / traps", "Focused test matrix", "External proof plan", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [], true),
     artifact("Execution Handoff", "1.1.0", ["Branch", "Commits", "Implementation", "Files changed", "Focused tests", "Typecheck", "Knowledge sources consulted", "Runtime / migration evidence", "External proof results", "Migrations / service actions", "Deviations", "Known limits", "Bug hunt", "Unrelated findings", "Prohibited actions not performed", "Working tree notes"], BLUEPRINTS),
     artifact("Validation Approval", "1.0.0", ["Commits validated", "Cumulative diff review", "Contracts rechecked", "Owners rechecked", "Tests verified", "Runtime evidence verified", "Regression hunt", "Issues created", "Known limits", "PO gates not run", "Verdict"], [...BLUEPRINTS, "execution-handoff"]),
-    artifact("Correction Blueprint", "1.0.0", ["Objective", "Verified baseline", "Problem model", "Cumulative audit scope", "Binding contracts", "Architecture / owners", "Implementation scope", "Files / interfaces", "Invariants", "Unchanged verified invariants", "Risks / traps", "Focused test matrix", "Cumulative revalidation matrix", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [...BLUEPRINTS, "execution-handoff"], true),
+    artifact("Correction Blueprint", "1.1.0", ["Objective", "Verified baseline", "Execution context", "Problem model", "Cumulative audit scope", "Binding contracts", "Architecture / owners", "Implementation scope", "Files / interfaces", "Invariants", "Unchanged verified invariants", "Risks / traps", "Focused test matrix", "Cumulative revalidation matrix", "Evidence expected at handoff", "Operational steps and gates", "Prohibited actions", "Stop condition", "Open questions"], [...BLUEPRINTS, "execution-handoff"], true),
     artifact("Workflow Request", "1.0.0", ["Question", "Context / evidence"], BLUEPRINTS),
     artifact("Request Resume", "1.0.0", ["Applied answer", "Blueprint deviation"], ["workflow-request"]),
     artifact("Human Decision Request", "1.0.0", ["Decision needed", "Context / evidence", "Options"], BLUEPRINTS),
@@ -142,6 +145,7 @@ export function templateWorkflow(template: ProjectTemplate, statuses: readonly C
     ],
     transitions: [...transitions(template.transitions, (id) => id), ...transitions(template.storyTransitions, storyState)],
     artifacts: template.artifacts,
+    cardSections: template.cardSections,
   };
 }
 

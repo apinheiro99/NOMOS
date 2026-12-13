@@ -77,6 +77,11 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       const rows = (await (await client()).getAll("/userstories", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
       return rows.map((u) => ({ id: String(u.id), ref: u.ref, subject: u.subject, status: String(u.status), owner: u.assigned_to_extra_info?.username ?? null, version: u.version }));
     },
+    async taskContext(project, task) {
+      const taiga = await client();
+      const [row, history] = await Promise.all([taiga.get(`/tasks/${task.id}`), taiga.get(`/history/task/${task.id}`)]) as [{ description?: string | null }, { comment?: string; delete_comment_date?: string | null }[]];
+      return { description: row.description ?? "", comments: history.filter((h) => h.comment && !h.delete_comment_date).map((h) => h.comment!) };
+    },
     async plan(project) {
       const taiga = await client();
       const [sprints, stories] = await Promise.all([taiga.getAll("/milestones", { project }), taiga.getAll("/userstories", { project })]) as [{ id: number; order: number; closed: boolean }[], { id: number; milestone: number | null; sprint_order: number }[]];

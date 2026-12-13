@@ -49,6 +49,8 @@ export interface ProjectSource {
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
   stories(connectorProject: string): Promise<ConnectorStory[]>;
   plan(connectorProject: string): Promise<ConnectorPlan>;
+  /** The description of a Task and its comments, newest first. Read when asked, never stored. */
+  taskContext(connectorProject: string, task: ConnectorTask): Promise<{ description: string; comments: string[] }>;
   /** One write, status, owner, comment and blocked state together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
   moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
   /** The same write for a Story, with the same guarantees about what a failure proves. */
@@ -101,6 +103,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     livePlan: (connectorProject: string): Promise<ConnectorPlan> => ask(() => source.plan(connectorProject)),
     liveTasks: (connectorProject: string): Promise<ConnectorTask[]> => ask(() => source.tasks(connectorProject)),
     liveStories: (connectorProject: string): Promise<ConnectorStory[]> => ask(() => source.stories(connectorProject)),
+    taskContext: (connectorProject: string, task: ConnectorTask) => ask(() => source.taskContext(connectorProject, task)),
 
     /** Connector projects that are not under NOMOS yet. */
     async available(): Promise<ConnectorProject[]> {

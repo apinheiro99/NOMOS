@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ArtifactModels } from "./artifacts.ts";
+import { ArtifactModels, CardSections, CARD_SECTIONS } from "./artifacts.ts";
 
 // The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
 
@@ -54,6 +54,8 @@ export const WorkflowDocument = z.object({
   settings: WorkflowSettings,
   /** What a Transition can ask for with the pill Artifact Required. Documents saved before it existed have none. */
   artifacts: ArtifactModels.default([]),
+  /** The sections of the description of every card (the Card Contract). Documents saved before it existed have the default nine. */
+  cardSections: CardSections.default(CARD_SECTIONS),
 });
 export type WorkflowDocument = z.infer<typeof WorkflowDocument>;
 
@@ -63,6 +65,7 @@ export const emptyWorkflow = (): WorkflowDocument => ({
   transitions: [],
   settings: { maxActiveTasks: 1, taskSelection: "FIRST" },
   artifacts: [],
+  cardSections: CARD_SECTIONS,
 });
 
 /** What a person calls a version. Blank means no name. */

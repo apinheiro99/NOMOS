@@ -25,7 +25,9 @@ async function governed(pool: pg.Pool) {
   const { tables, client: memory } = memoryTaiga();
   const patches: Record<string, unknown>[] = [];
   const taiga = memory as unknown as { patch: (path: string, body: object) => Promise<unknown> };
-  const client = { ...taiga, patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
+  const get = (taiga as unknown as { get: (path: string, params?: object) => Promise<unknown> }).get;
+  // The Task keeps its description, and the history lists the comments that were written, newest first.
+  const client = { ...taiga, get: async (path: string, params?: object) => path.startsWith("/history/task/") ? [...patches].reverse().map((p) => ({ comment: p.comment })) : get(path, params), patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
   const real = taigaProjectSource(async () => client);
   const state = { writes: 0, move: real.moveTask };
   const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); }, moveStory: async (...args: Parameters<typeof real.moveStory>) => { state.writes++; return real.moveStory(...args); } };
@@ -263,7 +265,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(status, statusOf("In Progress"));
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
-  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.1.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.2.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(comment.endsWith("**Own note**\nextra"));
 
   // The text is only in the Connector.
@@ -708,4 +710,32 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
   const writes = state.writes;
   await use.executions.resolve(id, event.id, { outcome: "succeeded", note: "Looked in Taiga" }, "r1");
   assert.equal(state.writes, writes);
+}));
+
+test("a Task is hydrated from the card, the live state and the latest Execution Packet, and a correction replaces the packet without touching the earlier one", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, tables, move, send } = await governed(pool);
+  assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_TEMPLATE.cardSections);
+  assert.equal(DEFAULT_TEMPLATE.cardSections.length, 9);
+  assert.ok(DEFAULT_TEMPLATE.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
+  tables.tasks[0].description = "**Purpose**\nStable card text";
+  assert.equal((await use.executions.context(id, { item: 1 })).executionPacket, null);
+  const first = await move(1, "In Progress");
+  const context = await use.executions.context(id, { item: 1 });
+  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 9]);
+  assert.equal(context.executionPacket?.artifact, first.artifact?.id);
+  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.2\.0/);
+  assert.match(context.executionPacket!.text, /\*\*Execution context\*\*\ntext of Execution context/);
+  // A move that is not a round start does not replace the packet; a correction does, as a new artifact.
+  await move(1, "Validation");
+  assert.equal((await use.executions.context(id, { item: 1 })).executionPacket?.artifact, first.artifact?.id);
+  const fixed = await send(1, "In Progress", "fix", fill("correction-blueprint"));
+  assert.equal(fixed.decision, "ALLOW");
+  const after = await use.executions.context(id, { item: 1 });
+  assert.equal(after.executionPacket?.name, "Correction Blueprint");
+  assert.equal(after.executionPacket?.round, 2);
+  assert.notEqual(after.executionPacket?.artifact, first.artifact?.id);
+  // The agent needs no more than the pointer: the MCP tool answers from (project, item).
+  const call = await mcpCaller(use, "Claude");
+  assert.equal((await call("nomos_get_task_context", { project_id: id, item: 1 })).executionPacket.round, 2);
+  assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Purpose");
 }));

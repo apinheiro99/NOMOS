@@ -136,7 +136,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.equal(entry?.user?.username, "claude", "the history of the Task names the agent, not the account of the Connector");
     for (const field of ["status", "assigned_to"]) assert.ok(field in (entry?.values_diff ?? {}), `${field} is in the same history entry as the comment`);
     const comment = entry?.comment ?? "";
-    for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.1.0", "Round: 1"]) assert.ok(comment.includes(line), line);
+    for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.2.0", "Round: 1"]) assert.ok(comment.includes(line), line);
   });
 
   await t.test("a move the workflow does not have is denied, and the status cannot be changed around it", async () => {
