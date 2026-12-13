@@ -29,6 +29,7 @@ export function createHttpApi(origin = ""): NomosApi {
     projects: {
       list: () => call(z.array(Project), "/projects"),
       statuses: (id) => call(z.array(ConnectorStatus), `${of(id)}/statuses`),
+      storyStatuses: (id) => call(z.array(ConnectorStatus), `${of(id)}/story-statuses`),
       available: () => call(z.array(ConnectorProject), "/connector-projects"),
       create: (body, key) => call(Project, "/projects", { method: "POST", body, key }),
     },

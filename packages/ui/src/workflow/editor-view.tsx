@@ -1,6 +1,6 @@
 import { hasErrors, validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useApi, useStatuses } from "../api/context.ts";
+import { useApi, useStatuses, useStoryStatuses } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { Icon } from "../components/icons.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -33,6 +33,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const api = useApi();
   const toast = useToast();
   const statuses = useStatuses(project.id);
+  const storyStatuses = useStoryStatuses(project.id);
   const [history, dispatch] = useReducer(editorReducer, opened.document, startHistory);
   const document = history.present;
   const [selection, setSelection] = useState<Target | null>(null);
@@ -90,9 +91,10 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const problems = useMemo(() => validateWorkflow(document, {
     capabilities: project.capabilities,
     // Without the list the mapping cannot be checked, so it is not reported: the editor still edits.
-    statuses: statuses.data ? statuses.data.map((s) => s.id) : document.states.flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
+    statuses: statuses.data ? statuses.data.map((s) => s.id) : document.states.filter((s) => s.itemType !== "story").flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
+    storyStatuses: storyStatuses.data ? storyStatuses.data.map((s) => s.id) : document.states.filter((s) => s.itemType === "story").flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
     actors: directory.actors.map((a) => a.id),
-  }), [document, project, directory, statuses.data]);
+  }), [document, project, directory, statuses.data, storyStatuses.data]);
   const broken = useMemo(() => new Set(problems.flatMap((p) => (p.severity === "error" && p.target ? [p.target.id] : []))), [problems]);
   // After an undo the selected item may not exist anymore.
   const selected = selection && (selection.type === "state" ? document.states : document.transitions).some((x) => x.id === selection.id) ? selection : null;

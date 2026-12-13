@@ -9,6 +9,8 @@ export interface NomosApi {
     list(): Promise<Project[]>;
     /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */
     statuses(projectId: string): Promise<ConnectorStatus[]>;
+    /** Story statuses the Connector has right now. */
+    storyStatuses(projectId: string): Promise<ConnectorStatus[]>;
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;

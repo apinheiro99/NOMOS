@@ -20,6 +20,7 @@ export const keys = {
   versions: (projectId: string) => ["workflows", projectId],
   actors: (projectId: string) => ["actors", projectId],
   statuses: (projectId: string) => ["projects", projectId, "statuses"],
+  storyStatuses: (projectId: string) => ["projects", projectId, "story-statuses"],
   drift: (projectId: string) => ["activations", projectId, "drift"],
   audit: (projectId: string) => ["audit", projectId],
   moves: (projectId: string) => ["moves", projectId],
@@ -46,6 +47,10 @@ export function useStatuses(projectId: string) {
   const api = useApi();
   // It reads the Connector, like the drift. While it loads or fails there is no list: never an empty one.
   return useQuery({ queryKey: keys.statuses(projectId), queryFn: () => api.projects.statuses(projectId), refetchInterval: 30_000 });
+}
+export function useStoryStatuses(projectId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.storyStatuses(projectId), queryFn: () => api.projects.storyStatuses(projectId), refetchInterval: 30_000 });
 }
 export function useSystem() {
   const api = useApi();

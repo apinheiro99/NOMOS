@@ -9,6 +9,7 @@ export type ProjectData = {
   project: Project;
   /** What the Connector has now. */
   statuses: ConnectorStatus[];
+  storyStatuses: ConnectorStatus[];
   versions: WorkflowVersion[];
   lastDeleted?: number;
   directory: ActorDirectory;
@@ -127,16 +128,18 @@ export const seed = (): ProjectData[] => {
     {
       project: project("gpt-only", "GPT-only delivery", 2),
       statuses: statusesOf(gptOnly),
+      storyStatuses: [],
       versions: [version(3, "draft", gptOnly, 10), version(2, "active", gptOnly, 8), version(1, "archived", before, 2)],
       directory: directory(["GPT"]), audit: audit(), drift: null,
     },
     {
       project: project("gpt-claude", "GPT + Claude delivery", 1),
       statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)),
+      storyStatuses: [],
       versions: [version(2, "draft", gptClaude, 10), version(1, "active", gptClaude, 5)],
       directory: directory(["GPT", "Claude"]), audit: [],
       drift: { detectedAt: at(10, 20), differences: ['Status "Validation" was renamed to "QA" in Taiga.'] },
     },
-    { project: project("empty", "Empty project", null), statuses: [], versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
+    { project: project("empty", "Empty project", null), statuses: [], storyStatuses: [], versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
   ];
 };

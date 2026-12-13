@@ -71,6 +71,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/statuses$/, 200, (use, { params: [id] }) => use.projects.liveStatuses(id)],
+  ["GET", /^\/projects\/([^/]+)\/story-statuses$/, 200, (use, { params: [id] }) => use.projects.liveStoryStatuses(id)],
   ["GET", /^\/projects\/([^/]+)\/drift$/, 200, (use, { params: [id] }) => use.activations.drift(id)],
   ["GET", /^\/projects\/([^/]+)\/actors$/, 200, (use, { params: [id] }) => use.actors.get(id)],
   ["PUT", /^\/projects\/([^/]+)\/actors$/, 200, async (use, { req, params: [id] }) => {
