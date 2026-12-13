@@ -1748,8 +1748,11 @@ NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico
 
 | Dado | Fonte canônica | Não pode virar autoridade |
 |---|---|---|
-| estado/ordem atual de Task/Story/Sprint | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
-| workflow, States, Transitions, Guards/Effects, Actors/Permissions, limits, revisions, templates aplicados | NOMOS server/PostgreSQL | MCP, client, Taiga custom fields |
+| estado/ordem atual de Task/Story/Sprint e configuração viva materializada no projeto do Connector | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
+| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, Card Contract, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
+| binding Workflow State → status/atributo real do Connector para um projeto | `ConnectorBindingVersion` no NOMOS server/PostgreSQL | Workflow State como `status_id`, preset, client cache |
+| atores/permissões/default actor do projeto | diretório de atores do projeto no NOMOS server/PostgreSQL | WorkflowDocument, client, Connector como policy |
+| defaults de nascimento não governados por Workflow (módulos, Epic/Issue attrs etc.) | Project Provisioning Preset versionado no NOMOS | WorkflowDocument, Connector live state |
 | identidade Git, branches, commits, refs | repositório Git | PostgreSQL NOMOS, client cache |
 | catálogo/versionamento de código das Pills/capabilities | código/release NOMOS | config de projeto |
 | execução local temporária | client/runner, apenas durante a chamada | qualquer persistência autoritativa local |
