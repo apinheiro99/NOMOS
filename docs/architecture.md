@@ -744,7 +744,7 @@ execute(context, params, operation_id) -> EffectResult
 
 Effects externos precisam ser recuperáveis/idempotentes quando possível.
 
-Receptor da transição: cada transição do template diz quem recebe o card (`receiver`: um ator, o ator padrão do tipo ou nulo para manter o responsável). O template vira um effect `assign-actor` por transição, e o move grava status e responsável no mesmo PATCH. Um template salvo sem o campo herda o receptor da transição equivalente do template padrão, se o ator existir nele; nada é gravado.
+Receptor da transição: cada Transition do `WorkflowDocument` declara o roteamento como Effect (`assign-actor`, `assign-recipient`, `assign-author` ou nenhum Effect para manter o responsável). Não existe matriz paralela de `receiver` em Project Template. O move autorizado grava status e responsável de forma coerente com os Effects resolvidos da própria versão ativa do Workflow.
 
 Roteamento de Request: o artifact Workflow Request tem a seção `Recipient actor` (id ou nome de um ator do projeto, validado na execução). Dois effects genéricos: `assign-recipient` (In Progress → Request) atribui ao destinatário nomeado; `assign-author` (Request → In Progress) atribui ao autor autenticado do último artifact do modelo configurado (Workflow Request) no histórico do card. O autor e o destinatário ficam no `artifact` registrado da execução (`author`, `recipient`, ids de ator); execuções antigas caem para o nome do ator gravado. Sem tabela de roteamento e sem nome de ator no código.
 
@@ -1475,23 +1475,24 @@ Para **Tasks e Stories governadas**, a coluna/status do Connector também tem um
 Defaults de provisionamento que ainda não são governados por Workflow — por exemplo módulos, Epic/Issue statuses, tipos, prioridades e severidades — podem permanecer fora dele até existir caso real para trazê-los ao grafo.
 
 
-Pode existir template oficial, por exemplo "Software Engineering — Agentic".
+Pode existir um **Preset de Provisionamento** oficial, por exemplo "Software Engineering — Agentic", mas ele não contém um segundo Workflow. O preset é versionado e referencia explicitamente um `WorkflowVersion` elegível/default para materializar Tasks/Stories.
 
-Template pode trazer:
+O Preset de Provisionamento pode trazer apenas configuração que não pertence ao Workflow, por exemplo:
 
-- states sugeridos;
-- transitions;
-- Guards;
-- Effects;
-- roles;
-- mappings esperados.
+- módulos habilitados do Connector;
+- status de Epic/Issue enquanto esses tipos não forem governados pelo Workflow;
+- tipos de Issue, prioridades e severidades;
+- defaults de membership/atores que sejam realmente de provisionamento.
 
-Mas:
+Na criação de projeto, NOMOS combina **um Preset de Provisionamento + um WorkflowVersion referenciado**. O Workflow materializa/mapeia Task/Story States; o preset materializa os demais atributos. Não há cópia concorrente de State/Transition/receiver/artifact/card contract no preset.
 
-- template é versionado;
-- aplicação cria configuração do projeto;
-- mudança futura no template não altera silenciosamente projeto existente;
-- usuário pode adaptar workflow por projeto;
+Regras:
+
+- preset e Workflow são versionados separadamente por responsabilidade;
+- o preset referencia a versão do Workflow, não a duplica;
+- mudança futura de preset ou Workflow default não altera silenciosamente projeto existente;
+- usuário pode adaptar o Workflow por projeto criando nova versão local;
+- bindings do Connector registram IDs reais e drift, nunca viram definição concorrente;
 - invariantes técnicas continuam obrigatórias.
 
 ---
