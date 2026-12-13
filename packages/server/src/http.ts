@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BuildInfo } from "@nomos/shared";
@@ -83,15 +84,26 @@ async function identify(config: NomosHttpConfig, header: string | undefined, age
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
 
+const TAIGA_WEBHOOK_CAPTURE = path.resolve(import.meta.dirname, "../../../temp/taiga-webhook.txt");
+
 const handleTaigaWebhook = (req: IncomingMessage, res: ServerResponse) => {
   if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
   if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) return text(res, 415, "Unsupported media type");
   let size = 0;
+  const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => {
     size += chunk.length;
-    if (size > 1024 * 1024) req.destroy();
+    if (size > 1024 * 1024) return req.destroy();
+    chunks.push(chunk);
   });
-  req.on("end", () => { if (!res.headersSent) res.writeHead(204).end(); });
+  req.on("end", () => {
+    if (res.headersSent) return;
+    const body = Buffer.concat(chunks).toString("utf8");
+    void mkdir(path.dirname(TAIGA_WEBHOOK_CAPTURE), { recursive: true })
+      .then(() => writeFile(TAIGA_WEBHOOK_CAPTURE, body, "utf8"))
+      .then(() => res.writeHead(204).end())
+      .catch(() => text(res, 500, "Could not capture webhook"));
+  });
   req.on("error", () => { if (!res.headersSent) text(res, 400, "Bad request"); });
 };
 
