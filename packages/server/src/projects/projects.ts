@@ -1,12 +1,12 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { NewProject, Project, emptyDirectory, firstWorkflow, templateDirectory, templateWorkflow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type ActorDirectory } from "@nomos/shared";
+import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
 import type { Templates } from "../templates/templates.js";
-import { insertDraft } from "../workflows/workflows.js";
+import { defaultDocument, insertDraft } from "../workflows/workflows.js";
 
 export const TemplateRemap = z.record(z.string(), z.record(z.string(), z.string()));
 export type TemplateRemap = z.infer<typeof TemplateRemap>;
@@ -42,8 +42,8 @@ export interface ProjectSource {
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
   /** The statuses of the Stories. */
   storyStatuses(connectorProject: string): Promise<ConnectorStatus[]>;
-  /** A new project of the Connector, already like the template. When it fails it leaves nothing behind. */
-  create(name: string, template: ProjectTemplate): Promise<ConnectorProject>;
+  /** A new project of the Connector, already like the template, with the statuses of the States. When it fails it leaves nothing behind. */
+  create(name: string, template: ProjectTemplate, states: readonly WorkflowState[]): Promise<ConnectorProject>;
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
@@ -167,8 +167,9 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
         const repeated = await byKey(key);
         if (repeated) return repeated;
         const { template } = await templates.get();
-        const created = await ask(() => source.create(name, template));
-        return register(name, key, author, created, templateWorkflow(template, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"));
+        const document = await defaultDocument(pool);
+        const created = await ask(() => source.create(name, template, document.states));
+        return register(name, key, author, created, bindStates(document, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"));
       });
     } catch (error) {
       if (error instanceof ProjectLockBusyError) throw new Problem(409, "project-being-created", "Already being created", "This same request is still running. Wait a moment and open Projects.");

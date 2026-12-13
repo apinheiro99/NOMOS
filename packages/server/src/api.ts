@@ -56,6 +56,9 @@ const ROUTES: Route[] = [
     const revision = ifMatch(req);
     return use.templates.save(await readBody(req), revision);
   }],
+  ["GET", /^\/default-workflow$/, 200, (use) => use.workflows.getDefault()],
+  ["DELETE", /^\/default-workflow$/, 200, (use) => use.workflows.clearDefault()],
+  ["PUT", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/default$/, 200, (use, { params: [id, number] }) => use.workflows.setDefault(id, Number(number), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions$/, 200, (use, { params: [id] }) => use.workflows.versions(id)],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions$/, 201, async (use, { req, params: [id] }) => {
     const { document, basedOn = null } = await readBody(req);

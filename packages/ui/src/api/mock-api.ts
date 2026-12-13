@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
@@ -22,6 +22,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
+  let chosen: DefaultWorkflow = null;
+  const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
   const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
@@ -72,13 +74,14 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       create: (input, key) => answer(() => once(key, () => {
         const { name, connectorProject, start } = NewProject.parse(input);
         const fromTemplate = start === "template";
-        const source = fromTemplate ? { id: newId(), statuses: template.template.taskStatuses.map(({ id, name, closed }) => ({ id, name, closed })), storyStatuses: template.template.storyStatuses.map(({ id, name, closed }) => ({ id, name, closed })) } : AVAILABLE.find((a) => a.id === connectorProject);
+        const columns = (kind: "task" | "story") => defaultDocument().states.filter((s) => s.itemType === kind).map((s) => ({ id: newId(), name: s.name, closed: s.terminal }));
+        const source = fromTemplate ? { id: newId(), statuses: columns("task"), storyStatuses: columns("story") } : AVAILABLE.find((a) => a.id === connectorProject);
         if (!source) throw problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
         const project: Project = {
           id: newId(), name, connector: "taiga", connectorProject: source.id, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
         const storyStatuses = "storyStatuses" in source ? source.storyStatuses ?? [] : [];
-        const document = fromTemplate ? templateWorkflow(template.template, source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId);
+        const document = fromTemplate ? bindStates(defaultDocument(), source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId);
         const created: ProjectData = { project, statuses: source.statuses, storyStatuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
@@ -95,6 +98,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       }),
     },
     workflows: {
+      getDefault: () => answer(() => chosen),
+      setDefault: (projectId, number) => answer(() => {
+        if (findVersion(find(projectId), number).status === "draft") throw problem(409, "version-not-eligible", "A draft cannot be the default", "Activate it first: the default is a version that no longer changes.");
+        return (chosen = { projectId, number });
+      }),
+      clearDefault: () => answer(() => (chosen = null)),
       versions: (projectId) => answer(() => find(projectId).versions),
       saveDraft: (projectId, number, document, revision) => answer(() => {
         const version = findVersion(find(projectId), number);

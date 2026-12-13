@@ -1,16 +1,18 @@
 import { TaigaClient } from "./client.js";
 import { initializeProject } from "./identity.js";
-import type { ProjectTemplate } from "@nomos/shared";
+import type { ProjectTemplate, WorkflowState } from "@nomos/shared";
 
-interface ProfileItem { name: string; color: string; closed?: boolean; archived?: boolean }
+interface ProfileItem { name: string; color: string; closed?: boolean }
 
-/** The lists of a template under the names Taiga gives them. Ids are never carried: they are read from the project at runtime. */
-const profileOf = (t: ProjectTemplate): Record<string, ProfileItem[]> => ({
-  "userstory-statuses": t.storyStatuses, "task-statuses": t.taskStatuses, "issue-statuses": t.issueStatuses, "epic-statuses": t.epicStatuses,
-  "issue-types": t.issueTypes, priorities: t.priorities, severities: t.severities,
-});
+/** The lists under the names Taiga gives them. Ids are never carried: they are read from the project at runtime. Task and Story statuses are the
+ * States of the workflow, the first one being where a card starts; a project that exists keeps its own, so without States they are left alone. */
+function profileOf(t: ProjectTemplate, states: readonly WorkflowState[]): Record<string, ProfileItem[]> {
+  const columns = (kind: WorkflowState["itemType"]) => states.filter((s) => s.itemType === kind).sort((a, b) => Number(b.initial) - Number(a.initial)).map((s) => ({ name: s.name, color: s.color, closed: s.terminal }));
+  const governed = Object.entries({ "userstory-statuses": columns("story"), "task-statuses": columns("task") }).filter(([, list]) => list.length > 0);
+  return { ...Object.fromEntries(governed), "issue-statuses": t.issueStatuses, "epic-statuses": t.epicStatuses, "issue-types": t.issueTypes, priorities: t.priorities, severities: t.severities };
+}
 
-interface Existing { id: number; name: string; color?: string; order?: number; is_closed?: boolean; is_archived?: boolean }
+interface Existing { id: number; name: string; color?: string; order?: number; is_closed?: boolean }
 export type ProfileOp = { op: "create" | "update" | "rename" | "delete"; id?: number; name: string; from?: string; move_to?: string; changes?: Record<string, unknown> };
 // A value the profile does not have, still used by cards: it cannot be removed or renamed without changing what those cards mean.
 export interface ProfileBlocker { resource: string; value: string; id: number; cards: Record<string, number>; how_to_fix: string }
@@ -63,7 +65,7 @@ function plan(resource: string, desired: ProfileItem[], existing: Existing[], em
   }
   desired.forEach((d, i) => {
     const e = target.get(d);
-    const want: Record<string, unknown> = { color: d.color, order: i + (ORDER_BASE[resource] ?? 1), ...(d.closed !== undefined ? { is_closed: d.closed } : {}), ...(d.archived !== undefined ? { is_archived: d.archived } : {}) };
+    const want: Record<string, unknown> = { color: d.color, order: i + (ORDER_BASE[resource] ?? 1), ...(d.closed !== undefined ? { is_closed: d.closed } : {}) };
     if (!e) { ops.push({ op: "create", name: d.name, changes: { name: d.name, ...want } }); return; }
     const changes: Record<string, unknown> = {};
     if (e.name !== d.name) changes.name = d.name;
@@ -83,6 +85,7 @@ async function planDefaults(client: TaigaClient, project: number, profile: Recor
   const proj = (await client.get(`/projects/${project}`)) as Record<string, unknown>;
   const ops: DefaultOp[] = [];
   for (const { field, resource } of DEFAULT_STATUS) {
+    if (!profile[resource]) continue;
     const d = { field, resource, name: profile[resource][0].name };
     const rows = (await client.get(`/${d.resource}`, { project })) as Existing[];
     const current = rows.find((r) => r.id === proj[d.field]);
@@ -191,9 +194,9 @@ async function applyModules(client: TaigaClient, project: number, modules: Proje
 }
 
 /** Brings a project to the template and gives every card its UUID. A dry run (the default) only reports; a blocked run writes nothing. */
-export async function applyTemplate(client: TaigaClient, project: number, template: ProjectTemplate, opts: { dryRun?: boolean; remap?: Remap } = {}) {
+export async function applyTemplate(client: TaigaClient, project: number, template: ProjectTemplate, opts: { dryRun?: boolean; remap?: Remap; states?: readonly WorkflowState[] } = {}) {
   const dryRun = opts.dryRun !== false;
-  const profile = await applyProfile(client, project, profileOf(template), opts);
+  const profile = await applyProfile(client, project, profileOf(template, opts.states ?? []), opts);
   const modules = profile.ok || dryRun ? await applyModules(client, project, template.modules, dryRun) : [];
   const identity = profile.ok || dryRun ? await initializeProject(client, project, { dryRun }) : null;
   return { ok: profile.ok && (dryRun || (modules.length === 0 && identity?.uuid_ready === true)), modules, profile, identity };

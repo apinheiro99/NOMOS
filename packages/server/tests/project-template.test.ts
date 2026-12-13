@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_TEMPLATE, validateWorkflow } from "@nomos/shared";
+import { DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, validateWorkflow } from "@nomos/shared";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { applyTemplate } from "../dist/connectors/taiga/template.js";
@@ -15,6 +15,8 @@ process.env.NOMOS_SECRET_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
 const names = (rows: Row[]) => [...rows].sort((a, b) => Number(a.order) - Number(b.order)).map((r) => [r.name, r.color]);
 const wanted = (items: { name: string; color: string }[]) => items.map((i) => [i.name, i.color]);
+
+const columns = (kind: "task" | "story") => DEFAULT_WORKFLOW.states.filter((s) => s.itemType === kind);
 
 test("a project from the template is born complete in the Connector, with a workflow ready to activate", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
@@ -32,8 +34,8 @@ test("a project from the template is born complete in the Connector, with a work
   assert.equal(tables.projects.length, 1);
 
   for (const module of ["backlog", "kanban", "epics", "issues", "wiki"]) assert.equal(tables.projects[0][`is_${module}_activated`], true);
-  assert.deepEqual(names(tables["task-statuses"]), wanted(DEFAULT_TEMPLATE.taskStatuses));
-  assert.deepEqual(names(tables["userstory-statuses"]), wanted(DEFAULT_TEMPLATE.storyStatuses));
+  assert.deepEqual(names(tables["task-statuses"]), wanted(columns("task")));
+  assert.deepEqual(names(tables["userstory-statuses"]), wanted(columns("story")));
   assert.deepEqual(names(tables["epic-statuses"]), wanted(DEFAULT_TEMPLATE.epicStatuses));
   assert.deepEqual(names(tables.priorities), wanted(DEFAULT_TEMPLATE.priorities));
   assert.equal(tables["task-statuses"].find((s) => s.id === tables.projects[0].default_task_status)?.name, "To Do");
@@ -102,10 +104,11 @@ test("an existing project is brought to the template only after a dry run says w
   const before = state.writes;
   const preview = await use.projects.applyTemplate(id, { dryRun: true }, "test");
   assert.equal(state.writes, before);
-  for (const change of ["kanban: turn on", "task-statuses: rename New to To Do", "epic-statuses: create Archived"]) assert.ok(preview.changes.includes(change), change);
+  for (const change of ["kanban: turn on", "epic-statuses: create Archived"]) assert.ok(preview.changes.includes(change), change);
   const applied = await use.projects.applyTemplate(id, { dryRun: false }, "test");
   assert.deepEqual([applied.ok, applied.failures], [true, []]);
-  assert.deepEqual((await use.projects.liveStatuses(id)).map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
+  assert.ok(!preview.changes.some((c) => c.startsWith("task-statuses")), "a project that exists keeps the statuses of its workflow");
+  assert.deepEqual(names(tables.priorities), wanted(DEFAULT_TEMPLATE.priorities));
   assert.equal(tables.projects[0].is_epics_activated, true);
   assert.deepEqual((await use.projects.applyTemplate(id, { dryRun: true }, "test")).changes, []);
 }));
@@ -134,7 +137,6 @@ test("an interrupted template application is found, rechecked against the Connec
   assert.deepEqual((await rows("SELECT status FROM template_applications ORDER BY id")).map((r) => r.status).slice(-2), ["UNCERTAIN", "SUCCEEDED"]);
   assert.ok((await rows("SELECT summary FROM audit_events")).some((r) => r.summary === "Interrupted template application found"));
   assert.equal((await rows("SELECT 1 FROM template_applications WHERE status = 'PENDING'")).length, 0);
-  assert.deepEqual((await use.projects.liveStatuses(id)).map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
   // Nothing is left to change: running again writes nothing in the Connector.
   const before = state.writes;
   assert.equal((await use.projects.applyTemplate(id, { dryRun: false }, "test")).changes.length, 0);
@@ -160,39 +162,33 @@ test("a status that still holds cards blocks the template until somebody says wh
   const old = tables["task-statuses"].find((s) => s.name === "Wishlist")!;
   tables.tasks = [{ id: 1, version: 1, project: id, status: old.id }];
   const before = state.writes;
-  const blocked = await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false });
+  const blocked = await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states });
   assert.deepEqual([blocked.ok, blocked.profile.blockers.map((b) => [b.value, b.cards]), state.writes], [false, [["Wishlist", { tasks: 1 }]], before]);
-  await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, remap: { "task-statuses": { Wishlist: "Request" } } });
+  await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states, remap: { "task-statuses": { Wishlist: "Request" } } });
   assert.equal(tables["task-statuses"].find((s) => s.id === tables.tasks[0].status)?.name, "Request");
   assert.ok(!tables["task-statuses"].some((s) => s.name === "Wishlist"));
 });
 
-test("a template saved before artifacts existed is completed when read, and nothing is written", needsDatabase, () => withDatabase(async (pool) => {
+test("the default is one activated version: new projects copy it, and changing it leaves the others alone", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
-  const use = createUseCases(pool, taigaProjectSource(async () => memoryTaiga().client));
-  const { artifacts, ...old } = { ...DEFAULT_TEMPLATE, transitions: [{ from: "to-do", to: "in-progress", ownerRequired: true }, { from: "to-do", to: "cancelled", ownerRequired: false }, { from: "done", to: "to-do", ownerRequired: false }] };
-  await pool.query("INSERT INTO project_template (template) VALUES ($1)", [JSON.stringify(old)]);
-  const { template } = await use.templates.get();
-  assert.deepEqual(template.artifacts, artifacts);
-  assert.deepEqual(template.transitions.map((t) => t.artifact), ["implementation-blueprint", null, null]);
-  assert.deepEqual(template.transitions.map((t) => t.receiver), ["default", null, null]);
-  assert.deepEqual((await pool.query("SELECT template FROM project_template")).rows[0].template, old);
-  // Once saved, what was edited is kept.
-  await use.templates.save({ ...template, artifacts: template.artifacts.slice(0, 1), transitions: template.transitions.slice(0, 2).map((t) => ({ ...t, artifact: t.artifact && "implementation-blueprint" })), storyTransitions: [] }, 1);
-  assert.equal((await use.templates.get()).template.artifacts.length, 1);
-}));
-
-test("a template saved without receivers gets the default ones only for actors it has, and a receiver outside the actors is refused", needsDatabase, () => withDatabase(async (pool) => {
-  await migrate(pool);
-  const use = createUseCases(pool, taigaProjectSource(async () => memoryTaiga().client));
-  const old = { ...DEFAULT_TEMPLATE, storyTransitions: undefined, actors: DEFAULT_TEMPLATE.actors.filter((a) => a.id !== "owner"), transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: undefined, actor: undefined, blocked: undefined })) };
-  await pool.query("INSERT INTO project_template (template) VALUES ($1)", [JSON.stringify(old)]);
-  const { template } = await use.templates.get();
-  assert.equal(template.transitions.find((t) => t.to === "human-decision")?.receiver, null);
-  assert.equal(template.transitions.find((t) => t.to === "validation")?.receiver, "default");
-  // An edited value, null included, stays.
-  const edited = { ...template, transitions: template.transitions.map((t) => (t.to === "validation" ? { ...t, receiver: null } : t)) };
-  await use.templates.save(edited, 1);
-  assert.equal((await use.templates.get()).template.transitions.find((t) => t.to === "validation")?.receiver, null);
-  await assert.rejects(use.templates.save({ ...template, transitions: template.transitions.map((t) => ({ ...t, receiver: "nobody" })) }, 2), { code: "invalid-template" });
+  const { tables, client } = memoryTaiga();
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const born = (name: string) => use.projects.create({ name, start: "template" }, name, "test");
+  const source = await born("Source");
+  await assert.rejects(use.workflows.setDefault(source.id, 1, "test"), { code: "version-not-eligible" });
+  await use.activations.activate(source.id, 1, 1, "a1", "test");
+  const v1 = await use.workflows.get(source.id, 1);
+  const changed = { ...v1.document, states: v1.document.states.map((s) => (s.id === "to-do" ? { ...s, name: "Queue", color: "#123456" } : s)) };
+  const draft = await use.workflows.createDraft(source.id, { ...changed, states: changed.states.map((s) => ({ ...s, connectorStatus: null })) }, 1, "test");
+  await pool.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND number = $2", [source.id, draft.number]);
+  assert.deepEqual(await use.workflows.setDefault(source.id, 1, "test"), { projectId: source.id, number: 1 });
+  const a = await born("A");
+  await use.workflows.setDefault(source.id, draft.number, "test");
+  const b = await born("B");
+  const first = async (id: string) => (await use.workflows.get(id)).document.states.find((s) => s.id === "to-do")!;
+  assert.deepEqual([(await first(a.id)).name, (await first(b.id)).name, (await first(b.id)).color], ["To Do", "Queue", "#123456"]);
+  const column = tables["task-statuses"].find((s) => String(s.project) === b.connectorProject && s.name === "Queue")!;
+  assert.equal(column.color, "#123456");
+  assert.equal((await first(b.id)).connectorStatus, String(column.id));
+  assert.deepEqual(await use.workflows.clearDefault(), null);
 }));
