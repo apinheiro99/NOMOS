@@ -12,6 +12,6 @@
     "test": "node --test \"tests/*.test.ts\""
   },
   "dependencies": {
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   }
 }

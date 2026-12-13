@@ -36,7 +36,7 @@ export function Config() {
 }
 
 /** Says first whether it works, where and as whom. The form only shows when there is something to fix or the person asks for it. */
-function ConnectorPanel({ connector }: { connector: Connector }) {
+export function ConnectorPanel({ connector }: { connector: Connector }) {
   const { status, name, detail, url, username } = connector;
   const [editing, setEditing] = useState(false);
   const connected = status === "ok";

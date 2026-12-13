@@ -341,7 +341,7 @@ Live work, order and execution evidence live in the NOMOS project in Taiga; arch
 
 ## Running it
 
-Needs Node 24 or newer.
+Needs Node 26 or newer.
 
 ```bash
 npm ci && npm run build
@@ -352,6 +352,8 @@ npm run test:ui           # Playwright against the production build
 ```
 
 With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
+
+A new NOMOS opens in a short guide, with the same forms as Config and Projects: connect Taiga, create the token of the first agent (the command to add NOMOS to Claude Code is shown with it), then create or import the first project. Nothing is stored about the guide: it reads what exists, so after leaving it continues at the first missing step, and it never appears once the three exist.
 
 Connect your Taiga in the **Config** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. MCP over stdio uses the same login when it runs with the same `DATABASE_URL`.
 
@@ -382,7 +384,7 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 <details>
 <summary>Setting up a host and GitLab</summary>
 
-A host needs Docker with Compose, Node 24 and a deploy user that can run Docker. Under its deploy root:
+A host needs Docker with Compose, Node 26 and a deploy user that can run Docker. Under its deploy root:
 
 ```text
 nomos-private/.env      mode 600, from .env.example; the only private env file (also the GitHub publication coordinates). Everything that must survive is in nomos-private/: the deploy

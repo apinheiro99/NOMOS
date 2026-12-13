@@ -2,6 +2,7 @@ import { DEFAULT_ACTOR, PILLS, findPill, type Actor, type ConnectorStatus, type 
 import { useState, type ReactNode } from "react";
 import { Icon } from "../components/icons.tsx";
 import { Button, Field } from "../components/ui.tsx";
+import { ArtifactsEditor } from "./artifacts-editor.tsx";
 import type { Edit } from "./editor.ts";
 import type { Pill } from "@nomos/shared";
 
@@ -53,6 +54,7 @@ function FlowInspector({ document, onSelect, onEdit }: Props) {
       <p className="muted small">States marked as active count against the limit.</p>
       {document.states.length > 0 && <Outline title="States" items={document.states.map((s) => ({ id: s.id, label: s.name }))} onSelect={(id) => onSelect({ type: "state", id })} />}
       {document.transitions.length > 0 && <Outline title="Transitions" items={document.transitions.map((t) => ({ id: t.id, label: `${nameOf(document, t.from)} → ${nameOf(document, t.to)}` }))} onSelect={(id) => onSelect({ type: "transition", id })} />}
+      <ArtifactsEditor document={document} onEdit={onEdit} />
     </>
   );
 }

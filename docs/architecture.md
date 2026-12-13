@@ -744,7 +744,7 @@ execute(context, params, operation_id) -> EffectResult
 
 Effects externos precisam ser recuperáveis/idempotentes quando possível.
 
-Receptor da transição: cada transição do template diz quem recebe o card (`receiver`: um ator, o ator padrão do tipo ou nulo para manter o responsável). O template vira um effect `assign-actor` por transição, e o move grava status e responsável no mesmo PATCH. Um template salvo sem o campo herda o receptor da transição equivalente do template padrão, se o ator existir nele; nada é gravado.
+Receptor da transição: cada Transition do `WorkflowDocument` declara o roteamento como Effect (`assign-actor`, `assign-recipient`, `assign-author` ou nenhum Effect para manter o responsável). Não existe matriz paralela de `receiver` em Project Template. O move autorizado grava status e responsável de forma coerente com os Effects resolvidos da própria versão ativa do Workflow.
 
 Roteamento de Request: o artifact Workflow Request tem a seção `Recipient actor` (id ou nome de um ator do projeto, validado na execução). Dois effects genéricos: `assign-recipient` (In Progress → Request) atribui ao destinatário nomeado; `assign-author` (Request → In Progress) atribui ao autor autenticado do último artifact do modelo configurado (Workflow Request) no histórico do card. O autor e o destinatário ficam no `artifact` registrado da execução (`author`, `recipient`, ids de ator); execuções antigas caem para o nome do ator gravado. Sem tabela de roteamento e sem nome de ator no código.
 
@@ -1462,23 +1462,37 @@ A implementação deve começar por uma vertical slice pequena: **uma notificaç
 
 ## 14. Defaults e templates
 
-Pode existir template oficial, por exemplo "Software Engineering — Agentic".
+### 14.0 Um único modelo de Workflow e o Workflow padrão
 
-Template pode trazer:
+**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.
 
-- states sugeridos;
-- transitions;
-- Guards;
-- Effects;
-- roles;
-- mappings esperados.
+Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default para novos projetos**. Essa designação é configuração separada da versão imutável: marcar/desmarcar default não altera o documento da versão. Ao criar um projeto pelo default, NOMOS copia o `WorkflowDocument` selecionado para o novo projeto e materializa no Connector as estruturas necessárias.
 
-Mas:
+Alterar o padrão exige criar/editar uma nova versão de Workflow e escolhê-la explicitamente como Default. Projetos existentes **nunca** mudam silenciosamente quando o default muda. Configuração de provisionamento que não é semântica de workflow (por exemplo contas/login de atores quando aplicável) permanece fora do `WorkflowDocument`.
 
-- template é versionado;
-- aplicação cria configuração do projeto;
-- mudança futura no template não altera silenciosamente projeto existente;
-- usuário pode adaptar workflow por projeto;
+Para **Tasks e Stories governadas**, a coluna/status do Connector também tem um único dono: o `State` do Workflow. Nome, ordem, terminal/active, posição no grafo e metadata visual necessária à materialização (incluindo cor) pertencem ao State. `connectorStatus` é apenas o binding específico do projeto depois que a coluna existe no Connector; nunca é uma segunda definição. Ao criar projeto a partir do Workflow default, NOMOS materializa/mapeia as colunas de Task/Story a partir desses States. Não existe lista paralela editável de Task/Story statuses em Project Template.
+
+Defaults de provisionamento que ainda não são governados por Workflow — por exemplo módulos, Epic/Issue statuses, tipos, prioridades e severidades — podem permanecer fora dele até existir caso real para trazê-los ao grafo.
+
+
+Pode existir um **Preset de Provisionamento** oficial, por exemplo "Software Engineering — Agentic", mas ele não contém um segundo Workflow. O preset é versionado e referencia explicitamente um `WorkflowVersion` elegível/default para materializar Tasks/Stories.
+
+O Preset de Provisionamento pode trazer apenas configuração que não pertence ao Workflow, por exemplo:
+
+- módulos habilitados do Connector;
+- status de Epic/Issue enquanto esses tipos não forem governados pelo Workflow;
+- tipos de Issue, prioridades e severidades;
+- defaults de membership/atores que sejam realmente de provisionamento.
+
+Na criação de projeto, NOMOS combina **um Preset de Provisionamento + um WorkflowVersion referenciado**. O Workflow materializa/mapeia Task/Story States; o preset materializa os demais atributos. Não há cópia concorrente de State/Transition/receiver/artifact/card contract no preset.
+
+Regras:
+
+- preset e Workflow são versionados separadamente por responsabilidade;
+- o preset referencia a versão do Workflow, não a duplica;
+- mudança futura de preset ou Workflow default não altera silenciosamente projeto existente;
+- usuário pode adaptar o Workflow por projeto criando nova versão local;
+- bindings do Connector registram IDs reais e drift, nunca viram definição concorrente;
 - invariantes técnicas continuam obrigatórias.
 
 ---
@@ -1734,8 +1748,11 @@ NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico
 
 | Dado | Fonte canônica | Não pode virar autoridade |
 |---|---|---|
-| estado/ordem atual de Task/Story/Sprint | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
-| workflow, States, Transitions, Guards/Effects, Actors/Permissions, limits, revisions, templates aplicados | NOMOS server/PostgreSQL | MCP, client, Taiga custom fields |
+| estado/ordem atual de Task/Story/Sprint e configuração viva materializada no projeto do Connector | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
+| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, Card Contract, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
+| binding Workflow State → status/atributo real do Connector para um projeto | `ConnectorBindingVersion` no NOMOS server/PostgreSQL | Workflow State como `status_id`, preset, client cache |
+| atores/permissões/default actor do projeto | diretório de atores do projeto no NOMOS server/PostgreSQL | WorkflowDocument, client, Connector como policy |
+| defaults de nascimento não governados por Workflow (módulos, Epic/Issue attrs etc.) | Project Provisioning Preset versionado no NOMOS | WorkflowDocument, Connector live state |
 | identidade Git, branches, commits, refs | repositório Git | PostgreSQL NOMOS, client cache |
 | catálogo/versionamento de código das Pills/capabilities | código/release NOMOS | config de projeto |
 | execução local temporária | client/runner, apenas durante a chamada | qualquer persistência autoritativa local |

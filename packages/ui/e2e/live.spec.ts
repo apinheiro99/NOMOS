@@ -14,7 +14,9 @@ const test = base.extend<{ cleanConsole: void }>({
 });
 
 /** The browser talks to the real HTTP adapter; the routes it needs are answered by `mock`, so a change "elsewhere" is a direct call to it. */
-async function serve(page: Page, mock: NomosApi) {
+async function serve(page: Page, mock: NomosApi, configured = true) {
+  // An installation with no agent token opens the first-run guide: these tests are about the screens after it.
+  if (configured) await mock.agents.create("Claude");
   const hits = new Map<string, number>();
   await page.route("**/readyz", (route) => route.fulfill({ json: { build: "e2e", commit: "e2e", database: "ok" } }));
   await page.route("**/api/v1/**", async (route) => {
@@ -29,7 +31,10 @@ async function serve(page: Page, mock: NomosApi) {
     const post = request.method() === "POST";
     try {
       let json: unknown;
-      if (path === "/projects") json = await mock.projects.list();
+      if (path === "/projects") json = post ? await mock.projects.create(body as never, key) : await mock.projects.list();
+      else if (path === "/connector-projects") json = await mock.projects.available();
+      else if (path === "/connector") json = await mock.system.connect(body as never);
+      else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name);
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
       else if (path === "/agents") json = await mock.agents.list();
@@ -152,4 +157,59 @@ test("Config never reads its static data again by itself", async ({ page }) => {
   await tick(page, 15_000);
   await expect.poll(() => hits.get("/projects")).toBeGreaterThan(projects);
   expect(still()).toEqual([1, 1, 1]);
+});
+
+test("A fresh NOMOS guides through Connector, agent token and project, and resumes where it stopped", async ({ page }) => {
+  const mock = createMockApi("fresh");
+  await serve(page, mock, false);
+  await page.goto("/");
+  const guide = page.getByRole("region", { name: "First run setup" });
+  await expect(guide.getByRole("heading", { name: "Step 1 of 3: Connect your Connector" })).toBeVisible();
+
+  await guide.getByLabel("Address").fill("https://taiga.example.com");
+  await guide.getByLabel("Account").fill("nomos");
+  await guide.getByLabel("Password").fill("secret");
+  await guide.getByRole("button", { name: "Test and save" }).click();
+  await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
+
+  // Leaving in the middle and coming back continues at the first missing step.
+  await page.reload();
+  await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
+  await guide.getByRole("button", { name: "New token" }).click();
+  await page.getByLabel("Agent", { exact: true }).fill("Claude");
+  await page.getByRole("button", { name: "Create token" }).click();
+  await expect(page.getByRole("textbox", { name: "Command for Claude Code" })).toHaveValue(/claude mcp add .*\/mcp --header "Authorization: Bearer nomos_/);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(guide.getByRole("heading", { name: "Step 3 of 3: Create or import the first project" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Name").fill("First");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Workflow" })).toBeVisible();
+  expect((await mock.agents.list()).length).toBe(1);
+});
+
+test("A configured NOMOS never opens the guide", async ({ page }) => {
+  await serve(page, createMockApi("normal"));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
+});
+
+test("An existing project ends the guide even with no agent token", async ({ page }) => {
+  await serve(page, createMockApi("normal"), false);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
+});
+
+test("An existing project with the Connector down never opens the guide", async ({ page }) => {
+  const mock = createMockApi("normal");
+  const status = mock.system.status;
+  mock.system.status = async () => ({ ...(await status()), connector: { ...(await status()).connector, status: "down" as const } });
+  await serve(page, mock, false);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
 });

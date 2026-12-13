@@ -2,11 +2,12 @@ import {
   ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, DEFAULT_TEMPLATE, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, templateWorkflow, validateWorkflow,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
+import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
 
-export const SCENARIOS = ["normal", "empty", "slow", "error", "conflict"] as const;
+export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 const problem = (status: number, code: string, title: string, detail: string, extra: Partial<ApiProblem> = {}) =>
@@ -14,10 +15,11 @@ const problem = (status: number, code: string, title: string, detail: string, ex
 
 /** In-memory NomosApi with example data. `conflict`: someone else saves the same draft right before the first save. */
 export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): NomosApi {
-  const data = new Map<string, ProjectData>(scenario === "empty" ? [] : seed().map((p) => [p.project.id, p]));
+  const data = new Map<string, ProjectData>(scenario === "empty" || scenario === "fresh" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
   const moved = new Map<string, string>();
-  let system = SYSTEM;
+  /** `fresh`: nothing is configured yet, not even the Connector. */
+  let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
   const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
