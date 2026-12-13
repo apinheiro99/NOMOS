@@ -164,24 +164,25 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     return settled;
   }
 
-  /** When the Task that closed was the last open one of its Story, NOMOS takes the Story from its active State to the readiness State, by the same engine and under the same lock.
-   *  It reads Tasks and Stories again first. The readiness State is the one the workflow reaches from the active State with the guard Tasks Closed; the Story never gets to a final State by itself. */
-  async function promote(client: pg.PoolClient, id: string, ctx: Loaded, task: ConnectorTask, moved: { from: WorkflowState; to: WorkflowState; executionKey: string }): Promise<ExecutionAnswer["promotion"]> {
+  /** Takes a Story from its active State to the readiness State when none of its Tasks is open, by the same engine and under the same lock. Nothing is stored for it: the Story, its Tasks and the journal of the Task that closed say what is owed.
+   *  It reads Tasks and Stories again first, so a retry never repeats a write the Connector already shows. The readiness State is the one the workflow reaches from the active State with the guard Tasks Closed; the Story never gets to a final State by itself. */
+  async function promote(client: pg.PoolClient, id: string, ctx: Loaded, storyId: string | number, trigger: { ref: number; state: string; executionKey: string }): Promise<ExecutionAnswer["promotion"]> {
     const { document, project } = ctx;
-    if (task.story === null || !moved.to.terminal || statesOf(document, "story").length === 0) return undefined;
     const [tasks, stories] = await Promise.all([projects.liveTasks(project.connectorProject), projects.liveStories(project.connectorProject)]);
-    const story = stories.find((u) => u.id === task.story);
+    const story = stories.find((u) => u.id === storyId);
     const from = story && statesOf(document, "story").find((s) => s.connectorStatus === story.status);
     if (!story || !from?.active || openTasksOf(document, tasks, story).length > 0) return undefined;
     const targets = document.transitions.filter((t) => t.from === from.id && t.guards.some((g) => g.pill === "tasks-closed")).flatMap((t) => statesOf(document, "story").filter((s) => s.id === t.to && !s.terminal));
-    const key = `${moved.executionKey}:story-readiness`;
-    const busy = (await client.query("SELECT 1 FROM transition_executions WHERE project_id = $1 AND (idempotency_key = $2 OR (item_type = 'story' AND item_ref = $3 AND status IN ('PENDING', 'UNCERTAIN')))", [id, key, story.ref])).rowCount;
+    // A refused earlier attempt keeps its key: the next one gets its own.
+    const earlier = (await client.query<{ n: string }>("SELECT count(*) AS n FROM transition_executions WHERE project_id = $1 AND idempotency_key LIKE $2", [id, `${trigger.executionKey.replace(/[\\%_]/g, "\\$&")}:story-readiness%`])).rows[0].n;
+    const key = `${trigger.executionKey}:story-readiness${earlier === "0" ? "" : `:${earlier}`}`;
+    const busy = (await client.query("SELECT 1 FROM transition_executions WHERE project_id = $1 AND item_type = 'story' AND item_ref = $2 AND status IN ('PENDING', 'UNCERTAIN')", [id, story.ref])).rowCount;
     if (targets.length !== 1 || busy) return undefined;
     const to = targets[0];
     const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
     const children = tasks.filter((t) => t.story === story.id);
-    const trigger = (await client.query<{ id: string }>("SELECT id FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, moved.executionKey])).rows[0]?.id;
-    const detail = `Task #${task.ref} moved to ${moved.to.name} (execution ${trigger ?? "unknown"}). Every Task of Story #${story.ref} is in a final State.`;
+    const row = (await client.query<{ id: string }>("SELECT id FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, trigger.executionKey])).rows[0]?.id;
+    const detail = `Task #${trigger.ref} moved to ${trigger.state} (execution ${row ?? "unknown"}). Every Task of Story #${story.ref} is in a final State.`;
     // Only the fact used for the move: which Story, and which Tasks it has with the State the Connector shows for each now.
     const none = Object.fromEntries((model?.sections ?? []).map((s) => [s, "None"]));
     const answer = await perform(client, {
@@ -189,6 +190,25 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       ...(model && { artifact: { sections: { ...none, Story: `#${story.ref} ${story.subject}`, Tasks: children.map((t) => `#${t.ref} ${statesOf(document, "task").find((s) => s.connectorStatus === t.status)?.name ?? "unknown State"}`).join("\n") } } }),
     });
     return { item: story.ref, from: from.name, to: to.name, decision: answer.decision };
+  }
+
+  /** Recovery of what a Task that closed still owes its Story. The last Task that closed through NOMOS (SUCCEEDED in the journal) is the cause; a Story still in an active State with every Task closed was not promoted: the write failed, was not seen, or the process stopped before it. Runs under the project lock, before a move and after a person settles one. */
+  async function sweep(client: pg.PoolClient, id: string, ctx: Loaded): Promise<{ storyId: string | number; promotion: NonNullable<ExecutionAnswer["promotion"]> }[]> {
+    const { document, project } = ctx;
+    if (statesOf(document, "story").length === 0) return [];
+    const [tasks, stories] = await Promise.all([projects.liveTasks(project.connectorProject), projects.liveStories(project.connectorProject)]);
+    const owed = stories.filter((u) => statesOf(document, "story").find((s) => s.connectorStatus === u.status)?.active && openTasksOf(document, tasks, u).length === 0 && tasks.some((t) => t.story === u.id));
+    if (owed.length === 0) return [];
+    const finals = statesOf(document, "task").filter((s) => s.terminal).map((s) => s.connectorStatus);
+    const done: Awaited<ReturnType<typeof sweep>> = [];
+    for (const story of owed) {
+      const refs = tasks.filter((t) => t.story === story.id).map((t) => t.ref);
+      const cause = (await client.query<{ item_ref: number; to_state: string; idempotency_key: string }>("SELECT item_ref, to_state, idempotency_key FROM transition_executions WHERE project_id = $1 AND item_type = 'task' AND status = 'SUCCEEDED' AND item_ref = ANY($2) AND to_status = ANY($3) ORDER BY id DESC LIMIT 1", [id, refs, finals])).rows[0];
+      if (!cause) continue;
+      const promotion = await promote(client, id, ctx, story.id, { ref: cause.item_ref, state: cause.to_state, executionKey: cause.idempotency_key });
+      if (promotion) done.push({ storyId: story.id, promotion });
+    }
+    return done;
   }
 
   return {
@@ -212,11 +232,14 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           if (outcome === "failed" && shown) throw new Problem(409, "connector-shows-it", "The move happened", `The Connector shows ${run.item_type === "story" ? "Story" : "Task"} #${run.item_ref} in the new State, so it cannot be settled as failed. Settle it as succeeded.`);
           const detail = `Settled by a person as ${outcome}: ${note}`;
           const answer = { ...run.answer, decision: outcome === "succeeded" ? "ALLOW" : "DENY", reason: detail, steps: [...run.answer.steps, { name: "Settlement", outcome: outcome === "succeeded" ? "done" : "fail", detail }] };
-          return await withTransaction(client, async () => {
+          const event = await withTransaction(client, async () => {
             await client.query("UPDATE transition_executions SET status = $2, answer = $3, finished_at = now() WHERE id = $1", [run.id, outcome === "succeeded" ? "SUCCEEDED" : "FAILED", JSON.stringify(answer)]);
             const { rows: [event] } = await client.query("UPDATE audit_events SET resolution = $2 WHERE id = $1 RETURNING *", [row.id, JSON.stringify({ outcome, note, at: new Date().toISOString(), key })]);
             return toEvent(event);
           });
+          // A Task settled as moved to a final State may have closed its Story's last open Task.
+          if (outcome === "succeeded" && run.item_type === "task") await sweep(client, id, await load(id)).catch((error: Error) => void process.stderr.write(`nomos executions: Story readiness not recovered: ${error.message}\n`));
+          return event;
         });
       } catch (error) {
         if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
@@ -271,9 +294,11 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const { id } = await projects.get(projectId);
       try {
         return await withProjectLock(pool, id, async (client) => {
-          const live = await load(id);
-          const { document, number, directory, tasks, stories } = live;
+          let live = await load(id);
           const open = await reconcile(client, id, live);
+          // What an earlier Task still owes its Story is paid first; the Story is read again if that moved it.
+          if ((await sweep(client, id, live).catch((error: Error) => void process.stderr.write(`nomos executions: Story readiness not recovered: ${error.message}\n`)))?.length) live = await load(id);
+          const { document, number, directory, tasks, stories } = live;
           const repeated = (await client.query<{ answer: ExecutionAnswer }>("SELECT answer FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, key])).rows[0];
           if (repeated) return repeated.answer;
 
@@ -298,8 +323,9 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const done = await perform(client, { id, ctx: live, type, item: found, from, to, author: who.name, key, reason: verdict.reason, passed, artifact, agent });
           if (done.decision !== "ALLOW" || type !== "task") return done;
           // The Task is already moved and journaled: a Story that cannot be promoted now must not turn that into a failure.
-          const promotion = await promote(client, id, live, found as ConnectorTask, { from, to, executionKey: key }).catch((error: Error) => void process.stderr.write(`nomos executions: Story of #${item} was not promoted: ${error.message}\n`));
-          return promotion ? { ...done, promotion } : done;
+          // A Story that cannot be promoted now stays owed: the next move or settlement finds it by `sweep`.
+          const promoted = (await sweep(client, id, live).catch((error: Error) => void process.stderr.write(`nomos executions: Story of #${item} was not promoted: ${error.message}\n`)))?.find((p) => p.storyId === (found as ConnectorTask).story);
+          return promoted ? { ...done, promotion: promoted.promotion } : done;
         });
       } catch (error) {
         if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");

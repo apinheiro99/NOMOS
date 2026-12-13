@@ -644,3 +644,68 @@ test("a direct write of the status of a Story is refused when the workflow gover
   assert.equal(await use.admit(connector, "taiga_userstories_update", { id: 501, version: 1, subject: "Other" }), null);
   assert.equal(tables.userstories[0].subject, "Checkout");
 }));
+
+test("a Story that could not be promoted when its last Task closed is promoted once by the next move, from what the Connector shows", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, source, state, tables, move, send, moveStory, storyIs, finish, patches } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  assert.equal((await move(2, "In Progress")).decision, "ALLOW");
+  assert.equal((await move(2, "Validation")).decision, "ALLOW");
+  // The write of the Story is refused: the Task stays Done, and the answer is not a failure.
+  const broken = createExecutions(pool, { ...source, moveStory: async () => { throw Object.assign(new Error("refused"), { status: 400 }); } }, use);
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
+  const last = await send(2, "Done", "last", fill("validation-approval"), broken);
+  assert.deepEqual([last.decision, last.promotion, storyIs()], ["ALLOW", { item: 5, from: "In Progress", to: "Validation", decision: "DENY" }, "In Progress"]);
+  assert.deepEqual((await pool.query("SELECT status, item_type FROM transition_executions WHERE idempotency_key LIKE 'last%' ORDER BY id")).rows.map((r) => `${r.item_type}:${r.status}`), ["task:SUCCEEDED", "story:FAILED"]);
+
+  // The process stopped there: any later governed move reads the journal and the Connector, and pays what is owed.
+  const writes = state.writes;
+  assert.equal((await move(3, "In Progress")).decision, "ALLOW");
+  assert.equal(storyIs(), "Validation");
+  assert.equal(state.writes, writes + 2);
+  assert.equal((patches.filter((p) => String(p.comment).includes("Story Readiness"))).length, 1);
+  const rows = (await pool.query("SELECT actor, status, idempotency_key FROM transition_executions WHERE item_type = 'story' AND status = 'SUCCEEDED'")).rows;
+  assert.deepEqual(rows.filter((r) => r.idempotency_key.startsWith("last")), [{ actor: "NOMOS", status: "SUCCEEDED", idempotency_key: "last:story-readiness:1" }]);
+
+  // Already in Validation: nothing more is written, whatever moves next.
+  const after = state.writes;
+  assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
+  assert.equal(state.writes, after + 1);
+  assert.equal((await pool.query("SELECT 1 FROM transition_executions WHERE item_type = 'story' AND status = 'SUCCEEDED'")).rowCount, 2);
+  void tables;
+}));
+
+test("a Task reopened before the retry keeps its Story where it is", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, source, tables, move, send, moveStory, storyIs, finish, state } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  await move(2, "In Progress"); await move(2, "Validation");
+  const broken = createExecutions(pool, { ...source, moveStory: async () => { throw Object.assign(new Error("refused"), { status: 400 }); } }, use);
+  assert.equal((await send(2, "Done", "last", fill("validation-approval"), broken)).promotion?.decision, "DENY");
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
+  tables.tasks[1].status = tables["task-statuses"].find((x) => x.name === "In Progress")!.id;
+  const writes = state.writes;
+  assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
+  assert.equal(storyIs(), "In Progress");
+  assert.equal(state.writes, writes + 1);
+}));
+
+test("a Task settled by a person as moved to a final State promotes its Story", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, real, state, moveStory, storyIs, finish, move, send } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  await move(2, "In Progress"); await move(2, "Validation");
+  const hurried = createExecutions(pool, source, use, 50);
+  // Written, but the answer never came: the Task is Done in the Connector and UNCERTAIN in the journal.
+  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  assert.equal((await send(2, "Done", "lost", fill("validation-approval"), hurried)).decision, "UNCERTAIN");
+  assert.equal(storyIs(), "In Progress");
+  const event = (await use.audit.list(id, { result: "uncertain" })).items[0];
+  await use.executions.resolve(id, event.id, { outcome: "succeeded", note: "Looked in Taiga" }, "r1");
+  assert.equal(storyIs(), "Validation");
+  assert.deepEqual((await pool.query("SELECT actor, status, idempotency_key FROM transition_executions WHERE item_type = 'story' AND actor = 'NOMOS'")).rows, [{ actor: "NOMOS", status: "SUCCEEDED", idempotency_key: "lost:story-readiness" }]);
+  // Repeating the settlement writes nothing more.
+  const writes = state.writes;
+  await use.executions.resolve(id, event.id, { outcome: "succeeded", note: "Looked in Taiga" }, "r1");
+  assert.equal(state.writes, writes);
+}));
