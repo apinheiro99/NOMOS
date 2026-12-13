@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Project } from "@nomos/shared";
 import { useLive } from "./api/live.ts";
 import { useBuild, useProjects } from "./api/context.ts";
@@ -6,6 +6,7 @@ import type { Resource } from "./api/create-api.ts";
 import { Backdrop } from "./components/brand.tsx";
 import { DriftBanner } from "./components/drift-banner.tsx";
 import { Icon } from "./components/icons.tsx";
+import { FirstRunGate } from "./pages/first-run.tsx";
 import { Badge, EmptyState, LinkButton, Loaded } from "./components/ui.tsx";
 import { NAV, type NavItem } from "./nav.ts";
 import { hrefTo, navigate, useRoute } from "./router.ts";
@@ -40,11 +41,18 @@ export function App({ demo }: { demo: ReadonlySet<Resource> }) {
           )}
         </header>
         <main id="main" ref={main} tabIndex={-1}>
-          {item.scope === "global" ? <item.page /> : <Loaded query={projects}>{() => <ProjectPage item={item} project={project} />}</Loaded>}
+          <Setup demo={demo}>
+            {item.scope === "global" ? <item.page /> : <Loaded query={projects}>{() => <ProjectPage item={item} project={project} />}</Loaded>}
+          </Setup>
         </main>
       </div>
     </div>
   );
+}
+
+/** Example data is always "configured": the first-run guide is only for a real installation. */
+function Setup({ demo, children }: { demo: ReadonlySet<Resource>; children: ReactNode }) {
+  return demo.has("system") ? children : <FirstRunGate>{children}</FirstRunGate>;
 }
 
 function ProjectPage({ item, project }: { item: Extract<NavItem, { scope: "project" }>; project: Project | undefined }) {
