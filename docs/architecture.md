@@ -1291,6 +1291,15 @@ created_at
 
 Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a partir desse ponteiro.
 
+**O wake-up nunca é o pacote de execução.** Ao receber o ponteiro, o agente deve reidratar o trabalho a partir das fontes autoritativas. Para uma Task em execução, o contexto autocontido é composto por:
+
+1. **Card Contract estável** — descrição com Purpose, Context, What to do, Deliverables, Acceptance / Evidence, Do not, Dependencies, Documentation e Execution Notes;
+2. **estado vivo do Connector** — status, owner, Sprint/Story/order e versão atuais;
+3. **Execution Packet tipado** — o último artifact requerido pela transição que colocou a Task no estado atual (por exemplo Implementation Blueprint ou Correction Blueprint), contendo os inputs operacionais daquela rodada;
+4. **TransitionContract/ExecutionPlan** — requisitos e Effects resolvidos pelo NOMOS para a próxima ação governada.
+
+A Bridge/notification não duplica nenhum desses dados. O operador pode dizer apenas **“execute as Tasks atribuídas a você que estão In Progress”**; o agente descobre as Tasks, lê cada contexto e executa sem prompt externo específico por Task.
+
 #### Roteamento multi-target — contrato comum
 
 O NOMOS não armazena detalhes de transporte como socket Claude ou `tab_id` do Chrome. A inbox autoritativa endereça cada notificação por **`(project_id, to_actor)`**. Cada consumidor autenticado consulta somente as notificações destinadas à sua identidade e faz o roteamento final em um registry local efêmero.
@@ -1711,6 +1720,8 @@ MCP é **transporte**, não storage de regra. O client é **executor**, não rep
 ### Inputs completos antes da execução
 
 Uma Transition deve declarar os inputs exigidos por seus Effects. O contexto entregue ao agente inclui esses requisitos **antes** da execução. NOMOS deriva automaticamente tudo que for determinístico (project/story/task/actor, branch conventions, merge strategy, templates). O agente fornece somente valores não deriváveis.
+
+Para execução de código, o **Execution Packet** da rodada inclui ou referencia, quando aplicável: repository, branch, worktree/workspace, base revision, actor, model/effort policy, dependencies, files/interfaces, invariants, focused gates, prohibited actions, evidence expected e stop condition. Valores deriváveis (por exemplo convenção de branch/worktree) são materializados pelo NOMOS; não são inventados em prompt livre.
 
 Esses requisitos **não vivem no schema estático do MCP** e não são duplicados no client. São derivados em runtime pelo server a partir da configuração/revision canônica do projeto. A resposta normal de contexto/next-action do item inclui um `TransitionContract` efêmero com, no mínimo:
 
