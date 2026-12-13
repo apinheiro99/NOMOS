@@ -962,7 +962,7 @@ Mudança incompatível exige nova versão/activation.
 
 APIs externas não fazem parte da mesma transação ACID do PostgreSQL.
 
-O Engine é dono do journal. O Connector executa a operação, recebe `operation_id`, usa idempotency key quando o backend suporta e oferece readback/reconciliação.
+O Engine é dono do journal. O Connector executa a operação, recebe `operation_id`, usa idempotency key quando o backend suporta e oferece readback/reconciliação. **O transport do Connector é o único dono do lifecycle de rede da operação externa**: deadline/cancelamento pertencem ali. Um use case do Engine pode decidir quanto tempo espera por uma resposta, mas não pode criar uma operação de rede destacada cujo lifecycle depois deixa de observar.
 
 O journal existe apenas para Effects externos recuperáveis e usa estados mínimos:
 
@@ -1133,6 +1133,8 @@ Para dados Taiga:
 - nenhum journal, audit ou configuração NOMOS sobrescreve o estado real observado no Taiga.
 
 Se um humano ou agente autorizado alterar diretamente no Taiga um status, ordem de Story/Task, Sprint/Milestone ou posição, a próxima decisão do NOMOS usa imediatamente essa nova realidade observada.
+
+**Regra de visão operacional:** qualquer campo de API/UI descrito como estado atual do Connector é obtido do Connector naquela observação. Dados persistidos de import/binding podem existir apenas como evidência histórica e devem ser nomeados/tipados como snapshot; nunca dirigem affordance ou decisão que se apresenta como atual.
 
 Planejamento/reordenação administrativa é diferente de avanço de workflow. Criar/reordenar trabalho pode ser operação administrativa; mover para estado governado continua sujeito ao Engine quando a operação passa pelo NOMOS.
 
@@ -1508,6 +1510,21 @@ O `.env` é `0600`, nunca entra em Git, nunca é impresso e não é uma segunda 
 
 ---
 
+## 15.5A Configuração operacional e hardcodes
+
+Valores que podem mudar por ambiente, host, projeto, ator, credencial, endpoint ou deployment **não pertencem ao código**. Cada responsabilidade de configuração tem um único owner.
+
+Para o runtime privado do NOMOS:
+
+- `nomos-private/.env` é o único arquivo canônico de bootstrap/configuração privada que precisa existir em arquivo;
+- código e helpers consomem configuração por um loader/owner pequeno e tipado, com validação fail-fast;
+- endpoints reais, IPs/hosts, project UUIDs, actor identities, model defaults e credentials não ficam hardcoded em tooling operacional;
+- valores de produto que o NOMOS já possui no banco continuam no banco; não são copiados para `.env`;
+- secrets nunca entram em Git, logs, cards ou artefatos de validação;
+- constantes de protocolo/domínio e fixtures explícitas de teste podem permanecer literais quando não representam configuração operacional.
+
+KISS/YAGNI: isso não autoriza um framework de configuração, hierarquia YAML ou DI container. O objetivo é **um owner, um caminho de leitura e zero segunda verdade**.
+
 ## 15.6 Verificação de efeitos externos
 
 Uma chamada externa retornar sucesso não prova necessariamente que o estado desejado foi aplicado.
@@ -1708,6 +1725,8 @@ Após aprovação do comportamento:
 2. trocar mock por adapters/APIs reais slice a slice;
 3. implementar apenas persistência/Core exigidos pela slice atual;
 4. manter testes de contrato/visual dos componentes.
+
+**Mock não é autoridade de capability.** `MockApi` só pode oferecer operações representadas pelo contrato real da aplicação para a slice corrente. Sucesso exclusivo no mock nunca satisfaz Definition of Done; qualquer ação exposta pela UI real precisa ter caminho real de use case + adapter/server correspondente.
 
 Componentes com responsabilidade única incluem, no mínimo: `StateNode`, `TransitionEdge`, `GraphLayout`, `Inspector`, `Pill`, `WorkflowGraph`. Layout/routing de edges não deve contaminar lógica de State/Transition.
 
