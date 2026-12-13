@@ -1846,6 +1846,9 @@ Regras operacionais:
 7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
 8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
 9. só criar nova Pill/capability quando um caso real exigir.
+10. no projeto NOMOS dogfood atual, GPT é o administrador operacional: cria/ordena trabalho, administra permissões de atores quando necessário, move To Do -> In Progress com Blueprint completo, valida, corrige, integra Git e fecha Done; Claude não é administrador e atua somente como executor das Tasks atribuídas; Human Decision pertence ao Product Owner.
+11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, Bridge, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
+12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
 
 O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
