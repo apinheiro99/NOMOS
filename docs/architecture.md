@@ -1585,6 +1585,27 @@ Mesmo que o repositório Git seja recriado do zero, preservar os princípios da 
 
 Os nomes e scripts podem mudar; os invariantes não.
 
+### 17.1 Fluxo Git/CI dogfood durante a transição
+
+Enquanto `packages/git` e o Client/Runner ainda não executam Git de forma tipada, o fluxo operacional é manual, mas já segue o contrato alvo:
+
+1. GPT cria uma branch/worktree por Task executável; agentes não compartilham checkout;
+2. Claude implementa somente dentro da branch/worktree atribuída e entrega um commit limpo;
+3. GPT faz validação independente, decide correção/aprovação e integra as branches;
+4. feature branches podem ser publicadas para CI, mas **executam somente validação**: não criam tag, release, publicação nem deploy;
+5. somente o merge/push em `main`, após validação, habilita tag/release/staging/E2E/produção;
+6. a tag pertence ao SHA testado pela pipeline de `main`; nenhum agente cria tag manual como atalho de deploy;
+7. conflitos de merge são resolvidos na integração, preservando os invariantes de cada Task e reexecutando os gates combinados;
+8. worktrees/branches concluídos são removidos após integração para não acumular contexto operacional velho.
+
+Esse fluxo é **dogfood do futuro Git Capability** (#51): o comportamento deve ser automatizado depois, não reinventado.
+
+### 17.2 Tooling transitório
+
+Scripts operacionais em `nomos-private/tools/*.mjs` são permitidos somente como tooling de transição/dogfood porque rodam direto com Node sem etapa de build. Eles **não** definem a arquitetura alvo.
+
+Quando um helper passa a ser parte permanente do produto ou do fluxo governado, deve migrar para capability/runner tipado em TypeScript, com owner, contrato e testes claros. Helpers temporários devem ser removidos quando sua função for absorvida. Não criar uma camada permanente de automação paralela em `.mjs`.
+
 ---
 
 ## 18. Estratégia de migração do código atual
