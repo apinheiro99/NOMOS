@@ -219,7 +219,7 @@ test("a list that fits one page answers the plain rows, a cut one says has_more 
   const client = await connected(fake);
   const short = await client.callTool({ name: "taiga_tasks_list", arguments: { project: 49 } });
   assert.match(short.content[0].text, /^\{"ok":true/);
-  fake.pageHeaders = { "x-pagination-next": "true" };
+  fake.pageHeaders = { "x-pagination-next": "https://taiga.example/api/v1/tasks?page=2" };
   const cut = JSON.parse((await client.callTool({ name: "taiga_tasks_list", arguments: { project: 49 } })).content[0].text);
   assert.deepEqual([cut.page, cut.has_more, cut.next_page], [1, true, 2]);
   fake.pageHeaders = {};
