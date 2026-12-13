@@ -14,6 +14,9 @@ import { build as buildRelease, readRelease } from "../../scripts/release.ts";
 const migrations = readdirSync(path.join(import.meta.dirname, "../../packages/server/migrations")).length;
 const COMMIT = "a".repeat(40);
 const buildId = (n: number) => `v2026.12.00000${n}`;
+// The stack takes its database settings from the rehearsal .env only; an ambient value would override it in compose.
+delete process.env.DATABASE_URL;
+delete process.env.POSTGRES_PASSWORD;
 const id = randomBytes(3).toString("hex");
 const root = mkdtempSync(path.join(tmpdir(), "nomos-rehearsal-"));
 const stack = `nomos-f2test-${id}`;
