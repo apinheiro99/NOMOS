@@ -11,7 +11,9 @@ export type Git = (args: string[], env?: NodeJS.ProcessEnv) => string;
 const MAIN = "refs/heads/main";
 const GREEN_TAG = /^v\d{4}\.\d{2}\.\d{6}$/;
 const KEY_PATH = ["credentials", "github", "nomos"];
-const CONFIG_PATH = ["config", "github.env"];
+const CONFIG_PATH = [".env"];
+// Hosts set up before the single private .env keep their coordinates here; the .env wins when both exist. Remove after every host has them in .env.
+const LEGACY_CONFIG_PATH = ["config", "github.env"];
 
 /** Same grammar and inputs as the green tag job and Build Release in .gitlab-ci.yml: vYYYY.MM.NNNNNN. */
 export function greenTag(createdAt: string, iid: string): string {
@@ -39,10 +41,10 @@ function parseEnvFile(text: string): Record<string, string> {
 
 function githubRepository(privateRoot: string): { key: string; repository: string } {
   const key = path.join(privateRoot, ...KEY_PATH);
-  const config = path.join(privateRoot, ...CONFIG_PATH);
+  const files = [LEGACY_CONFIG_PATH, CONFIG_PATH].map((p) => path.join(privateRoot, ...p)).filter((f) => existsSync(f));
   if (!existsSync(key)) throw new Error(`missing GitHub deploy key under the private root: ${KEY_PATH.join("/")}`);
-  if (!existsSync(config)) throw new Error(`missing GitHub config under the private root: ${CONFIG_PATH.join("/")}`);
-  const values = parseEnvFile(readFileSync(config, "utf8"));
+  if (files.length === 0) throw new Error(`missing GitHub config under the private root: ${CONFIG_PATH.join("/")}`);
+  const values = Object.assign({}, ...files.map((f) => parseEnvFile(readFileSync(f, "utf8"))));
   const need = (name: string) => {
     const value = values[name];
     if (!value) throw new Error(`${name} must be set in the private ${CONFIG_PATH.join("/")}`);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -57,12 +57,16 @@ test("publish: an older pipeline can never overwrite a newer publication", async
   run(work, "tag", "v2026.11.000001", older); run(work, "tag", "v2026.11.000002", newer); run(work, "push", "-q", "origin", "main", "--tags");
   mkdirSync(path.join(priv, "credentials", "github"), { recursive: true }); mkdirSync(path.join(priv, "config"), { recursive: true });
   writeFileSync(path.join(priv, "credentials", "github", "nomos"), "unused");
-  writeFileSync(path.join(priv, "config", "github.env"), `NOMOS_GITHUB_OWNER=x\nNOMOS_GITHUB_REPOSITORY=${github}\n`);
+  writeFileSync(path.join(priv, ".env"), `NOMOS_GITHUB_OWNER=x\nNOMOS_GITHUB_REPOSITORY=${github}\n`);
   const git = (args: string[], env?: NodeJS.ProcessEnv) => execFileSync("git", args, { cwd: work, encoding: "utf8", env: { ...process.env, ...env } }).trim();
   const env = (sha: string, iid: string) => ({ CI_COMMIT_SHA: sha, CI_PIPELINE_IID: iid, CI_PIPELINE_CREATED_AT: "2026-11-25T00:00:00Z", NOMOS_PRIVATE_PATH: priv });
   assert.deepEqual(publish(env(newer, "2"), git), { tag: "v2026.11.000002" });
   assert.throws(() => publish(env(older, "1"), git), /git push/);
   assert.equal(run(github, "rev-parse", "refs/heads/main"), newer);
+  // A host that still has only the legacy config/github.env keeps publishing; the .env wins when both exist.
+  rmSync(path.join(priv, ".env"));
+  writeFileSync(path.join(priv, "config", "github.env"), `NOMOS_GITHUB_OWNER=x\nNOMOS_GITHUB_REPOSITORY=${github}\n`);
+  assert.deepEqual(publish(env(newer, "2"), git), { tag: "v2026.11.000002" });
 });
 
 test("delivery contract: hosts are touched only from the default branch, and production comes after the staging E2E", () => {

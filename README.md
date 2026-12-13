@@ -385,7 +385,7 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 A host needs Docker with Compose, Node 24 and a deploy user that can run Docker. Under its deploy root:
 
 ```text
-nomos-private/.env      mode 600, from .env.example. Everything that must survive is in nomos-private/: the deploy
+nomos-private/.env      mode 600, from .env.example; the only private env file (also the GitHub publication coordinates). Everything that must survive is in nomos-private/: the deploy
                         adds the database and its backups. Never a part of this repository or of an image
 bin/tunnel-client       only with the tunnel
 tunnel/                 only with the tunnel: tunnel-client.yaml and key, readable by uid 1000
