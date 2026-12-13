@@ -206,38 +206,32 @@ test("an agent token is created in Config, shown once and revoked", async ({ pag
   await expect(panel).toContainText("No agent has its own token yet");
 });
 
-test("the template is edited in Config and the next project is born from it, ready to activate", async ({ page }) => {
+test("Config edits provisioning only, and the next project is born from the version chosen as default", async ({ page }) => {
   await page.goto("/#/config");
   const panel = page.getByRole("region", { name: "Project template" });
-  await expect(panel.getByRole("list", { name: "Task statuses" }).getByRole("listitem")).toHaveText(["To Do", "In Progress", "Request", "Validation", "Human Decision", "Done", "Cancelled"]);
   await panel.getByRole("button", { name: "Edit template" }).click();
   await expectAccessible(page);
-  await panel.getByRole("button", { name: "Add to task statuses" }).click();
-  await expect(panel.getByRole("alert")).toContainText("Give it a name");
-  await expect(panel.getByRole("button", { name: "Save template" })).toBeDisabled();
-  await panel.getByLabel("Name 8").fill("On Hold");
-  await panel.getByRole("button", { name: "Remove Request" }).click();
+  await expect(panel.getByLabel("List").getByRole("option", { name: "Task statuses" })).toHaveCount(0);
+  await expect(panel.getByText("Who receives the card")).toHaveCount(0);
   await panel.getByLabel("List").selectOption({ label: "Severities" });
   await panel.getByLabel("Name 1").fill("Trivial");
   await panel.getByLabel("Claude", { exact: true }).fill("claude-code");
-  await expect(panel.getByLabel("To Do → In Progress")).toHaveValue("default");
-  await panel.getByLabel("To Do → In Progress").selectOption({ label: "Product Owner" });
   await panel.getByRole("button", { name: "Save template" }).click();
   await expect(page.getByText("Template saved")).toBeVisible();
-  await expect(panel).toContainText("On Hold");
-  await panel.getByRole("button", { name: "Edit template" }).click();
-  await expect(panel.getByLabel("To Do → In Progress")).toHaveValue("owner");
-  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.goto("/#/versions/gpt-only");
+  const versions = page.getByRole("list", { name: "Versions" });
+  await versions.getByRole("button", { name: /^Set as default/ }).first().click();
+  await expect(versions.getByText("default for new projects")).toHaveCount(1);
+  await expectAccessible(page);
 
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("button", { name: "New project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await expect(dialog.getByLabel("Connector project")).toHaveCount(0);
   await dialog.getByLabel("Name").fill("Shop");
   await dialog.getByRole("button", { name: "Create project" }).click();
-  const canvas = page.getByRole("group", { name: "Workflow canvas" });
-  for (const name of ["To Do", "Validation", "Human Decision", "On Hold"]) await expect(canvas.getByLabel(`State ${name}`, { exact: true })).toBeVisible();
-  await expect(canvas.getByLabel("State Request", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
+  await expect(page.getByLabel("Card sections, one per line")).toHaveValue(/Purpose/);
   await page.getByRole("link", { name: "Actors" }).click();
   await expect(page.getByText("Agent · account claude-code")).toBeVisible();
 });

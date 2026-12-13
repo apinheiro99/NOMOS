@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { WorkflowDocument, WorkflowName, WorkflowVersion } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, WorkflowDocument, WorkflowName, WorkflowVersion } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
@@ -24,6 +24,12 @@ export async function insertDraft(client: pg.PoolClient, projectId: string, docu
   return toVersion(rows[0]);
 }
 
+/** The document new projects are born with: the chosen version, or the one that ships with NOMOS. */
+export async function defaultDocument(pool: pg.Pool): Promise<WorkflowDocument> {
+  const { rows } = await pool.query("SELECT v.document FROM default_workflow d JOIN workflow_versions v USING (project_id, number)");
+  return rows.length === 0 ? DEFAULT_WORKFLOW : WorkflowDocument.parse(rows[0].document);
+}
+
 /** The use cases of workflow versions, shared by the API and MCP. A draft may be incomplete: only its shape is checked here, its rules on activation. */
 export function createWorkflows(pool: pg.Pool) {
   /** Runs alone in the project: a draft, an activation and a deletion never happen at once. */
@@ -41,6 +47,33 @@ export function createWorkflows(pool: pg.Pool) {
   }
 
   return {
+    async getDefault(): Promise<DefaultWorkflow> {
+      const { rows } = await pool.query("SELECT project_id, number FROM default_workflow");
+      return rows.length === 0 ? null : { projectId: rows[0].project_id, number: rows[0].number };
+    },
+
+    /** Only a version that was activated: it was validated and it can no longer change. Projects that exist are not touched. */
+    async setDefault(projectId: string, number: number, author: string): Promise<DefaultWorkflow> {
+      return locked(projectId, async (client) => {
+        const all = await this.versions(projectId, client);
+        const version = all.find((v) => v.number === number);
+        if (!version) throw versionNotFound(number);
+        if (version.status === "draft") throw new Problem(409, "version-not-eligible", "A draft cannot be the default", "Activate it first: the default is a version that no longer changes.");
+        await client.query("INSERT INTO default_workflow (project_id, number) VALUES ($1, $2) ON CONFLICT (only_one) DO UPDATE SET project_id = $1, number = $2", [projectId, number]);
+        await recordEvent(client, projectId, {
+          actor: author, type: "configuration", summary: `Workflow v${number} is the default for new projects`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
+          steps: [{ name: "Default", outcome: "done", detail: version.name ?? "No name" }],
+        });
+        return { projectId, number };
+      });
+    },
+
+    /** New projects go back to the workflow that ships with NOMOS. */
+    async clearDefault(): Promise<DefaultWorkflow> {
+      await pool.query("DELETE FROM default_workflow");
+      return null;
+    },
+
     /** Newest first. */
     async versions(projectId: string, db: pg.Pool | pg.PoolClient = pool): Promise<WorkflowVersion[]> {
       const { rows } = await db.query(`SELECT ${COLUMNS} FROM workflow_versions WHERE project_id::text = $1 ORDER BY number DESC`, [projectId]);

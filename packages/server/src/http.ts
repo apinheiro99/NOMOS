@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BuildInfo } from "@nomos/shared";
@@ -9,6 +8,7 @@ import { handleApi } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
 import { Problem } from "./problem.js";
+import { handleTaigaWebhook, parseWebhookDir } from "./webhook.js";
 import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
 export type NomosHttpConfig = {
@@ -25,6 +25,8 @@ export type NomosHttpConfig = {
   build: BuildInfo;
   /** PostgreSQL. Absent: the server runs without a database (local UI preview). */
   databaseUrl?: string;
+  /** Where the Taiga webhook bodies are kept, outside the application. Absent: the receiver refuses them. */
+  webhookDir?: string;
 };
 
 const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
@@ -52,6 +54,7 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
   // On a loopback bind only this machine can connect, so it is the default audience. Any other bind must name its audience.
   const adminAllowFrom = env.NOMOS_ADMIN_ALLOW_FROM ?? (isLoopback(host) ? "127.0.0.0/8,::1" : "");
   parseAllowlist(adminAllowFrom);
+  const webhookDir = parseWebhookDir(env.NOMOS_WEBHOOK_DIR);
   return {
     host,
     port,
@@ -63,6 +66,7 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
     uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
     build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
+    ...(webhookDir ? { webhookDir } : {}),
   };
 }
 
@@ -85,29 +89,6 @@ async function identify(config: NomosHttpConfig, header: string | undefined, age
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
-
-const TAIGA_WEBHOOK_CAPTURE = path.resolve(import.meta.dirname, "../../../temp/taiga-webhook.txt");
-
-const handleTaigaWebhook = (req: IncomingMessage, res: ServerResponse) => {
-  if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
-  if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) return text(res, 415, "Unsupported media type");
-  let size = 0;
-  const chunks: Buffer[] = [];
-  req.on("data", (chunk: Buffer) => {
-    size += chunk.length;
-    if (size > 1024 * 1024) return req.destroy();
-    chunks.push(chunk);
-  });
-  req.on("end", () => {
-    if (res.headersSent) return;
-    const body = Buffer.concat(chunks).toString("utf8");
-    void mkdir(path.dirname(TAIGA_WEBHOOK_CAPTURE), { recursive: true })
-      .then(() => writeFile(TAIGA_WEBHOOK_CAPTURE, body, "utf8"))
-      .then(() => res.writeHead(204).end())
-      .catch(() => text(res, 500, "Could not capture webhook"));
-  });
-  req.on("error", () => { if (!res.headersSent) text(res, 400, "Bad request"); });
-};
 
 /** The read-only door of the notifiers: the credential says who asks, the project says where, and nothing here can write. */
 async function handleNotifications(config: NomosHttpConfig, pathname: string, use: Inbox | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -171,7 +152,7 @@ export function startNomosHttpServer(
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
     if (pathname === "/notifications" || pathname === "/notifications/health") return void handleNotifications(config, pathname, useCases, req, res);
-    if (pathname === "/taiga-webhook") return handleTaigaWebhook(req, res);
+    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res);
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");

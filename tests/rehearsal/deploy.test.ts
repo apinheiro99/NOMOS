@@ -47,6 +47,7 @@ after(() => {
   const containers = docker("ps", "-aq", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").filter(Boolean);
   if (containers.length > 0) docker("rm", "-f", ...containers);
   for (const network of docker("network", "ls", "-q", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").filter(Boolean)) docker("network", "rm", network);
+  for (const volume of docker("volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").filter(Boolean)) docker("volume", "rm", volume);
   // The database files belong to the container's postgres user.
   docker("run", "--rm", "-v", `${root}:/rehearsal`, "node:26-bookworm-slim", "sh", "-c", "rm -rf /rehearsal/*");
   const images = docker("image", "ls", "-q", `${stack}-server`).split("\n").filter(Boolean);
@@ -68,6 +69,8 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
     assert.deepEqual(docker("ps", "--format", "{{.Names}}", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").sort(), [`${stack}-postgres`, `${stack}-server`]);
     assert.throws(() => docker("exec", `${stack}-server`, "sh", "-c", "touch /opt/nomos/x"), /Read-only/);
     assert.equal(docker("exec", `${stack}-server`, "id", "-u"), "1000");
+    // The only writable place that lasts: the webhook volume, owned by the user of the server.
+    assert.equal((await fetch(`http://127.0.0.1:${target.port}/taiga-webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 204);
   });
 
   await t.test("recreating the containers keeps the data", async () => {
@@ -75,6 +78,7 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
     docker("rm", "-f", `${stack}-server`, `${stack}-postgres`);
     assert.equal((await deploy(target, release(1), 1)).ok, true);
     assert.equal(sql("SELECT name FROM projects"), "kept");
+    assert.equal(docker("exec", `${stack}-server`, "sh", "-c", "ls /var/lib/nomos/webhooks/raw | wc -l"), "1");
   });
 
   await t.test("a newer release replaces it and leaves a backup that restores", async () => {

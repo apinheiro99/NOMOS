@@ -13,6 +13,8 @@ ENV NODE_ENV=production \
     NOMOS_HTTP_ALLOW_NON_LOOPBACK=1
 ADD nomos.tgz /opt/nomos/
 WORKDIR /opt/nomos
+# The webhook volume takes its owner from this directory.
+RUN install -d -o node -g node /var/lib/nomos/webhooks
 USER node
 EXPOSE 8800
 # /livez on purpose: a database that is down must not restart the server in a loop.

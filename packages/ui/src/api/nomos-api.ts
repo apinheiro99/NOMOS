@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Execution, ItemTransitions, NewProject, Project,
+  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
   StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -29,6 +29,11 @@ export interface NomosApi {
     createDraft(projectId: string, document: WorkflowDocument, basedOn: number | null): Promise<WorkflowVersion>;
     /** Any version, in force or not. Blank: no name. */
     rename(projectId: string, number: number, name: string): Promise<WorkflowVersion>;
+    /** The version whose copy new projects are born with. Null: the workflow that ships with NOMOS. */
+    getDefault(): Promise<DefaultWorkflow>;
+    /** Rejects with 409 for a draft. Projects that exist do not change. */
+    setDefault(projectId: string, number: number): Promise<DefaultWorkflow>;
+    clearDefault(): Promise<DefaultWorkflow>;
     /** Rejects with 409 when the version is or was in force, or is the only one. */
     deleteDraft(projectId: string, number: number): Promise<WorkflowVersion>;
   };

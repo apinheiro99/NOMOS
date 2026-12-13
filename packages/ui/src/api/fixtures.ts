@@ -1,7 +1,6 @@
-import {
+import { STATE_COLOR,
   DEFAULT_ACTOR, emptyDirectory, emptyWorkflow, type ActorDirectory, type AuditEvent, type ConnectorProject, type ConnectorStatus, type Drift, type PillUse,
-  type Project, type SystemStatus, type WorkflowDocument, type WorkflowState, type WorkflowVersion,
-} from "@nomos/shared";
+  type Project, type SystemStatus, type WorkflowDocument, type WorkflowState, type WorkflowVersion, } from "@nomos/shared";
 
 // Example data. Names of people and agents live here only: no logic anywhere depends on them.
 
@@ -41,7 +40,7 @@ export const AVAILABLE: ConnectorProject[] = [
 ];
 
 const state = (id: string, name: string, x: number, y: number, flags: Partial<WorkflowState> = {}): WorkflowState => ({
-  id, itemType: "task", name, x, y, initial: false, terminal: false, active: false, connectorStatus: id, ...flags,
+  id, itemType: "task", name, color: STATE_COLOR, x, y, initial: false, terminal: false, active: false, connectorStatus: id, ...flags,
 });
 const guard = (id: string): PillUse => ({ id, pill: "owner-required", version: 1, params: {} });
 const assign = (id: string, actor: string): PillUse => ({ id, pill: "assign-actor", version: 1, params: { actor } });

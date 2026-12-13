@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Execution, ItemTransitions, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -42,6 +42,9 @@ export function createHttpApi(origin = ""): NomosApi {
       saveDraft: (id, number, body, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PUT", body, revision }),
       createDraft: (id, document, basedOn) => call(WorkflowVersion, `${of(id)}/workflow-versions`, { method: "POST", body: { document, basedOn } }),
       rename: (id, number, name) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PATCH", body: { name } }),
+      getDefault: () => call(DefaultWorkflow, "/default-workflow"),
+      setDefault: (id, number) => call(DefaultWorkflow, `${of(id)}/workflow-versions/${number}/default`, { method: "PUT" }),
+      clearDefault: () => call(DefaultWorkflow, "/default-workflow", { method: "DELETE" }),
       deleteDraft: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
     },
     actors: {
