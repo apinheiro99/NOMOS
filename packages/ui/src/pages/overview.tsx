@@ -4,6 +4,7 @@ import { keys, useApi, useDrift, useSystem, useVersions } from "../api/context.t
 import { Result } from "../components/result.tsx";
 import { Badge, LinkButton, Loaded, Panel, When } from "../components/ui.tsx";
 import { hrefTo } from "../router.ts";
+import { MoveTask } from "../components/move-task.tsx";
 import { currentDraft } from "../workflow/current-draft.ts";
 
 export function Overview({ project }: { project: Project }) {
@@ -16,7 +17,7 @@ export function Overview({ project }: { project: Project }) {
   const pending = uncertain.data?.items.filter((e) => !e.resolution).length ?? 0;
 
   return (
-    <>
+    <div className="overview">
       <div className="grid">
         <Loaded query={versions}>{(list) => {
           const active = list.find((v) => v.status === "active");
@@ -41,6 +42,7 @@ export function Overview({ project }: { project: Project }) {
           </Panel>
         )}</Loaded>
       </div>
+      <MoveTask project={project} />
       <Loaded query={recent}>{({ items }) => (
         <Panel title="Latest decisions" actions={<LinkButton weight="tertiary" href={hrefTo("audit", project.id)}>See all</LinkButton>}>
           {items.length === 0 ? <p className="muted">No decisions yet. They appear here when someone moves work through NOMOS.</p> : (
@@ -52,6 +54,6 @@ export function Overview({ project }: { project: Project }) {
           )}
         </Panel>
       )}</Loaded>
-    </>
+    </div>
   );
 }

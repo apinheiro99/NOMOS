@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Problem } from "./problem.js";
+import { ArtifactInput } from "@nomos/shared";
+import { Problem, parseInput } from "./problem.js";
 import type { UseCases } from "./use-cases.js";
 import { sendJson, sendProblem } from "./web.js";
 
 const MAX_BODY = 1024 * 1024;
 /** There is no login yet: the history only says which door a change came through. */
 const AUTHOR = "UI";
+/** What an artifact written by a person says about the model and the effort. */
+const HUMAN = "Human";
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -73,6 +76,14 @@ const ROUTES: Route[] = [
   ["GET", /^\/projects\/([^/]+)\/audit-events$/, 200, (use, { req, params: [id] }) => {
     const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
+  }],
+  // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
+  ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id })],
+  ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {
+    const { to, artifact } = await readBody(req);
+    if (typeof to !== "string" || !to.trim()) throw new Problem(422, "invalid-transition", "The move is not valid", "to: send the name of the State you want.");
+    const input = artifact === undefined ? undefined : parseInput(ArtifactInput.partial({ model: true, effort: true }), artifact, "artifact");
+    return use.executions.execute(id, { item: Number(item), to, actor: (await use.actors.human(id)).id, artifact: input && { model: HUMAN, effort: HUMAN, ...input } }, key(req));
   }],
   ["POST", /^\/projects\/([^/]+)\/audit-events\/([^/]+)\/resolution$/, 200, async (use, { req, params: [id, eventId] }) => use.executions.resolve(id, eventId, await readBody(req), key(req))],
 ];

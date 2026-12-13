@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, NewProject, Project,
+  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Execution, ItemTransitions, NewProject, Project,
   StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -54,6 +54,13 @@ export interface NomosApi {
   audit: {
     list(projectId: string, filter: AuditFilter): Promise<AuditPage>;
     resolve(projectId: string, eventId: string, outcome: "succeeded" | "failed", note: string, idempotencyKey: string): Promise<AuditEvent>;
+  };
+  /** A person moves a Task through NOMOS. The server decides who the person is; nothing here names an actor. */
+  executions: {
+    /** Where the Task can go now, for that person. */
+    transitions(projectId: string, item: number): Promise<ItemTransitions>;
+    /** `sections`: text of each section of the artifact the destination asks for. Repeat the same key only when retrying. UNCERTAIN: never repeat it with a new key. */
+    execute(projectId: string, item: number, to: string, sections: Record<string, string> | undefined, idempotencyKey: string): Promise<Execution>;
   };
   system: {
     build(): Promise<BuildInfo>;

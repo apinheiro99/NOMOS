@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type pg from "pg";
 import { DEFAULT_TEMPLATE, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
+import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
+import { createNomosServer } from "../dist/server.js";
 import { createExecutions } from "../dist/executions/executions.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { mcpCaller } from "./support/mcp.ts";
@@ -299,7 +302,7 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
   const call = await mcpCaller(use, "Claude");
   const next = () => call("nomos_next_work_item", { project_id: id });
   const board = (...orders: number[]) => orders.forEach((order, i) => { tables.tasks[i].taskboard_order = order; });
-  const rows = async () => (await pool.query("SELECT (SELECT count(*) FROM transition_executions) AS e, (SELECT count(*) FROM audit_events) AS a")).rows[0];
+  const rows = async () => (await pool.query("SELECT (SELECT count(*) FROM transition_executions) AS e, (SELECT count(*) FROM audit_events WHERE type = 'transition') AS a")).rows[0];
   const before = await rows();
   const pid = tables.projects[0].id;
   // Sprint 1 is open and first, Sprint 2 is open and later, Sprint 3 is closed. Story 11 (position 2) and Story 12 (position 1) are in Sprint 1.
@@ -414,4 +417,116 @@ test("Human Decision: the request is required on the way in, the resolution cite
   // History is preserved: both artifacts remain in the journal.
   const { rows } = await pool.query("SELECT artifact->>'modelId' AS m FROM transition_executions WHERE item_ref = 1 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id");
   assert.deepEqual(rows.map((r) => r.m), ["human-decision-request", "human-decision-resolution"]);
+}));
+
+test("a person moves an item through the HTTP route: identity from the directory, the same engine, one write", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, tables, status, stateOf, send, patches, state } = await governed(pool);
+  tables.tasks[0].status = status("In Progress");
+  const entered = await send(1, "Human Decision", "h-in", fill("human-decision-request"));
+  assert.equal(entered.decision, "ALLOW");
+  patches.length = 0;
+  const writes = state.writes;
+  const serve = async (env: Record<string, string> = {}) => {
+    const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", ...env }), () => createNomosServer(), undefined, use);
+    const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const call = async (method: string, body?: unknown, headers: Record<string, string> = {}, item = 1) => {
+      const r = await fetch(`${origin}/api/v1/projects/${id}/items/${item}/transitions`, { method, headers: method === "GET" ? headers : { origin, "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await r.text();
+      return { status: r.status, body: text.startsWith("{") ? JSON.parse(text) : text };
+    };
+    return { http, call };
+  };
+  const counts = async () => { const { rows: [r] } = await pool.query("SELECT (SELECT count(*) FROM transition_executions) AS e, (SELECT count(*) FROM audit_events WHERE type = 'transition') AS a"); return `${r.e}/${r.a}/${patches.length}/${state.writes}`; };
+  const sections = fill("human-decision-resolution").sections;
+  const directory = () => use.actors.get(id);
+  const saveActors = async (change: (a: Awaited<ReturnType<typeof directory>>["actors"]) => Awaited<ReturnType<typeof directory>>["actors"]) => {
+    const { revision, actors, defaults } = await directory();
+    await use.actors.save(id, { actors: change(actors), defaults }, revision, "test");
+  };
+  const { http, call } = await serve();
+  try {
+    // The person is the one administrator of the directory, read on the server.
+    const view = await call("GET");
+    assert.equal(view.status, 200);
+    assert.equal(view.body.transitions.find((t: { to: string }) => t.to === "Validation").decision, "ALLOW");
+    assert.deepEqual(view.body.transitions.find((t: { to: string }) => t.to === "Validation").artifact.sections, Object.keys(sections));
+
+    // The key is required; an invalid artifact is a 422; a missing one is a DENY from the engine. None writes.
+    const before = await counts();
+    assert.equal((await call("POST", { to: "Validation" })).body.code, "idempotency-key-required");
+    assert.equal((await call("POST", { to: "Validation", artifact: { sections: "no" } }, { "idempotency-key": "x" })).status, 422);
+    const bare = await call("POST", { to: "Validation" }, { "idempotency-key": "h-bare" });
+    assert.equal(bare.body.decision, "DENY");
+    assert.match(bare.body.reason, /Human Decision Resolution/);
+    const wrong = await call("POST", { to: "Validation", artifact: { sections: { ...sections, Decision: " " } } }, { "idempotency-key": "h-wrong" });
+    assert.equal(wrong.body.decision, "DENY");
+    assert.equal(patches.length, 0);
+    assert.equal(state.writes, writes);
+    assert.equal((await pool.query("SELECT 1 FROM transition_executions")).rowCount, Number(before.split("/")[0]));
+
+    // An actor sent by the browser and an agent token change nothing: the journal records the person.
+    const token = (await use.agents.create({ name: "Claude" })).token;
+    const done = await call("POST", { to: "Validation", actor: "Claude", artifact: { sections } }, { "idempotency-key": "h-ok", authorization: `Bearer ${token}`, "x-actor": "Claude" });
+    assert.equal(done.status, 200);
+    assert.equal(done.body.decision, "ALLOW");
+    assert.equal(stateOf(1), "Validation");
+    assert.equal(patches.length, 1);
+    assert.equal(patches[0].is_blocked, false);
+    assert.equal(patches[0].status, status("Validation"));
+    assert.match(String(patches[0].comment), /Author: Product Owner/);
+    assert.equal(state.writes, writes + 1);
+    const { rows } = await pool.query("SELECT actor FROM transition_executions WHERE idempotency_key = 'h-ok'");
+    assert.deepEqual(rows, [{ actor: "Product Owner" }]);
+    const events = (await use.audit.list(id, { type: "transition" })).items;
+    assert.ok(events.every((e) => e.actor !== "UI"));
+    assert.equal(events[0].actor, "Product Owner");
+
+    // The same key again answers the same and writes nothing.
+    assert.deepEqual((await call("POST", { to: "Validation", artifact: { sections } }, { "idempotency-key": "h-ok" })).body, done.body);
+    assert.equal(patches.length, 1);
+    assert.equal(state.writes, writes + 1);
+
+    // The MCP still refuses a person, whatever the route does.
+    const mcp = await mcpCaller(use);
+    assert.equal((await mcp("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor: "Product Owner", idempotency_key: "m1" })).code, "not-an-agent");
+    assert.equal((await (await mcpCaller(use, "Claude"))("nomos_execute_transition", { project_id: id, item: 1, to: "In Progress", actor: "Product Owner", idempotency_key: "m2" })).code, "not-an-agent");
+
+    // Zero or several administrators who are people: explicit refusal, nothing written.
+    const quiet = await counts();
+    const original = (await directory()).actors;
+    await saveActors((a) => a.map((x) => (x.kind === "person" ? { ...x, permissions: ["read", "execute"] } : x)));
+    const none = [await call("GET"), await call("POST", { to: "Done" }, { "idempotency-key": "h-0" })];
+    await saveActors((a) => [...a.map((x) => (x.id === "owner" ? { ...x, permissions: ["read", "execute", "administrator"] as typeof x.permissions } : x)), { id: "second", name: "Second", kind: "person", account: "second", permissions: ["read", "execute", "administrator"] }]);
+    const many = [await call("GET"), await call("POST", { to: "Done" }, { "idempotency-key": "h-2" })];
+    for (const r of [...none, ...many]) assert.deepEqual([r.status, r.body.code], [409, "ambiguous-human-identity"]);
+    assert.equal(await counts(), quiet);
+
+    // Another person with the power is the only human: the transition that asks for the Product Owner is denied, and nothing is written.
+    tables.tasks[0].status = status("Human Decision");
+    await saveActors(() => original.map((x) => (x.id === "owner" ? { ...x, permissions: ["read", "execute"] as typeof x.permissions } : x)).concat({ id: "second", name: "Second", kind: "person", account: "second", permissions: ["read", "execute", "administrator"] }));
+    const other = await call("POST", { to: "Validation", artifact: { sections } }, { "idempotency-key": "h-other" });
+    assert.equal(other.body.decision, "DENY");
+    assert.match(other.body.reason, /Only Product Owner/);
+    assert.equal(patches.length, 1);
+  } finally {
+    http.close();
+  }
+
+  // A foreign origin and an address that is not allowed are refused before the use case, with nothing written.
+  const frozen = await counts();
+  const foreign = await serve();
+  try {
+    const bad = await fetch(`http://127.0.0.1:${(foreign.http.address() as AddressInfo).port}/api/v1/projects/${id}/items/1/transitions`, { method: "POST", headers: { origin: "http://elsewhere.example", "content-type": "application/json", "idempotency-key": "h-f" }, body: JSON.stringify({ to: "Validation", artifact: { sections } }) });
+    assert.deepEqual([bad.status, (await bad.json()).code], [403, "origin-mismatch"]);
+  } finally {
+    foreign.http.close();
+  }
+  const closed = await serve({ NOMOS_ADMIN_ALLOW_FROM: "192.0.2.1" });
+  try {
+    assert.equal((await closed.call("GET")).status, 403);
+    assert.equal((await closed.call("POST", { to: "Validation", artifact: { sections } }, { "idempotency-key": "h-n" })).status, 403);
+  } finally {
+    closed.http.close();
+  }
+  assert.equal(await counts(), frozen);
 }));

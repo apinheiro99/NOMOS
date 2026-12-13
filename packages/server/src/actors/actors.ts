@@ -21,6 +21,16 @@ export const createActors = (pool: pg.Pool) => ({
     return actor;
   },
 
+  /**
+   * The person who acts through the NOMOS UI. There is no login: the admin channel (network address and same origin) is the proof,
+   * so the directory must name exactly one person who can execute and administer. Never an actor chosen by the browser.
+   */
+  async human(projectId: string): Promise<Actor> {
+    const people = (await this.get(projectId)).actors.filter((a) => a.kind === "person" && a.permissions.includes("execute") && a.permissions.includes("administrator"));
+    if (people.length !== 1) throw new Problem(409, "ambiguous-human-identity", "Who is the person?", `${people.length === 0 ? "No" : `${people.length}`} person of this project can both execute and administer, and exactly one must: the UI has no login to choose between them. Fix it on the Actors page.`);
+    return people[0];
+  },
+
   async save(projectId: string, input: unknown, revision: number, author: string): Promise<ActorDirectory> {
     const directory = parseInput(ActorDirectory.omit({ revision: true }), input, "actor-directory");
     const ids = new Set(directory.actors.map((a) => a.id));
