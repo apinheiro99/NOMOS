@@ -312,8 +312,9 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
     /** Everything an agent needs to act on a Task from a pointer: the stable card, the live state and the Execution Packet of the open round. All of it is read now from the Connector and NOMOS; nothing here is stored or copied. */
     async context(projectId: string, { item }: { item: number }) {
-      const { project, document, number, directory, tasks } = await load(projectId);
-      const task = find(tasks, "task", item), state = stateOf(document, "task", task);
+      const live = await load(projectId);
+      const { project, document, number, directory } = live;
+      const task = find(live, "task", item), state = stateOf(document, "task", task);
       const [{ description, comments }, { rows }] = await Promise.all([
         projects.taskContext(project.connectorProject, task as ConnectorTask),
         pool.query<{ artifact: WrittenArtifact }>("SELECT artifact FROM transition_executions WHERE project_id = $1 AND item_type = 'task' AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id DESC", [projectId, item]),
