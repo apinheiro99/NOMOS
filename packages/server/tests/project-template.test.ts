@@ -140,7 +140,7 @@ test("a template saved before artifacts existed is completed when read, and noth
 test("a template saved without receivers gets the default ones only for actors it has, and a receiver outside the actors is refused", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const use = createUseCases(pool, taigaProjectSource(async () => memoryTaiga().client));
-  const old = { ...DEFAULT_TEMPLATE, actors: DEFAULT_TEMPLATE.actors.filter((a) => a.id !== "owner"), transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: undefined })) };
+  const old = { ...DEFAULT_TEMPLATE, actors: DEFAULT_TEMPLATE.actors.filter((a) => a.id !== "owner"), transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: undefined, actor: undefined, blocked: undefined })) };
   await pool.query("INSERT INTO project_template (template) VALUES ($1)", [JSON.stringify(old)]);
   const { template } = await use.templates.get();
   assert.equal(template.transitions.find((t) => t.to === "human-decision")?.receiver, null);

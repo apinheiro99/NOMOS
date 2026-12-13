@@ -144,13 +144,13 @@ function TransitionInspector({ document, project, actors, transition, onEdit, on
               return (
                 <PillCard key={use.id} kind={kind} name={pill?.name ?? use.pill} onRemove={() => onEdit({ type: "remove-pill", transitionId: transition.id, id: use.id })}>
                   {pill?.params.map((param) => (
-                    <Field key={param.name} label={param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : "an artifact"}`}>{(control) => (
+                    <Field key={param.name} label={param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "an artifact"}`}>{(control) => (
                       <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [param.name]: e.target.value } })}>
                         {!use.params[param.name] && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
                           <option value={DEFAULT_ACTOR}>Project default</option>
                           {actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </> : document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
                       </select>
                     )}</Field>
                   ))}

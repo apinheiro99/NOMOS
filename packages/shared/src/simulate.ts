@@ -47,6 +47,12 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
     if (pill?.id === "owner-required") {
       if (input.ownerId === null) return deny(pill.name, "The work item has no owner. Assign one and try again.");
       steps.push({ name: pill.name, outcome: "pass", detail: `Owner: ${actorName(input.ownerId) ?? input.ownerId}.` });
+    } else if (pill?.id === "actor-required") {
+      const id = use.params.actor === DEFAULT_ACTOR ? directory.defaults[input.itemType] : use.params.actor;
+      const required = id ? actorName(id) : undefined;
+      if (!required) return deny(pill.name, "The actor this Transition asks for does not belong to this project.");
+      if (id !== input.actorId) return deny(pill.name, `Only ${required} can take ${label}.`);
+      steps.push({ name: pill.name, outcome: "pass", detail: `${required} takes this Transition.` });
     } else if (pill?.id === "artifact-required") {
       const model = requiredArtifact(doc, transition);
       if (!model) return deny(pill.name, "The artifact this Transition asks for does not exist in the workflow.");
@@ -60,6 +66,10 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
 
   for (const use of transition.effects) {
     const pill = findPill(use.pill, use.version);
+    if (pill?.id === "set-blocked") {
+      steps.push({ name: pill.name, outcome: "planned", detail: use.params.value === "true" ? "Would block the item." : "Would unblock the item." });
+      continue;
+    }
     if (pill?.id !== "assign-actor") return deny(pill?.name ?? use.pill, `Unknown Effect ${use.pill} v${use.version}.`);
     const id = use.params.actor === DEFAULT_ACTOR ? directory.defaults[input.itemType] : use.params.actor;
     const assignee = id ? actorName(id) : undefined;

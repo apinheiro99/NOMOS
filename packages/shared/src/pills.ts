@@ -2,8 +2,8 @@ import { z } from "zod";
 
 // The official catalog. A pill is a capability shipped with NOMOS; configuration composes pills, it never defines new ones.
 
-/** Parameter kinds the UI knows how to edit. `actor` accepts an actor id or DEFAULT_ACTOR; `artifact`, the id of an artifact of the workflow. */
-export type PillParam = { name: string; label: string; kind: "actor" | "artifact" };
+/** Parameter kinds the UI knows how to edit. `actor` accepts an actor id or DEFAULT_ACTOR; `artifact`, the id of an artifact of the workflow; `choice`, one of `options`. */
+export type PillParam = { name: string; label: string; kind: "actor" | "artifact" | "choice"; options?: readonly string[] };
 
 export type Pill = {
   id: string;
@@ -39,6 +39,15 @@ export const PILLS: readonly Pill[] = [
     requires: "work_item.comment",
   },
   {
+    id: "actor-required",
+    version: 1,
+    kind: "guard",
+    name: "Actor Required",
+    description: "Only this actor can take the Transition, besides the permission to execute.",
+    params: [{ name: "actor", label: "Actor", kind: "actor" }],
+    requires: "work_item.read",
+  },
+  {
     id: "assign-actor",
     version: 1,
     kind: "effect",
@@ -47,11 +56,20 @@ export const PILLS: readonly Pill[] = [
     params: [{ name: "actor", label: "Actor", kind: "actor" }],
     requires: "work_item.assign",
   },
+  {
+    id: "set-blocked",
+    version: 1,
+    kind: "effect",
+    name: "Set Blocked",
+    description: "Blocks or unblocks the work item in the same write as the move.",
+    params: [{ name: "value", label: "Blocked", kind: "choice", options: ["true", "false"] }],
+    requires: "work_item.block",
+  },
 ];
 
 export const findPill = (id: string, version: number): Pill | undefined => PILLS.find((p) => p.id === id && p.version === version);
 
 /** Parameters must be exactly the declared ones, all filled in. */
 export function pillParams(pill: Pill) {
-  return z.strictObject(Object.fromEntries(pill.params.map((p) => [p.name, z.string().min(1)])));
+  return z.strictObject(Object.fromEntries(pill.params.map((p) => [p.name, p.options ? z.enum(p.options as [string, ...string[]]) : z.string().min(1)])));
 }

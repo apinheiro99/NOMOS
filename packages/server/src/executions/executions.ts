@@ -181,6 +181,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
           const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
           const assignee = transition.effects.filter((e) => e.pill === "assign-actor").map((e) => (e.params.actor === DEFAULT_ACTOR ? directory.defaults.task : e.params.actor)).map((a) => directory.actors.find((x) => x.id === a)!).at(-1);
+          const blocked = transition.effects.find((e) => e.pill === "set-blocked")?.params.value;
           const model = requiredArtifact(document, transition);
           let written: ReturnType<typeof writeArtifact> | undefined;
           if (model) {
@@ -198,7 +199,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           let timer: NodeJS.Timeout | undefined;
           const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), writeLimitMs); });
           try {
-            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account, comment: written?.text }, agent), limit]);
+            await Promise.race([source.moveTask(project.connectorProject, task, { status: to.connectorStatus!, owner: assignee?.account, comment: written?.text, isBlocked: blocked === undefined ? undefined : blocked === "true" }, agent), limit]);
           } catch (error) {
             const { status = 0, message } = error as Error & { status?: number };
             process.stderr.write(`nomos executions: ${source.name} did not move #${item}: ${message}\n`);
@@ -212,7 +213,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           } finally {
             clearTimeout(timer);
           }
-          const done = { ...answer("ALLOW", verdict.reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : [])]), ...(written && { artifact: written.artifact }) };
+          const done = { ...answer("ALLOW", verdict.reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : []), ...(blocked === undefined ? [] : [{ name: "Set Blocked", outcome: "done" as const, detail: blocked === "true" ? "The item is blocked." : "The item is not blocked." }])]), ...(written && { artifact: written.artifact }) };
           await settle(client, id, rows[0].id, "SUCCEEDED", { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) }, who.name);
           return { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) };
         });
