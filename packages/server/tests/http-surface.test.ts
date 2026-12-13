@@ -62,6 +62,13 @@ test("probes answer anyone and report the build; the UI and the API answer only 
   assert.equal((await fetch(allowed)).status, 200);
 });
 
+test("Taiga webhook receiver is reachable outside the admin allowlist and accepts JSON POSTs only", async () => {
+  const base = await start(EXTERNAL);
+  assert.equal((await fetch(`${base}/taiga-webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 204);
+  assert.equal((await fetch(`${base}/taiga-webhook`)).status, 405);
+  assert.equal((await fetch(`${base}/taiga-webhook`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })).status, 415);
+});
+
 test("OAuth protected-resource discovery is a 404 from any network; everything else stays gated and /mcp auth is unchanged", async () => {
   const withDb = { DATABASE_URL: "postgres://placeholder/none" };
   const discovery = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"];

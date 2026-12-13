@@ -83,6 +83,18 @@ async function identify(config: NomosHttpConfig, header: string | undefined, age
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
 
+const handleTaigaWebhook = (req: IncomingMessage, res: ServerResponse) => {
+  if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
+  if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) return text(res, 415, "Unsupported media type");
+  let size = 0;
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > 1024 * 1024) req.destroy();
+  });
+  req.on("end", () => { if (!res.headersSent) res.writeHead(204).end(); });
+  req.on("error", () => { if (!res.headersSent) text(res, 400, "Bad request"); });
+};
+
 async function handleMcp(config: NomosHttpConfig, serverFactory: McpFactory, agents: Agents | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts))) return text(res, 403, "Forbidden");
   if (req.method !== "POST") return text(res, 405, "Method not allowed", { allow: "POST" });
@@ -122,6 +134,8 @@ export function startNomosHttpServer(
       return void checkDatabase().then(() => answer(200, { status: "ready", database: "ok" }), () => answer(503, { status: "unavailable", database: "down" }));
     }
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
+
+    if (pathname === "/taiga-webhook") return handleTaigaWebhook(req, res);
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");
