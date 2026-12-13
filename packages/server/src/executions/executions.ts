@@ -117,7 +117,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
     /** The Task to start next, read from the Connector now and never stored. It writes nothing and reserves nothing: moving it revalidates everything. */
     async next(projectId: string) {
-      const { document, number, tasks } = await load(projectId);
+      const { project, document, number, tasks } = await load(projectId);
       const { rows: open } = await pool.query<Open>("SELECT id, item_ref, item_version, from_state, to_state, to_status, answer, status FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id", [projectId]);
       const { maxActiveTasks: max, taskSelection: policy } = document.settings;
       const base = { workflowVersion: number, policy, maxActiveTasks: max };
@@ -125,11 +125,17 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       if (max !== null && active.length >= max) return { ...base, item: null, reason: `The limit of ${max} active Task${max === 1 ? "" : "s"} is full: ${active.map((r) => `#${r}`).join(", ")}. Finish or move one first.` };
       const initial = new Set(document.states.filter((s) => s.initial && !s.active && !s.terminal).map((s) => s.connectorStatus));
       const busy = new Set(open.map((o) => o.item_ref));
-      // Board order, ties broken by the Task number, so two reads of the same board always agree.
-      const eligible = tasks.filter((t) => initial.has(t.status) && !busy.has(t.ref)).sort((a, b) => a.order - b.order || a.ref - b.ref);
+      // Only the Sprints still open, in the order the Connector gives them. A Task outside every open Sprint is not planned work.
+      const plan = await projects.livePlan(project.connectorProject);
+      const sprints = new Map(plan.sprints.filter((m) => !m.closed).map((m) => [m.id, m]));
+      const stories = new Map(plan.stories.map((u) => [u.id, u]));
+      // Sprint, then Story position in that Sprint, then position on the board, then the Task number so two reads of the same board agree.
+      // A Task without a Story comes after the Stories of its Sprint. Board positions are only compared inside one Story.
+      const key = (t: ConnectorTask) => [sprints.get(t.sprint!)!.order, Number(t.sprint), t.story !== null && stories.has(t.story) ? stories.get(t.story)!.order : Infinity, Number(t.story), t.order, t.ref];
+      const eligible = tasks.filter((t) => t.sprint !== null && sprints.has(t.sprint) && initial.has(t.status) && !busy.has(t.ref)).sort((a, b) => { const x = key(a), y = key(b); const i = x.findIndex((v, n) => v !== y[n]); return i < 0 ? 0 : x[i] < y[i] ? -1 : 1; });
       const task = policy === "FIRST" ? eligible[0] : eligible.at(-1);
-      if (!task) return { ...base, item: null, reason: "No Task is waiting in an initial State of the workflow." };
-      return { ...base, item: task.ref, subject: task.subject, owner: task.owner, reason: `Task #${task.ref} is the ${policy === "FIRST" ? "first" : "last"} of ${eligible.length} waiting in board order.`, eligible: eligible.map((t) => t.ref) };
+      if (!task) return { ...base, item: null, reason: "No Task of an open Sprint is waiting in an initial State of the workflow." };
+      return { ...base, item: task.ref, subject: task.subject, owner: task.owner, reason: `Task #${task.ref} is the ${policy === "FIRST" ? "first" : "last"} of ${eligible.length} waiting in Sprint, Story and board order.`, eligible: eligible.map((t) => t.ref) };
     },
 
     /** Where an item can go now, for this actor. It writes nothing. */
