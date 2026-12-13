@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Notification } from "@nomos/shared";
+import { createClaudeDelivery, createDispatcher, createInbox, createRouteTable, wakeText } from "../dist/index.js";
+import { createTabRoutes } from "../dist/chrome/routes.js";
+import { wake, type Page } from "../dist/chrome/composer.js";
+
+const pointer = (id: string, projectId: string, toActor = "claude", itemRef = 7): Notification => ({ id, projectId, eventType: "transition", itemKind: "task", itemRef, fromActor: "gpt", toActor, createdAt: "2026-12-13T00:00:00.000Z" });
+/** A NOMOS inbox that only holds what it was given, per project, like the real endpoint. */
+const inboxOf = (all: Notification[]) => ({ pending: async (projectId: string) => all.filter((n) => n.projectId === projectId) });
+
+test("a route table replaces by key and only the matching endpoint is dropped", () => {
+  const table = createRouteTable<{ id: string }>();
+  assert.equal(table.register("a", { id: "1" }), undefined);
+  assert.deepEqual(table.register("a", { id: "2" }), { id: "1" });
+  table.register("b", { id: "3" });
+  assert.deepEqual(table.invalidate((e) => e.id === "1"), []); // the replaced endpoint closing late changes nothing
+  assert.deepEqual(table.invalidate((e) => e.id === "2"), ["a"]);
+  assert.deepEqual(table.keys(), ["b"]);
+});
+
+test("two Claude sessions for two projects each get only their project's pointer", async () => {
+  const sent: string[] = [];
+  const delivery = createClaudeDelivery({ inbox: inboxOf([pointer("n1", "A", "claude", 1), pointer("n2", "B", "claude", 2)]), alive: async () => true, sendMessage: async (s, text) => void sent.push(`${s.sessionId}:${text}`) });
+  delivery.connect("A", "claude", { sessionId: "sA", address: "addr-A" });
+  delivery.connect("B", "claude", { sessionId: "sB", address: "addr-B" });
+  assert.deepEqual(await delivery.tick(), { woken: 2, unrouted: 0, errors: 0 });
+  assert.deepEqual(sent, [`sA:${wakeText(pointer("n1", "A", "claude", 1))}`, `sB:${wakeText(pointer("n2", "B", "claude", 2))}`]);
+});
+
+test("closing session A invalidates only route A, and a replacement explicitly replaces the old route", async () => {
+  const sent: string[] = [];
+  const delivery = createClaudeDelivery({ inbox: inboxOf([pointer("n1", "A"), pointer("n2", "B")]), alive: async (s) => s.sessionId !== "dead", sendMessage: async (s) => void sent.push(s.sessionId), renotifyMs: 0 });
+  delivery.connect("A", "claude", { sessionId: "sA", address: "x" });
+  delivery.connect("B", "claude", { sessionId: "sB", address: "y" });
+  assert.deepEqual(delivery.disconnect("sA").length, 1);
+  assert.deepEqual(await delivery.tick(), { woken: 1, unrouted: 0, errors: 0 });
+  assert.deepEqual(sent, ["sB"]);
+  const replaced = delivery.connect("B", "claude", { sessionId: "sB2", address: "z" });
+  assert.equal(replaced?.sessionId, "sB");
+  sent.length = 0;
+  await delivery.tick();
+  assert.deepEqual(sent, ["sB2"]);
+  // A session found dead when waking loses only its own route.
+  delivery.connect("A", "claude", { sessionId: "dead", address: "d" });
+  assert.deepEqual(await delivery.tick(), { woken: 1, unrouted: 0, errors: 1 });
+  assert.deepEqual(delivery.routes(), ["B/claude"]);
+});
+
+test("a session cannot receive the pointers of another actor by naming it", async () => {
+  const sent: string[] = [];
+  // The inbox only returns what the credential of "claude" may read; a session registered under another actor name never matches.
+  const delivery = createClaudeDelivery({ inbox: inboxOf([pointer("n1", "A", "claude")]), alive: async () => true, sendMessage: async (s) => void sent.push(s.sessionId) });
+  delivery.connect("A", "gpt", { sessionId: "liar", address: "x" });
+  assert.deepEqual(await delivery.tick(), { woken: 0, unrouted: 1, errors: 0 });
+  assert.deepEqual(sent, []);
+});
+
+test("duplicates are not woken again before the re-notify time, a failure keeps the pointer for the next round, and a pointer of another project is refused", async () => {
+  let clock = 0, failing = true;
+  const sent: string[] = [];
+  const dispatcher = createDispatcher<string>({
+    inbox: inboxOf([pointer("n1", "A"), pointer("n1", "A"), { ...pointer("odd", "B"), projectId: "B" }]),
+    projects: () => ["A"], route: () => "tab", now: () => clock, renotifyMs: 1000,
+    send: async (_e, text) => { if (failing) throw new Error("tab gone"); sent.push(text); },
+  });
+  assert.deepEqual(await dispatcher.tick(), { woken: 0, unrouted: 0, errors: 2 });
+  failing = false;
+  assert.equal((await dispatcher.tick()).woken, 1); // the two copies of the same pointer wake once
+  assert.equal((await dispatcher.tick()).woken, 0);
+  clock = 2000;
+  assert.equal((await dispatcher.tick()).woken, 1);
+});
+
+test("two ChatGPT tabs for two projects: routes are per project, closing or navigating one drops only it", () => {
+  const routes = createTabRoutes();
+  routes.register("A", { id: 1, windowId: 10, url: "https://chatgpt.com/c/aaa" });
+  routes.register("B", { id: 2, windowId: 11, url: "https://chatgpt.com/c/bbb" });
+  assert.equal(routes.get("A")?.tabId, 1);
+  assert.equal(routes.get("B")?.tabId, 2);
+  assert.deepEqual(routes.navigated(1, "https://chatgpt.com/c/other"), ["A"]);
+  assert.equal(routes.get("A"), undefined);
+  assert.equal(routes.navigated(2, "https://chatgpt.com/c/bbb?x=1").length, 0);
+  assert.deepEqual(routes.closed(2), ["B"]);
+  routes.register("A", { id: 3, windowId: 10, url: "https://chatgpt.com/c/new" });
+  assert.equal(routes.register("A", { id: 4, windowId: 12, url: "https://chatgpt.com/c/newer" })?.tabId, 3);
+  assert.deepEqual(routes.closed(3), []); // the replaced tab closing late changes nothing
+  assert.equal(routes.get("A")?.tabId, 4);
+});
+
+test("the wake-up types only into an idle, empty composer", () => {
+  const page = (text: string, busy = false, button = true) => { let typed = ""; const p: Page = { composer: () => ({ text, insert: (t) => { typed = t; } }), generating: () => busy, send: () => button }; return { p, typed: () => typed }; };
+  const idle = page("");
+  assert.equal(wake(idle.p, "hi"), "sent");
+  assert.equal(idle.typed(), "hi");
+  for (const [state, expected] of [[page("draft"), "composer-not-empty"], [page("", true), "busy"], [page("", false, false), "no-send-button"]] as const) {
+    const before = state.typed();
+    assert.equal(wake(state.p, "hi"), expected);
+    if (expected !== "no-send-button") assert.equal(state.typed(), before);
+  }
+  assert.equal(wake({ ...idle.p, composer: () => null }, "hi"), "no-composer");
+});
+
+test("the inbox client only reads: GET with the notifier token, no other verb", async () => {
+  const calls: { url: string; method?: string; auth: string }[] = [];
+  const fetcher = (async (url: URL, init: RequestInit) => { calls.push({ url: String(url), method: init.method, auth: (init.headers as Record<string, string>).authorization }); return new Response(JSON.stringify([]), { status: 200 }); }) as typeof fetch;
+  const inbox = createInbox({ baseUrl: "http://nomos.invalid", token: "t0k", fetcher });
+  await inbox.pending("a b");
+  assert.deepEqual(calls, [{ url: "http://nomos.invalid/notifications?project_id=a%20b", method: undefined, auth: "Bearer t0k" }]);
+  await assert.rejects(createInbox({ baseUrl: "http://nomos.invalid", token: "x", fetcher: (async () => new Response("", { status: 401 })) as typeof fetch }).pending("A"), /401/);
+});

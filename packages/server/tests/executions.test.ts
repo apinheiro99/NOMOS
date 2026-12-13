@@ -768,4 +768,75 @@ test("Request: the recipient is chosen by the requester, the card returns to who
   assert.equal(assigned(home), "Assigned to GPT.");
   const { rows } = await pool.query("SELECT artifact->>'author' AS a, artifact->>'recipient' AS r FROM transition_executions WHERE artifact->>'modelId' = 'workflow-request' ORDER BY id");
   assert.deepEqual(rows, [{ a: "claude", r: "gpt" }, { a: "gpt", r: "claude" }]);
+
+test("a move leaves a pointer for who acts next, after the move, once, and a failure to store it changes nothing", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, send } = await governed(pool);
+  const toDo = (ref: number, k: string) => use.executions.execute(id, { item: ref, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, k);
+  assert.equal((await pool.query("SELECT 1 FROM notifications")).rowCount, 0);
+  assert.equal((await toDo(1, "n1")).decision, "ALLOW");
+  assert.equal((await toDo(1, "n1")).decision, "ALLOW"); // the same key again
+  const { rows } = await pool.query("SELECT event_type, item_kind, item_ref, from_actor, to_actor, read_at FROM notifications");
+  assert.deepEqual(rows, [{ event_type: "transition", item_kind: "task", item_ref: 1, from_actor: "gpt", to_actor: "claude", read_at: null }]);
+  // The actor that moves is not told about its own move, and a refused move writes nothing.
+  assert.equal((await send(2, "Done", "n2")).decision, "DENY");
+  assert.equal((await pool.query("SELECT 1 FROM notifications")).rowCount, 1);
+  // The pointer is read by the actor it is for only.
+  const pending = await use.notifications.pending(id, "claude");
+  assert.deepEqual([pending.length, pending[0].itemRef, pending[0].projectId, await use.notifications.pending(id, "gpt")], [1, 1, id, []]);
+  assert.deepEqual(await use.notifications.markRead(id, "gpt", [pending[0].id]), { read: 0 });
+  assert.deepEqual(await use.notifications.markRead(id, "claude", [pending[0].id]), { read: 1 });
+  assert.deepEqual(await use.notifications.markRead(id, "claude", [pending[0].id]), { read: 0 });
+  assert.deepEqual(await use.notifications.pending(id, "claude"), []);
+}));
+
+test("the inbox failing never undoes the move", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, stateOf } = await governed(pool);
+  const broken = createExecutions(pool, source, { ...use, notifications: { ...use.notifications, emit: async () => { throw new Error("inbox down"); } } });
+  assert.equal((await broken.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "n3")).decision, "ALLOW");
+  assert.equal(stateOf(1), "In Progress");
+  assert.deepEqual((await pool.query("SELECT 1 FROM notifications")).rowCount, 0);
+}));
+
+test("notifiers read only their own pointers over HTTP, with a credential that cannot call MCP, and MCP agents read and mark theirs", needsDatabase, () => withDatabase(async (pool, db) => {
+  const { id, use } = await governed(pool);
+  await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "h1");
+  const claude = await use.agents.create({ name: "Claude" });
+  const gpt = await use.agents.create({ name: "GPT" });
+  const stranger = await use.agents.create({ name: "Stranger" });
+  const [nClaude, nGpt, nStranger] = await Promise.all([claude, gpt, stranger].map((a) => use.agents.createNotifier(a.id)));
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url }), (caller) => createNomosServer([], use, caller), undefined, use);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = (path: string, token?: string, method = "GET") => fetch(`${base}${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {} });
+  try {
+    assert.equal((await call("/notifications/health")).status, 401);
+    assert.equal((await call("/notifications/health", nClaude.token)).status, 200);
+    const mine = await (await call(`/notifications?project_id=${id}`, nClaude.token)).json();
+    assert.deepEqual(mine.map((n: { itemRef: number; toActor: string; fromActor: string }) => [n.itemRef, n.toActor, n.fromActor]), [[1, "claude", "gpt"]]);
+    assert.deepEqual(await (await call(`/notifications?project_id=${id}`, nGpt.token)).json(), []);
+    // Credentials: an MCP token is not a notifier and a notifier is not an MCP token.
+    assert.equal((await call(`/notifications?project_id=${id}`, claude.token)).status, 401);
+    assert.equal((await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${nClaude.token}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{}" })).status, 401);
+    // An agent that is not in the project gets nothing, and the request has to say which project.
+    assert.equal((await call(`/notifications?project_id=${id}`, nStranger.token)).status, 422);
+    assert.equal((await call("/notifications", nClaude.token)).status, 400);
+    for (const method of ["POST", "PUT", "DELETE"]) assert.equal((await call(`/notifications?project_id=${id}`, nClaude.token, method)).status, 405);
+    // Reading over HTTP marks nothing; the digest is all that is stored.
+    assert.equal((await use.notifications.pending(id, "claude")).length, 1);
+    const stored = (await pool.query("SELECT notifier_tokens::text AS row FROM notifier_tokens")).rows.map((r) => r.row).join();
+    assert.ok(!stored.includes(nClaude.token));
+    // MCP: the agent lists and reads its own.
+    const asClaude = await mcpCaller(use, "Claude");
+    const listed = await asClaude("nomos_get_notifications", { project_id: id });
+    assert.equal(listed.length, 1);
+    assert.deepEqual(await (await mcpCaller(use, "GPT"))("nomos_read_notifications", { project_id: id, ids: [listed[0].id] }), { read: 0 });
+    assert.deepEqual(await asClaude("nomos_read_notifications", { project_id: id, ids: [listed[0].id] }), { read: 1 });
+    assert.deepEqual(await (await call(`/notifications?project_id=${id}`, nClaude.token)).json(), []);
+    // Revoking the notifier, or the agent, stops it at once.
+    await use.agents.revokeNotifier(claude.id);
+    assert.equal((await call("/notifications/health", nClaude.token)).status, 401);
+    await use.agents.revoke(gpt.id);
+    assert.equal((await call("/notifications/health", nGpt.token)).status, 401);
+  } finally {
+    server.close(); server.closeAllConnections();
+  }
 }));

@@ -1424,6 +1424,14 @@ Notification inbox (PostgreSQL, NOMOS-owned; addressed by project + actor)
                     +-- project C -> tab/window C
 ```
 
+#### Implementação (primeira fatia)
+
+- Inbox: tabela `notifications` (ponteiro por `(project_id, to_actor)`, `read_at`), gravada por `executions` somente depois do move registrado; falha ao gravar não desfaz o move. Destinatário: o ator atribuído pelo Effect, ou o dono da Task.
+- Credencial do notifier: `notifier_tokens`, uma por agente, só leitura, criada em `POST /api/v1/agents/:id/notifier-token`. Não serve em `/mcp`; um token MCP não serve em `/notifications`.
+- Superfície do notifier: `GET /notifications/health` e `GET /notifications?project_id=`; a identidade é a da credencial e o agente precisa ser ator do projeto.
+- Marcar como lida: ferramentas MCP `nomos_get_notifications` e `nomos_read_notifications`.
+- Clientes: `packages/notifier` (tabela de rotas local, dispatcher, cliente Claude `(projeto, ator) -> sessão`, extensão Chrome MV3 `projeto -> aba`).
+
 #### Reuso seletivo do Bridge legado
 
 Reaproveitar:

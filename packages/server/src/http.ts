@@ -7,7 +7,8 @@ import { createNomosServer } from "./server.js";
 import { handleApi } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
-import { refuseForgedWrite, sendJson, serveUi } from "./web.js";
+import { Problem } from "./problem.js";
+import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
 export type NomosHttpConfig = {
   host: string;
@@ -70,6 +71,7 @@ export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "databaseUrl">
 /** `caller`: name of the agent that holds the token; `agent`: its id, which its own Connector login hangs from. */
 type McpFactory = (caller?: string, agent?: string) => McpServer | Promise<McpServer>;
 type Agents = Pick<UseCases["agents"], "holder">;
+type Inbox = Pick<UseCases, "agents" | "actors" | "notifications">;
 
 /** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
@@ -94,6 +96,27 @@ const handleTaigaWebhook = (req: IncomingMessage, res: ServerResponse) => {
   req.on("end", () => { if (!res.headersSent) res.writeHead(204).end(); });
   req.on("error", () => { if (!res.headersSent) text(res, 400, "Bad request"); });
 };
+
+/** The read-only door of the notifiers: the credential says who asks, the project says where, and nothing here can write. */
+async function handleNotifications(config: NomosHttpConfig, pathname: string, use: Inbox | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!use) return text(res, 404, "Not found");
+  if (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
+  if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
+  try {
+    const [, sent] = /^Bearer (.+)$/.exec(req.headers.authorization ?? "") ?? [];
+    const holder = sent ? await use.agents.notifierHolder(sent) : undefined;
+    if (!holder) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
+    if (pathname === "/notifications/health") return sendJson(res, 200, { status: "ok" });
+    const projectId = URL.parse(req.url ?? "/", "http://localhost")?.searchParams.get("project_id");
+    if (!projectId) return text(res, 400, "project_id is required");
+    // The identity is the credential's: the agent must be an agent of this project, and only its own pointers come back.
+    const actor = await use.actors.agent(projectId, holder.name);
+    sendJson(res, 200, await use.notifications.pending(projectId, actor.id));
+  } catch (error) {
+    if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
+    text(res, 500, "Internal error");
+  }
+}
 
 async function handleMcp(config: NomosHttpConfig, serverFactory: McpFactory, agents: Agents | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!allowedOrigin(req.headers.origin, config.allowedOrigins) || (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts))) return text(res, 403, "Forbidden");
@@ -135,6 +158,7 @@ export function startNomosHttpServer(
     }
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
+    if (pathname === "/notifications" || pathname === "/notifications/health") return void handleNotifications(config, pathname, useCases, req, res);
     if (pathname === "/taiga-webhook") return handleTaigaWebhook(req, res);
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.

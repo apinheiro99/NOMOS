@@ -19,7 +19,7 @@
     "start:stdio": "node packages/server/dist/index.js",
     "typecheck": "npm run build -w @nomos/shared && tsc -p packages/server --noEmit && tsc -p packages/ui",
     "test": "npm run test:core && npm run test:server && npm run test:repository",
-    "test:core": "npm run build -w @nomos/shared && npm test -w @nomos/shared && npm test -w @nomos/ui",
+    "test:core": "npm run build -w @nomos/shared && npm test -w @nomos/shared && npm test -w @nomos/notifier && npm test -w @nomos/ui",
     "test:server": "npm test -w @nomos/server",
     "test:repository": "node --test --test-timeout=120000 \"tests/*.test.ts\"",
     "check:public-surface": "node scripts/public-surface.ts",
@@ -53,6 +53,7 @@
   "workspaces": [
     "packages/shared",
     "packages/server",
+    "packages/notifier",
     "packages/ui"
   ]
 }

@@ -33,7 +33,7 @@ test("the import scanner sees static, side-effect and dynamic imports", () => {
 });
 
 test("packages only depend on shared, and only by its name", () => {
-  const allowed: Record<string, string[]> = { shared: [], server: ["@nomos/shared"], ui: ["@nomos/shared"] };
+  const allowed: Record<string, string[]> = { shared: [], server: ["@nomos/shared"], ui: ["@nomos/shared"], notifier: ["@nomos/shared"] };
   for (const pkg of packages) {
     assert.ok(allowed[pkg], `unknown package ${pkg}`);
     assert.deepEqual(violations(inside(`${pkg}/`), (t) => t.startsWith("@nomos/") && !allowed[pkg].includes(t)), []);
@@ -41,6 +41,12 @@ test("packages only depend on shared, and only by its name", () => {
     const escaped = inside(`${pkg}/`).filter((i) => i.target.startsWith(".") && !resolved(i).startsWith(`${pkg}/`));
     assert.deepEqual(escaped, []);
   }
+});
+
+test("the notifier runs in a browser: no node modules, and only types from shared", () => {
+  assert.deepEqual(violations(inside("notifier/"), (t) => t.startsWith("node:")), []);
+  const runtime = files.filter((f) => f.includes("/notifier/")).filter((f) => /^import(?! type)[^;]*"@nomos\/shared"/m.test(readFileSync(f, "utf8")));
+  assert.deepEqual(runtime, []);
 });
 
 test("shared depends on zod only", () => {

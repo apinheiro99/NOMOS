@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
-import { AgentLogin, NewAgentToken, type AgentToken, type CreatedAgentToken } from "@nomos/shared";
+import { AgentLogin, NewAgentToken, type AgentToken, type CreatedAgentToken, type CreatedNotifierToken } from "@nomos/shared";
 import type { ConnectorSettings } from "../connectors/settings.js";
 import { Problem, parseInput } from "../problem.js";
 import type { ProjectSource } from "../projects/projects.js";
@@ -42,6 +42,25 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
     /** The agent that holds the token, read on every call so that a revoked token stops at once. */
     async holder(token: string): Promise<{ id: string; name: string } | undefined> {
       return (await pool.query("SELECT id, name FROM agent_tokens WHERE digest = $1", [digestOf(token)])).rows[0];
+    },
+
+    /** The credential that only reads the notifications of an agent. It replaces the previous one, and it cannot call MCP. */
+    async createNotifier(id: string): Promise<CreatedNotifierToken> {
+      const agent = await one(id);
+      const token = ["nomos_notify", randomBytes(32).toString("base64url")].join("_");
+      await pool.query("INSERT INTO notifier_tokens (agent_id, digest) VALUES ($1, $2) ON CONFLICT (agent_id) DO UPDATE SET digest = $2, created_at = now()", [agent.id, digestOf(token)]);
+      return { agentId: agent.id, token };
+    },
+
+    async revokeNotifier(id: string): Promise<AgentToken> {
+      const agent = await one(id);
+      await pool.query("DELETE FROM notifier_tokens WHERE agent_id::text = $1", [id]);
+      return agent;
+    },
+
+    /** The agent a notification credential belongs to, read on every call so that a revoked one stops at once. */
+    async notifierHolder(token: string): Promise<{ id: string; name: string } | undefined> {
+      return (await pool.query("SELECT a.id, a.name FROM notifier_tokens n JOIN agent_tokens a ON a.id = n.agent_id WHERE n.digest = $1", [digestOf(token)])).rows[0];
     },
 
     /** Saved only after the Connector accepts it, at the address of the Connector. The password goes in and never comes out. */

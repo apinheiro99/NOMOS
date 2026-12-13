@@ -24,7 +24,7 @@ const version = z.number().int().positive();
 const governed = GovernedItem.default("task").describe("Whether the number is of a Task or of a Story");
 const acting = z.string().optional().describe("Who you are: name of an agent of the project. Leave it out when you have your own token");
 
-export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate }: UseCases, caller?: string, agent?: string): void {
+export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate, notifications }: UseCases, caller?: string, agent?: string): void {
   /** The agent that acts: the holder of the token. Only the shared token leaves it to the request. */
   const me = async (projectId: string, named: string | undefined, permission?: Permission) => {
     const name = caller ?? named;
@@ -62,6 +62,10 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       idempotency_key: z.string().min(1).max(200).describe("New for each move. Repeat the same key only when retrying"),
       artifact: ArtifactInput.optional().describe("The artifact the destination asks for, as nomos_get_transitions shows it"),
     }, (a) => answer(async () => executions.execute(a.project_id, { ...a, actor: (await me(a.project_id, a.actor)).id }, a.idempotency_key, agent)));
+  server.tool("nomos_get_notifications", "Pointers to Tasks that need you: what moved, never what to do. Read the Task and its Blueprint in NOMOS and the Connector before acting. Listing does not mark them as read.",
+    { project_id, actor: acting }, (a) => answer(async () => notifications.pending(a.project_id, (await me(a.project_id, a.actor, "read")).id)));
+  server.tool("nomos_read_notifications", "Say that you read these notifications, so they stop being listed. It does not change any Task.",
+    { project_id, actor: acting, ids: z.array(z.string()).min(1).max(100) }, (a) => answer(async () => notifications.markRead(a.project_id, (await me(a.project_id, a.actor, "read")).id, a.ids)));
   server.tool("nomos_create_draft", "Open a new workflow draft, to change a workflow that is in force. It starts as a copy of a version; edit it with nomos_save_draft and put it in force with nomos_activate_workflow.",
     { project_id, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
       const { number, document } = await workflows.get(a.project_id, a.based_on);

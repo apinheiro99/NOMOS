@@ -5,10 +5,11 @@ import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, pick } from "../problem.js";
 import type { ConnectorStory, ConnectorTask, ProjectSource, createProjects } from "../projects/projects.js";
+import type { Notifications } from "../notifications/notifications.js";
 import type { Workflows } from "../workflows/workflows.js";
 
-type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors> };
-/** `type`: the Task or the Story with that number. A Task is the default. */
+type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors>; notifications: Notifications };
+/** type: the Task or the Story with that number. A Task is the default. */
 type Request = { item: number; to: string; actor: string; artifact?: ArtifactInput; type?: GovernedItem };
 type Live = ConnectorTask | ConnectorStory;
 /** The identity NOMOS signs with when it moves something by itself. It is not an actor of the project and grants nothing to anybody. */
@@ -33,7 +34,7 @@ const openTasksOf = (document: WorkflowDocument, tasks: ConnectorTask[], story: 
   tasks.filter((t) => t.story === story.id && !statesOf(document, "task").some((s) => s.terminal && s.connectorStatus === t.status)).map((t) => t.ref);
 
 /** Moves work items in the Connector under the active workflow. Everything that decides is read again under the project lock. */
-export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
+export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors, notifications }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
   async function load(projectId: string) {
     const project = await projects.get(projectId);
     if (project.activeVersion === null) throw new Problem(409, "no-active-workflow", "No workflow in force", "Activate a workflow of this project first.");
@@ -171,6 +172,10 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const done = { ...answer("ALLOW", reason, [...passed, { name: "Connector", outcome: "done", detail: `${source.name} moved the item to ${to.name}.` }, ...(assignee ? [{ name: "Assign Actor", outcome: "done" as const, detail: `Assigned to ${assignee.name}.` }] : []), ...(blocked === undefined ? [] : [{ name: "Set Blocked", outcome: "done" as const, detail: blocked === "true" ? "The item is blocked." : "The item is not blocked." }])]), ...(written && { artifact: written.artifact }) };
     const settled = { ...done, destinations: destinationsOf(document, to.id).map((s) => s.name) };
     await settle(client, id, rows[0].id, "SUCCEEDED", settled, author);
+    // Only after the move is recorded. The pointer goes to whoever must act next; a failure here never undoes the move.
+    const current = directory.actors.find((a) => a.name === author);
+    const next = assignee ?? (type === "task" ? directory.actors.find((a) => a.account === (item as ConnectorTask).owner) : undefined);
+    if (current && next && next.id !== current.id) await notifications.emit(client, id, { itemRef: item_ref, fromActor: current.id, toActor: next.id }).catch((error: Error) => void process.stderr.write(`nomos executions: notification of #${item_ref} was not stored: ${error.message}\n`));
     return settled;
   }
 
@@ -366,6 +371,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           // A Story that cannot be promoted now stays owed: the next move or settlement finds it by sweep.
           const promoted = (await sweep(client, id, live).catch((error: Error) => void process.stderr.write(`nomos executions: Story of #${item} was not promoted: ${error.message}\n`)))?.find((p) => p.storyId === (found as ConnectorTask).story);
           return promoted ? { ...done, promotion: promoted.promotion } : done;
+
         });
       } catch (error) {
         if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");

@@ -7,6 +7,7 @@ import { createAgentLogins, type AgentLogins } from "./agents/logins.js";
 import { createAudit } from "./audit/audit.js";
 import { createConnectorSettings, type ConnectorSettings } from "./connectors/settings.js";
 import { createExecutions } from "./executions/executions.js";
+import { createNotifications } from "./notifications/notifications.js";
 import { createProjects, type ProjectSource } from "./projects/projects.js";
 import { createSystem } from "./system/system.js";
 import { createTemplates } from "./templates/templates.js";
@@ -19,6 +20,7 @@ export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: C
   const projects = createProjects(pool, source, templates, async () => (await settings.read())?.username);
   const workflows = createWorkflows(pool);
   const actors = createActors(pool);
-  return { admit: createAdmission(pool, workflows), projects, templates, workflows, actors, agents: createAgents(pool, logins, source, settings), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
+  const notifications = createNotifications(pool);
+  return { admit: createAdmission(pool, workflows), projects, templates, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
 }
 export type UseCases = ReturnType<typeof createUseCases>;
