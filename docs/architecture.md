@@ -1843,7 +1843,7 @@ Regras operacionais:
 2. `architecture.md` guarda somente decisões duráveis, invariantes, boundaries e diagramas — nunca `NEXT`, checklist de trabalho ou status corrente;
 3. auditorias, inventories, migration plans e parity baselines temporários são consumidos: cada decisão durável vai para `architecture.md`, cada ação sobrevivente vira card e o arquivo temporário é removido;
 4. Connector direto é permitido para CRUD administrativo; mudança de propriedade governada passa pelo Engine;
-5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais;
+5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais; o Product Owner executa a saída por uma superfície humana governada do NOMOS, usando o mesmo Engine/guards/artifacts/effects dos agentes. Uma alteração direta no Taiga pode existir como intervenção administrativa externa, mas não satisfaz a transição governada porque não produz os artifacts/effects do NOMOS;
 6. GPT pode manter até três Tasks independentes em execução quando o workflow do projeto permitir; paralelismo nunca substitui dependências explícitas;
 7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
 8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
