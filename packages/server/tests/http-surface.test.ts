@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,11 +63,31 @@ test("probes answer anyone and report the build; the UI and the API answer only 
   assert.equal((await fetch(allowed)).status, 200);
 });
 
-test("Taiga webhook receiver is reachable outside the admin allowlist and accepts JSON POSTs only", async () => {
-  const base = await start(EXTERNAL);
-  assert.equal((await fetch(`${base}/taiga-webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 204);
+test("Taiga webhook: each valid delivery is kept whole outside the application, and every refusal keeps nothing", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "nomos-webhook-"));
+  const post = (base: string, body: string, type = "application/json") => fetch(`${base}/taiga-webhook`, { method: "POST", headers: { "content-type": type }, body }).then((r) => r.status);
+  const base = await start({ ...EXTERNAL, NOMOS_WEBHOOK_DIR: dir });
+  assert.equal(await post(base, '{"n":1}'), 204);
+  assert.equal(await post(base, '{"n":1}'), 204);
   assert.equal((await fetch(`${base}/taiga-webhook`)).status, 405);
-  assert.equal((await fetch(`${base}/taiga-webhook`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })).status, 415);
+  assert.equal(await post(base, "{}", "text/plain"), 415);
+  assert.equal(await post(base, "x".repeat(1024 * 1024 + 1)), 413);
+  const kept = await readdir(path.join(dir, "raw"));
+  assert.equal(kept.length, 2);
+  for (const name of kept) assert.equal(await readFile(path.join(dir, "raw", name), "utf8"), '{"n":1}');
+  // The same body twice is one unknown; a known one delivered twice is one event.
+  assert.equal((await readdir(path.join(dir, "unknown"))).length, 1);
+  const known = await readFile(path.resolve(import.meta.dirname, "fixtures/taiga-webhook/task-status.json"), "utf8");
+  assert.equal(await post(base, known), 204);
+  assert.equal(await post(base, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(known)).reverse()))), 204);
+  assert.equal((await readdir(path.join(dir, "events"))).length, 1);
+
+  assert.equal(await post(await start(EXTERNAL), "{}"), 503);
+  await writeFile(path.join(dir, "file"), "");
+  assert.equal(await post(await start({ ...EXTERNAL, NOMOS_WEBHOOK_DIR: path.join(dir, "file") }), "{}"), 500);
+  assert.throws(() => parseNomosHttpConfig({ NOMOS_WEBHOOK_DIR: "temp" }), /absolute/);
+  assert.throws(() => parseNomosHttpConfig({ NOMOS_WEBHOOK_DIR: path.resolve(import.meta.dirname, "../temp") }), /outside/);
+  await rm(dir, { recursive: true });
 });
 
 test("OAuth protected-resource discovery is a 404 from any network; everything else stays gated and /mcp auth is unchanged", async () => {
