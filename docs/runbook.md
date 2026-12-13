@@ -19,22 +19,22 @@ Este arquivo é **memória operacional estável**, não estado de execução. **
 ## Loop canônico
 
 1. GPT lê o estado vivo e seleciona até `maxActiveTasks` Tasks independentes.
-2. GPT prepara branch/worktree e publica Implementation/Correction Blueprint completo.
+2. GPT parte da branch de trabalho acumuladora, cria uma branch curta da Task e publica Implementation/Correction Blueprint completo. Não usa worktree para o fluxo normal.
 3. GPT move To Do → In Progress; o workflow entrega ao executor.
 4. Executor recebe apenas o wake-up/ponteiro e executa as Tasks atribuídas.
 5. Executor commita na branch e move para Validation com Execution Handoff.
 6. GPT revisa código, testes, arquitetura e evidência; devolve correção ou aprova.
 7. GPT integra a wave, valida o conjunto, faz um único merge/push consolidado para `main` e acompanha pipeline/tag/deploy.
-8. GPT fecha Done e remove worktree/branch quando a prova exigida estiver completa.
+8. GPT fecha Done, mergeia a branch da Task de volta na branch de trabalho e remove a branch curta.
 
 ## Regras de continuidade
 
 - Não usar prompts externos como segunda fonte de execução.
 - Não criar plano Markdown de backlog; necessidade confirmada vira card no Taiga.
 - Feature branch valida; `main` gera release/deploy.
-- Cada wave usa no máximo 3 Tasks independentes. Cada Task trabalha em branch/worktree próprio; GPT integra as três na branch da wave, resolve conflitos e valida o conjunto. `main` recebe apenas a integração consolidada da wave.
+- O fluxo normal acumula até 3 Tasks aprovadas em uma única **branch de trabalho**. Para cada Task: criar branch curta a partir da branch de trabalho, executar/validar, mergear de volta e apagar a branch curta. Depois da terceira Task, rodar um gate integrado curto e mergear a branch de trabalho na `main`; então há um único push/release/deploy.
 - Bridge/notificação carrega somente ponteiro.
-- Worktree/branch são isolamentos transitórios; limpar após integração.
+- Worktrees não fazem parte do fluxo normal. Usar somente se houver necessidade excepcional de concorrência real. Branches curtas de Task são apagadas após merge na branch de trabalho.
 - `.mjs` é tooling transitório; capability permanente migra para TypeScript tipado.
 - Um owner por responsabilidade; nada operacional hardcoded quando configurável.
 - GPT gasta contexto/pesquisa para reduzir descoberta do Claude. Claude usa Request quando houver lacuna real.
