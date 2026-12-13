@@ -32,3 +32,7 @@ Este arquivo existe apenas para continuidade entre chats enquanto o próprio NOM
 ## Comando mínimo do executor
 
 `Execute as tasks atribuídas a você.`
+
+## Pendência para o próximo ciclo
+
+- UI em produção deve detectar nova versão/deploy e atualizar automaticamente sem exigir refresh manual do navegador. Não iniciar antes de fechar #48, #57 e #61; transformar em Task no próximo ciclo antes de implementar.
