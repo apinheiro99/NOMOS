@@ -5,6 +5,7 @@ import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { applyTemplate } from "../dist/connectors/taiga/template.js";
 import { migrate } from "../dist/db/migrate.js";
+import { withProjectLock } from "../dist/db/project-lock.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
@@ -107,6 +108,50 @@ test("an existing project is brought to the template only after a dry run says w
   assert.deepEqual((await use.projects.liveStatuses(id)).map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
   assert.equal(tables.projects[0].is_epics_activated, true);
   assert.deepEqual((await use.projects.applyTemplate(id, { dryRun: true }, "test")).changes, []);
+}));
+
+test("an interrupted template application is found, rechecked against the Connector and finished by running again", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, client } = memoryTaiga();
+  const old = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const { id } = await use.projects.create({ name: "Old", start: "import", connectorProject: String(old.id) }, "k", "test");
+  const rows = async (sql: string) => (await pool.query(sql)).rows;
+
+  // Something fails between two writes: the intent stays on record and the Connector keeps what was already written.
+  const start = state.writes;
+  state.failOn = "/epic-statuses";
+  const broken = await use.projects.applyTemplate(id, { dryRun: false }, "test").catch((e: Error) => e);
+  state.failOn = "";
+  assert.ok(broken instanceof Error || (broken as { ok: boolean }).ok === false);
+  assert.ok((await rows("SELECT * FROM template_applications WHERE status IN ('FAILED', 'UNCERTAIN')")).length === 1);
+  assert.ok(state.writes > start, "some writes landed before the failure");
+
+  // A process killed before it could write the result leaves PENDING behind.
+  await pool.query("INSERT INTO template_applications (project_id, actor, intent) VALUES ($1, 'test', '{}')", [id]);
+  const again = await use.projects.applyTemplate(id, { dryRun: false }, "test");
+  assert.deepEqual([again.ok, again.failures], [true, []]);
+  assert.deepEqual((await rows("SELECT status FROM template_applications ORDER BY id")).map((r) => r.status).slice(-2), ["UNCERTAIN", "SUCCEEDED"]);
+  assert.ok((await rows("SELECT summary FROM audit_events")).some((r) => r.summary === "Interrupted template application found"));
+  assert.equal((await rows("SELECT 1 FROM template_applications WHERE status = 'PENDING'")).length, 0);
+  assert.deepEqual((await use.projects.liveStatuses(id)).map((s) => s.name).sort(), DEFAULT_TEMPLATE.taskStatuses.map((s) => s.name).sort());
+  // Nothing is left to change: running again writes nothing in the Connector.
+  const before = state.writes;
+  assert.equal((await use.projects.applyTemplate(id, { dryRun: false }, "test")).changes.length, 0);
+  assert.equal(state.writes, before);
+}));
+
+test("applying the template is refused while another change holds the project", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, client } = memoryTaiga();
+  const old = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const { id } = await use.projects.create({ name: "Old", start: "import", connectorProject: String(old.id) }, "k", "test");
+  const before = state.writes;
+  await withProjectLock(pool, id, async () => {
+    await assert.rejects(use.projects.applyTemplate(id, { dryRun: false }, "test"), { code: "busy" });
+  });
+  assert.equal(state.writes, before);
 }));
 
 test("a status that still holds cards blocks the template until somebody says where they go", async () => {

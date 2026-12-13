@@ -110,21 +110,39 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       return all.filter((p) => !taken.has(p.id));
     },
 
-    /** A dry run only reports. Members and actors stay as they are: they belong to the project. */
+    /** A dry run only reports. Members and actors stay as they are: they belong to the project.
+     * A real run holds the project lock, as every governed move does, and journals its intent before the first write. The Connector is reread on every run,
+     * so an interrupted run is finished by running again: what is already done shows as no change. */
     async applyTemplate(id: string, options: { dryRun: boolean; remap?: TemplateRemap }, author: string): Promise<TemplateReport> {
       const { connectorProject } = await this.get(id);
       const { template } = await templates.get();
-      const report = await ask(() => source.applyTemplate(connectorProject, template, options));
-      if (options.dryRun || report.blockers.length > 0) return report;
-      const client = await pool.connect();
+      if (options.dryRun) return ask(() => source.applyTemplate(connectorProject, template, options));
       try {
-        await withTransaction(client, async () => {
-          await recordEvent(client, id, { actor: author, type: "configuration", summary: "Template applied to the Connector project", workflowVersion: null, steps: [{ name: "Connector", outcome: report.ok ? "done" : "fail", detail: [...report.changes, ...report.failures].join(". ") || "Nothing to change." }] });
+        return await withProjectLock(pool, id, async (client) => {
+          const plan = await ask(() => source.applyTemplate(connectorProject, template, { ...options, dryRun: true }));
+          if (plan.blockers.length > 0) return plan;
+          await withTransaction(client, async () => {
+            const open = await client.query<{ id: string }>("UPDATE template_applications SET status = 'UNCERTAIN', finished_at = now() WHERE project_id = $1 AND status = 'PENDING' RETURNING id", [id]);
+            if (open.rows.length > 0) await recordEvent(client, id, { actor: author, type: "configuration", summary: "Interrupted template application found", workflowVersion: null, steps: [{ name: "Recovery", outcome: "uncertain", detail: `Application ${open.rows.map((r) => r.id).join(", ")} never finished. The Connector was read again and the template is applied from what it has now.` }] });
+          });
+          const { rows } = await client.query<{ id: string }>("INSERT INTO template_applications (project_id, actor, intent) VALUES ($1, $2, $3) RETURNING id", [id, author, JSON.stringify({ changes: plan.changes })]);
+          let report: TemplateReport;
+          try {
+            report = await ask(() => source.applyTemplate(connectorProject, template, options));
+          } catch (error) {
+            await client.query("UPDATE template_applications SET status = 'UNCERTAIN', result = $2, finished_at = now() WHERE id = $1", [rows[0].id, JSON.stringify({ error: (error as Error).message })]);
+            throw error;
+          }
+          await withTransaction(client, async () => {
+            await client.query("UPDATE template_applications SET status = $2, result = $3, finished_at = now() WHERE id = $1", [rows[0].id, report.ok ? "SUCCEEDED" : "FAILED", JSON.stringify({ changes: report.changes, failures: report.failures })]);
+            await recordEvent(client, id, { actor: author, type: "configuration", summary: "Template applied to the Connector project", workflowVersion: null, steps: [{ name: "Connector", outcome: report.ok ? "done" : "fail", detail: [...report.changes, ...report.failures].join(". ") || "Nothing to change." }] });
+          });
+          return report;
         });
-      } finally {
-        client.release();
+      } catch (error) {
+        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another change is running", "NOMOS changes one project at a time. Repeat the same request in a moment.");
+        throw error;
       }
-      return report;
     },
 
     async create(input: unknown, idempotencyKey: string | undefined, author: string): Promise<Project> {
