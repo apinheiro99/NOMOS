@@ -166,6 +166,28 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await expect(inspector(page).getByText("Choose an artifact")).toHaveCount(0);
 });
 
+test("a template is designed in the draft, required on a Transition, and cannot be deleted while required", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const artifacts = page.getByRole("group", { name: "Artifacts" });
+  await artifacts.getByRole("button", { name: "Add artifact" }).click();
+  await artifacts.getByLabel("Artifact name").fill("Checklist");
+  await artifacts.getByLabel("Artifact sections, one per line").fill("Scope\nProof");
+  await artifacts.getByRole("button", { name: "Apply artifact" }).click();
+  await artifacts.getByLabel("Artifact name").fill("Blueprint");
+  await expect(artifacts.getByRole("alert")).toContainText("Two artifacts have the same name");
+  await expect(artifacts.getByRole("button", { name: "Apply artifact" })).toBeDisabled();
+  await artifacts.getByLabel("Artifact name").fill("Checklist");
+  await transition(page, "To Do", "In Progress").focus();
+  await page.keyboard.press("Enter");
+  await inspector(page).getByRole("button", { name: "Add Artifact Required" }).click();
+  await inspector(page).getByRole("combobox", { name: "Artifact" }).selectOption({ label: "Checklist 1.0.0" });
+  await saved(page);
+  await canvas(page).click({ position: { x: 5, y: 5 } });
+  await artifacts.getByRole("button", { name: "Checklist 1.0.0" }).click();
+  await expect(artifacts.getByRole("note")).toContainText("Required by the Transition To Do → In Progress");
+  await expect(artifacts.getByRole("button", { name: "Delete artifact" })).toBeDisabled();
+});
+
 test("a transition can set the blocked state with a chosen value", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   await transition(page, "To Do", "In Progress").focus();
