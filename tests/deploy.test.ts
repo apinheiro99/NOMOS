@@ -28,7 +28,7 @@ function host({ broken = [] as number[], tunnel = false, tunnelReady = true } = 
   const target: Target = { root, private: path.join(root, "private"), bind: "127.0.0.1", adminAllowFrom: "127.0.0.1", allowedHosts: "nomos.example.com", tunnel, stack: "nomos", port: 8800, attempts: 2 };
   mkdirSync(target.private);
   const env = path.join(target.private, ".env");
-  writeFileSync(env, "POSTGRES_PASSWORD=placeholder\nDATABASE_URL=placeholder\nNOMOS_MCP_TOKEN=placeholder\n", { mode: 0o600 });
+  writeFileSync(env, "POSTGRES_PASSWORD=placeholder\nDATABASE_URL=placeholder\n", { mode: 0o600 });
   const calls: { args: string[]; env?: Record<string, string> }[] = [];
   let running = "";
   const deps: Deps = {
@@ -125,7 +125,7 @@ test("deploy: an older pipeline, an open .env, a missing secret, a full disk, a 
 
 test("deploy: the secret key is born once, after the preflight, keeps the rest of .env byte for byte and is never printed", async () => {
   const h = host();
-  writeFileSync(h.env, "POSTGRES_PASSWORD=placeholder\nDATABASE_URL=placeholder\nNOMOS_MCP_TOKEN=placeholder", { mode: 0o600 }); // no final newline
+  writeFileSync(h.env, "POSTGRES_PASSWORD=placeholder\nDATABASE_URL=placeholder", { mode: 0o600 }); // no final newline
   const before = readFileSync(h.env, "utf8");
   const stderr = process.stderr.write.bind(process.stderr);
   let printed = "";

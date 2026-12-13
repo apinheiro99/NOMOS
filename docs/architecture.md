@@ -1110,7 +1110,7 @@ Um projeto GPT-only deve ser uma configuração válida sem notificação artifi
 
 Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
 
-Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Enquanto existir, o token compartilhado (`NOMOS_MCP_TOKEN`) não diz quem chama, e quem o usa informa `actor`.
+Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
 
 Cada agente pode ter o próprio login no Connector, para o histórico nativo mostrar quem fez. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
 

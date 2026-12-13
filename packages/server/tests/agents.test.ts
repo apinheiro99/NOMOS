@@ -15,28 +15,33 @@ test("the token says who calls MCP, stops when revoked and is never stored", nee
   const start = (env: NodeJS.ProcessEnv) => startNomosHttpServer(
     parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_HTTP_HOST: "0.0.0.0", NOMOS_HTTP_ALLOW_NON_LOOPBACK: "1", DATABASE_URL: db.url, ...env }),
     (caller) => { callers.push(caller); return createNomosServer([], use, caller); }, undefined, use);
-  const servers = await Promise.all([start({ NOMOS_MCP_TOKEN: "placeholder-token" }), start({})]);
+  // The same rules on an external bind and on loopback.
+  const servers = await Promise.all([start({}), start({ NOMOS_HTTP_HOST: "127.0.0.1" })]);
   const status = async (server: number, authorization?: string) => (await fetch(`http://127.0.0.1:${(servers[server].address() as AddressInfo).port}/mcp`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(authorization ? { authorization } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }),
   })).status;
   try {
-    const { id, token } = await use.agents.create({ name: "Claude" });
+    const claude = await use.agents.create({ name: "Claude" });
+    const gpt = await use.agents.create({ name: "GPT" });
+    const token = claude.token;
     for (const server of [0, 1]) {
-      for (const bad of [undefined, "Bearer nope", "Bearer ", token]) assert.equal(await status(server, bad), 401, String(bad === token ? "no scheme" : bad));
+      for (const bad of [undefined, "Bearer nope", "Bearer ", "Bearer plainword", token]) assert.equal(await status(server, bad), 401, String(bad === token ? "no scheme" : bad));
       assert.equal(await status(server, `Bearer ${token}`), 200);
+      assert.equal(await status(server, `Bearer ${gpt.token}`), 200);
     }
-    assert.equal(await status(0, "Bearer placeholder-token"), 200);
-    assert.equal(await status(1, "Bearer placeholder-token"), 401);
-    assert.deepEqual(callers, ["Claude", "Claude", undefined]);
+    assert.deepEqual(callers, ["Claude", "GPT", "Claude", "GPT"]);
 
     const { rows } = await pool.query("SELECT agent_tokens::text AS row, digest FROM agent_tokens");
-    assert.ok(!rows[0].row.includes(token) && !rows[0].digest.includes(token));
+    for (const r of rows) assert.ok(!r.row.includes(token) && !r.digest.includes(token) && !r.row.includes(gpt.token));
     assert.ok(!JSON.stringify(await use.agents.list()).includes(token));
 
-    await use.agents.revoke(id);
-    assert.equal(await status(0, `Bearer ${token}`), 401);
+    await use.agents.revoke(claude.id);
+    for (const server of [0, 1]) {
+      assert.equal(await status(server, `Bearer ${token}`), 401);
+      assert.equal(await status(server, `Bearer ${gpt.token}`), 200);
+    }
   } finally {
     for (const server of servers) { server.close(); server.closeAllConnections(); }
   }
