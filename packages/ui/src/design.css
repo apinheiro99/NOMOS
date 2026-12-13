@@ -25,6 +25,10 @@ h2 { font-size: var(--text-l); }
 h3 { font-size: var(--text-m); }
 a { color: var(--c-accent); }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Overview: whole pixels. A control 36.5px tall puts everything below it on a half pixel, and the borders there flicker between renders. */
+.overview { display: contents; }
+.overview .button, .overview input, .overview .panel > p.muted { line-height: 22px; }
+.overview .field > span { line-height: 20px; }
 :focus-visible { outline: 2px solid var(--c-accent-2); outline-offset: 2px; }
 .muted { color: var(--c-muted); }
 .small { font-size: var(--text-s); }

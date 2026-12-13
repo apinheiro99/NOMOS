@@ -17,7 +17,7 @@ export function Overview({ project }: { project: Project }) {
   const pending = uncertain.data?.items.filter((e) => !e.resolution).length ?? 0;
 
   return (
-    <>
+    <div className="overview">
       <div className="grid">
         <Loaded query={versions}>{(list) => {
           const active = list.find((v) => v.status === "active");
@@ -54,6 +54,6 @@ export function Overview({ project }: { project: Project }) {
           )}
         </Panel>
       )}</Loaded>
-    </>
+    </div>
   );
 }

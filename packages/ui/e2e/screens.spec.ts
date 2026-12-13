@@ -282,3 +282,33 @@ test("a person fills the resolution of a Human Decision and takes the governed m
   await expect(page.getByRole("alert")).toContainText("Do not repeat it");
   await expect(second.getByRole("button", { name: "Move to Validation" })).toBeDisabled();
 });
+
+test("going 1 -> 2 -> 1 -> 2 on cached views never lends text, key, answer or lock of one Task to another", async ({ page }) => {
+  await page.goto("/#/overview/gpt-claude");
+  const finder = page.getByRole("form", { name: "Find a Task" });
+  const open = async (n: string) => { await finder.getByLabel("Task number").fill(n); await finder.getByRole("button", { name: "Show moves" }).click(); await expect(page.getByLabel(`Moves of Task #${n}`)).toBeVisible(); };
+  const form = page.getByRole("form", { name: "Move to Validation" });
+  const move = form.getByRole("button", { name: "Move to Validation" });
+  await open("1");
+  await open("2");
+  await form.getByLabel("Decision").fill("typed on two");
+  await open("1");
+  await expect(form.getByLabel("Decision")).toHaveValue("");
+  await form.getByLabel("Decision").fill("one");
+  await form.getByLabel("Evidence").fill("one");
+  await move.click();
+  await expect(page.getByLabel("Moves of Task #1")).toContainText("nowhere to go");
+  await open("2");
+  await expect(form.getByLabel("Decision")).toHaveValue("");
+  await expect(form.getByRole("status")).toHaveCount(0);
+  await form.getByLabel("Decision").fill("two");
+  await form.getByLabel("Evidence").fill("two");
+  await move.click();
+  // The answer is the one of Task #2, not the repeated one of Task #1.
+  await expect(form.getByRole("status")).toContainText("UNCERTAIN");
+  await open("1");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await open("2");
+  await expect(page.getByRole("alert")).toContainText("Do not repeat it");
+  await expect(move).toBeDisabled();
+});
