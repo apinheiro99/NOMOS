@@ -15,12 +15,12 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
   const read = async (projectId: string, number: number) => {
     const version = await workflows.get(projectId, number);
     const active = (await workflows.versions(projectId)).find((v) => v.status === "active");
-    return { version, active, statuses: await projects.liveStatuses(projectId) };
+    return { version, active, statuses: await projects.liveStatuses(projectId), storyStatuses: await projects.liveStoryStatuses(projectId) };
   };
   return {
     async plan(projectId: string, number: number): Promise<ActivationPlan> {
-      const { version, active, statuses } = await read(projectId, number);
-      return planActivation(version, active, statuses);
+      const { version, active, statuses, storyStatuses } = await read(projectId, number);
+      return planActivation(version, active, statuses, storyStatuses);
     },
 
     async activate(projectId: string, number: number, revision: number, key: string | undefined, author: string): Promise<WorkflowVersion> {
@@ -30,8 +30,8 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
       const done = await repeated();
       if (done !== undefined) return workflows.get(projectId, done);
 
-      const { statuses } = await read(projectId, number);
-      const context = { capabilities: project.capabilities, statuses: statuses.map((s) => s.id), actors: (await actors.get(projectId)).actors.map((a) => a.id) };
+      const { statuses, storyStatuses } = await read(projectId, number);
+      const context = { capabilities: project.capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: (await actors.get(projectId)).actors.map((a) => a.id) };
       const client = await pool.connect();
       let activated = number;
       try {
@@ -46,7 +46,7 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
           if (version.status !== "draft") throw versionImmutable();
           if (version.revision !== revision) throw revisionConflict(version.revision);
           if (hasErrors(validateWorkflow(version.document, context))) throw new Problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
-          const { connectorWrites, replaces } = planActivation(version, active, statuses);
+          const { connectorWrites, replaces } = planActivation(version, active, statuses, storyStatuses);
           if (connectorWrites.length > 0) throw new Problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${connectorWrites.join("; ")}.`);
           await client.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND status = 'active'", [project.id]);
           // A save does not take the project row: naming the revision keeps an unchecked document from slipping in here.
@@ -67,9 +67,9 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
     async drift(projectId: string): Promise<Drift | null> {
       const active = (await workflows.versions(projectId)).find((v) => v.status === "active");
       if (!active) return null;
-      const statuses = await projects.liveStatuses(projectId);
+      const [tasks, stories] = [await projects.liveStatuses(projectId), await projects.liveStoryStatuses(projectId)];
       const differences = active.document.states.flatMap((s) => {
-        const status = statuses.find((x) => x.id === s.connectorStatus);
+        const status = (s.itemType === "story" ? stories : tasks).find((x) => x.id === s.connectorStatus);
         if (!status) return [`Status "${s.name}" no longer exists in the Connector.`];
         return status.name === s.name ? [] : [`Status "${s.name}" was renamed to "${status.name}" in the Connector.`];
       });

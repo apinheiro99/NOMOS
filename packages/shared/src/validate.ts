@@ -1,13 +1,15 @@
 import { DEFAULT_ACTOR, findPill, pillParams } from "./pills.ts";
-import type { WorkflowDocument } from "./workflow.ts";
+import { GovernedItem, type WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
 export type Problem = { severity: "error" | "warning"; code: string; message: string; target: Target | null };
 
 export type ValidationContext = {
   capabilities: readonly string[];
-  /** Ids of the statuses that exist in the Connector. */
+  /** Ids of the Task statuses that exist in the Connector. */
   statuses: readonly string[];
+  /** Ids of the Story statuses. */
+  storyStatuses?: readonly string[];
   /** Ids of the actors of the project. */
   actors: readonly string[];
 };
@@ -19,21 +21,34 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
   const states = new Map(doc.states.map((s) => [s.id, s]));
   const name = (id: string) => states.get(id)?.name ?? "a missing State";
 
-  const initial = doc.states.filter((s) => s.initial);
-  if (initial.length === 0) report("error", "initial-missing", "Choose the initial State.");
-  for (const s of initial.slice(1)) report("error", "initial-duplicate", `Only one State can be initial: ${initial[0].name} already is.`, { type: "state", id: s.id });
+  // Tasks and Stories are two lists of States in one document: each is checked on its own.
+  for (const type of GovernedItem.options) {
+    const of = doc.states.filter((s) => s.itemType === type);
+    if (type === "story" && of.length === 0) continue;
+    const initial = of.filter((s) => s.initial);
+    const what = type === "story" ? "Story State" : "State";
+    if (initial.length === 0) report("error", "initial-missing", `Choose the initial ${what}.`);
+    for (const s of initial.slice(1)) report("error", "initial-duplicate", `Only one ${what} can be initial: ${initial[0].name} already is.`, { type: "state", id: s.id });
 
-  const names = new Set<string>();
-  const statuses = new Set<string>();
-  for (const s of doc.states) {
-    const target: Target = { type: "state", id: s.id };
-    const key = s.name.trim().toLowerCase();
-    if (names.has(key)) report("error", "state-name-duplicate", `There is more than one State called ${s.name}.`, target);
-    names.add(key);
-    if (s.connectorStatus === null) continue;
-    if (!context.statuses.includes(s.connectorStatus)) report("error", "mapping-missing", `${s.name} points to a Connector status that no longer exists.`, target);
-    else if (statuses.has(s.connectorStatus)) report("error", "mapping-duplicate", `${s.name} shares its Connector status with another State.`, target);
-    statuses.add(s.connectorStatus);
+    const names = new Set<string>();
+    const statuses = new Set<string>();
+    const known = type === "story" ? context.storyStatuses ?? [] : context.statuses;
+    for (const s of of) {
+      const target: Target = { type: "state", id: s.id };
+      const key = s.name.trim().toLowerCase();
+      if (names.has(key)) report("error", "state-name-duplicate", `There is more than one ${what} called ${s.name}.`, target);
+      names.add(key);
+      if (s.connectorStatus === null) continue;
+      if (!known.includes(s.connectorStatus)) report("error", "mapping-missing", `${s.name} points to a Connector status that no longer exists.`, target);
+      else if (statuses.has(s.connectorStatus)) report("error", "mapping-duplicate", `${s.name} shares its Connector status with another ${what}.`, target);
+      statuses.add(s.connectorStatus);
+    }
+    if (initial.length === 1) {
+      const reached = reachableFrom(doc, initial[0].id);
+      for (const s of of) {
+        if (!reached.has(s.id)) report("warning", "state-unreachable", `${s.name} cannot be reached from ${initial[0].name}.`, { type: "state", id: s.id });
+      }
+    }
   }
 
   const pairs = new Set<string>();
@@ -41,6 +56,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     const target: Target = { type: "transition", id: t.id };
     const label = `${name(t.from)} → ${name(t.to)}`;
     if (!states.has(t.from) || !states.has(t.to)) report("error", "transition-dangling", `${label} points to a State that does not exist.`, target);
+    else if (states.get(t.from)!.itemType !== states.get(t.to)!.itemType) report("error", "transition-mixed", `${label} joins a Task State and a Story State.`, target);
     const pair = JSON.stringify([t.from, t.to]);
     if (pairs.has(pair)) report("error", "transition-duplicate", `${label} exists more than once.`, target);
     pairs.add(pair);
@@ -58,6 +74,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
         else if (pill.params.some((p) => p.kind === "artifact" && !doc.artifacts.some((a) => a.id === use.params[p.name]))) {
           report("error", "artifact-unknown", `${pill.name} on ${label} points to an artifact that does not exist.`, target);
         }
+        if (pill.id === "tasks-closed" && states.get(t.from)?.itemType !== "story") report("error", "pill-item", `${pill.name} on ${label} belongs to Stories.`, target);
         if (!context.capabilities.includes(pill.requires)) report("error", "capability-missing", `The Connector cannot run ${pill.name} (${pill.requires}).`, target);
       }
     }
@@ -66,12 +83,6 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
   if (doc.states.length > 0 && !doc.states.some((s) => s.terminal)) report("warning", "terminal-missing", "No State is final, so work never finishes.");
   for (const s of doc.states) {
     if (!s.terminal && !doc.transitions.some((t) => t.from === s.id)) report("warning", "state-dead-end", `Nothing leaves ${s.name}, and it is not final.`, { type: "state", id: s.id });
-  }
-  if (initial.length === 1) {
-    const reached = reachableFrom(doc, initial[0].id);
-    for (const s of doc.states) {
-      if (!reached.has(s.id)) report("warning", "state-unreachable", `${s.name} cannot be reached from ${initial[0].name}.`, { type: "state", id: s.id });
-    }
   }
   return problems;
 }

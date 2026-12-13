@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_ACTOR, diffWorkflows, emptyWorkflow, hasErrors, simulate, validateWorkflow, type ActorDirectory, type PillUse, type Transition, type WorkflowDocument, type WorkflowState } from "../src/index.ts";
 
-const state = (id: string, patch: Partial<WorkflowState> = {}): WorkflowState => ({ id, name: id, initial: false, terminal: false, active: false, connectorStatus: null, x: 0, y: 0, ...patch });
+const state = (id: string, patch: Partial<WorkflowState> = {}): WorkflowState => ({ id, itemType: "task", name: id, initial: false, terminal: false, active: false, connectorStatus: null, x: 0, y: 0, ...patch });
 const edge = (from: string, to: string, patch: Partial<Transition> = {}): Transition => ({ id: `${from}-${to}`, from, to, guards: [], effects: [], ...patch });
 const pill = (id: string, params: Record<string, string> = {}, version = 1): PillUse => ({ id, pill: id, version, params });
 const doc = (states: WorkflowState[], transitions: Transition[] = []): WorkflowDocument => ({ ...emptyWorkflow(), states, transitions });
@@ -74,4 +74,25 @@ test("the diff describes behavior and ignores positions", () => {
   const after = { ...good, states: [{ ...good.states[0], name: "Start" }, good.states[1], state("c")], transitions: [edge("a", "b"), edge("b", "c")], settings: { maxActiveTasks: null, taskSelection: "LAST" as const } };
   assert.deepEqual(diffWorkflows(good, after).map((c) => `${c.kind} ${c.subject}`), ["changed a", "added c", "changed Start → b", "added b → c", "changed Settings"]);
   assert.deepEqual(diffWorkflows(good, emptyWorkflow()).map((c) => c.kind), ["removed", "removed", "removed"]);
+});
+
+test("Stories have States of their own: each list is checked alone, and a Transition never joins the two", () => {
+  const story = (id: string, patch: Partial<WorkflowState> = {}) => state(id, { itemType: "story", ...patch });
+  const both = doc([state("a", { initial: true }), state("b", { terminal: true }), story("a-story", { name: "a", initial: true, connectorStatus: "s1" }), story("done", { terminal: true, connectorStatus: "s2" })], [edge("a", "b"), edge("a-story", "done")]);
+  const withStories = { ...context, storyStatuses: ["s1", "s2"] };
+  assert.deepEqual(codes(both, withStories), []);
+  assert.ok(codes(both, context).includes("mapping-missing"));
+  assert.ok(codes(doc([...both.states, story("second", { initial: true })], both.transitions), withStories).includes("initial-duplicate"));
+  assert.ok(codes(doc([...both.states.slice(0, 3), story("done", { terminal: true, connectorStatus: "s1" })], both.transitions), withStories).includes("mapping-duplicate"));
+  assert.ok(codes(doc(both.states, [...both.transitions, edge("a", "done")]), withStories).includes("transition-mixed"));
+  assert.ok(codes(doc(both.states, [edge("a", "b", { guards: [pill("tasks-closed")] }), edge("a-story", "done")]), withStories).includes("pill-item"));
+});
+
+test("Tasks Closed asks a Story to have no open Task, and says what it will need when it is only asked what exists", () => {
+  const stories = doc([state("a"), state("b"), state("s1", { itemType: "story" }), state("s2", { itemType: "story", terminal: true })], [edge("s1", "s2", { guards: [pill("tasks-closed")] })]);
+  const ask = (patch: Partial<Parameters<typeof simulate>[2]>) => simulate(stories, directory, { stateId: "s1", toId: "s2", actorId: "x", itemType: "story", ownerId: null, ...patch });
+  assert.equal(ask({ openTasks: [] }).decision, "ALLOW");
+  assert.match(ask({ openTasks: [4, 7] }).reason, /#4, #7/);
+  assert.equal(ask({}).steps.at(-1)?.outcome, "planned");
+  assert.match(ask({ itemType: "task", openTasks: [] }).reason, /Only a Story/);
 });

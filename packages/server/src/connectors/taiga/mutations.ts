@@ -13,7 +13,7 @@ const UNGOVERNED: Record<string, string> = {
   ...Object.fromEntries(["epic", "userstory", "task", "issue"].map((kind) => [`taiga_${kind}_custom_attributes`, "create update delete values_update"])),
   ...Object.fromEntries(["userstory", "task", "issue", "wiki"].map((kind) => [`taiga_${kind}_comment`, "create delete"])),
   taiga_epics: `create update delete bulk_create related_userstories_update_order related_userstories_add related_userstories_remove related_userstories_bulk_create ${VOTE} ${FOLLOW}`,
-  taiga_userstories: `create update delete bulk_create bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
+  taiga_userstories: `create delete bulk_create bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
   taiga_issues: `create update delete promote_to_userstory bulk_create ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
   // In the order of the taskboard, status_id only says which column the Tasks are in.
   taiga_tasks: `delete bulk_update_taskboard_order ${VOTE} ${FOLLOW}`, taiga: "move",
@@ -30,6 +30,7 @@ export function taigaMutations(client: TaigaClient): Record<string, Declaration>
   };
   return {
     ...Object.fromEntries(Object.entries(UNGOVERNED).flatMap(([prefix, actions]) => actions.split(" ").map((action) => [`${prefix}_${action}`, nothing]))),
+    taiga_userstories_update: async ({ id, status, is_closed }) => (status === undefined && is_closed === undefined ? null : { project: await projectOf(`/userstories/${id}`), properties: ["story.status"] }),
     taiga_tasks_create: creates("project", "status"),
     taiga_tasks_bulk_create: creates("project_id", "status_id"),
     taiga_tasks_update: async ({ id, status, is_closed }) => (status === undefined && is_closed === undefined ? null : { project: await projectOf(`/tasks/${id}`), properties: ["task.status"] }),

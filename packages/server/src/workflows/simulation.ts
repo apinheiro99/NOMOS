@@ -12,7 +12,9 @@ export const createSimulation = (workflows: Workflows, actors: ReturnType<typeof
   async (projectId: string, { from, to, actor, owner, itemType, version: number }: SimulationRequest): Promise<SimulationAnswer> => {
     const version = number === undefined ? ((await workflows.versions(projectId)).find((v) => v.status === "active") ?? (await workflows.get(projectId))) : await workflows.get(projectId, number);
     const directory = await actors.get(projectId);
-    const { states, transitions } = version.document;
+    const { transitions } = version.document;
+    // Tasks and Stories have States of their own, and a name may be in both lists.
+    const states = version.document.states.filter((s) => s.itemType === (itemType === "story" ? "story" : "task"));
     const state = pick(states, from, "state");
     const answer = simulate(version.document, directory, {
       stateId: state.id, toId: pick(states, to, "state").id, actorId: pick(directory.actors, actor, "actor").id,

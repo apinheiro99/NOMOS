@@ -146,7 +146,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
       </div>
 
       <div className="workbench">
-        <Palette capabilities={project.capabilities} canAddPill={selected?.type === "transition"} onAddState={() => addState(freeSpot(document))} onAddPill={addPillToSelected} />
+        <Palette capabilities={project.capabilities} stories={document.states.some((s) => s.itemType === "story")} canAddPill={selected?.type === "transition"} onAddState={() => addState(freeSpot(document))} onAddPill={addPillToSelected} />
         <WorkflowCanvas
           document={document} selected={selected} broken={broken} onSelect={setSelection} onMove={(moves) => edit({ type: "move-states", moves })} onConnect={connect} onDelete={requestDelete}
           onDropTool={(data, at, transitionId) => {

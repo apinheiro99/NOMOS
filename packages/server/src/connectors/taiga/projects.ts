@@ -23,14 +23,38 @@ async function addMembers(taiga: TaigaClient, project: number, { actors }: Proje
 
 /** The Taiga side of a NOMOS project: which projects exist, the statuses of their tasks, and the birth of a new one. */
 export function taigaProjectSource(client: (agent?: string, verify?: boolean) => Promise<TaigaClient>): ProjectSource {
-  const statuses = async (project: string | number): Promise<ConnectorStatus[]> =>
-    ((await (await client()).getAll("/task-statuses", { project })) as (Row & { is_closed: boolean })[]).map((s) => ({ id: String(s.id), name: s.name, closed: s.is_closed }));
+  const statusesOf = (kind: "task" | "userstory") => async (project: string | number): Promise<ConnectorStatus[]> =>
+    ((await (await client()).getAll(`/${kind}-statuses`, { project })) as (Row & { is_closed: boolean })[]).map((s) => ({ id: String(s.id), name: s.name, closed: s.is_closed }));
+  const statuses = statusesOf("task"), storyStatuses = statusesOf("userstory");
+  /** One write of status, owner, comment and blocked state in a Task or a Story. */
+  const write = (kind: "tasks" | "userstories") => async (project: string, item: { id: string; version: number }, { status, owner, comment, isBlocked }: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string) => {
+    // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.
+    const notWritten = (error: Error) => error instanceof Problem ? error
+      : new Problem(502, "connector-unreachable", "Taiga was not reached", `${error.message}. Nothing was written.`);
+    let taiga: TaigaClient;
+    let assigned: { assigned_to?: number } = {};
+    try {
+      taiga = await client(agent, true);
+      if (owner !== undefined) {
+        const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);
+        if (!user) throw Object.assign(new Error(`${owner} is not a member of the project`), { status: 422 });
+        assigned = { assigned_to: user.id };
+      }
+    } catch (error) {
+      throw notWritten(error as Error);
+    }
+    const after = (await taiga.patch(`/${kind}/${item.id}`, { version: item.version, status: Number(status), ...assigned, ...(isBlocked === undefined ? {} : { is_blocked: isBlocked }), ...(comment === undefined ? {} : { comment }) }).catch((error: Error & { cause?: { code?: string } }) => {
+      throw ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(error.cause?.code ?? "") ? notWritten(error) : error;
+    })) as { status: number };
+    if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");
+  };
   return {
     connector: "taiga",
     name: "Taiga",
     check: (login) => new TaigaClient(login).authenticatedUsername(),
     capabilities: ["work_item.read", "work_item.assign", "work_item.comment", "work_item.block", "workflow.status"],
     statuses,
+    storyStatuses,
     async create(name, template): Promise<ConnectorProject> {
       const taiga = await client();
       const { id } = (await taiga.post("/projects", { name, description: name, is_private: true })) as { id: number };
@@ -38,7 +62,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
         const { ok, modules, profile, identity } = await applyTemplate(taiga, id, template, { dryRun: false });
         if (!ok) throw new Error(`the template was not fully applied: ${JSON.stringify({ modules, blockers: profile.blockers, failed: profile.resources.flatMap((r) => r.failed), identity: identity?.kinds.flatMap((k) => k.failed) })}`);
         await addMembers(taiga, id, template);
-        return { id: String(id), name, statuses: await statuses(id) };
+        return { id: String(id), name, statuses: await statuses(id), storyStatuses: await storyStatuses(id) };
       } catch (error) {
         // Nobody has used it yet: leaving half a project behind would only confuse, and repeating the request starts clean.
         await taiga.delete(`/projects/${id}`).catch((e: Error) => process.stderr.write(`nomos taiga: project ${id} was left incomplete: ${e.message}\n`));
@@ -47,34 +71,19 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     },
     async tasks(project) {
       const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; taskboard_order: number; milestone: number | null; user_story: number | null; assigned_to_extra_info: { username: string } | null })[];
-      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version, order: Number(t.taskboard_order) || 0, sprint: t.milestone === null ? null : String(t.milestone), story: t.user_story === null ? null : String(t.user_story) }));
+      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version, order: Number(t.taskboard_order) || 0, sprint: t.milestone === null ? null : String(t.milestone), story: t.user_story == null ? null : String(t.user_story) }));
+    },
+    async stories(project) {
+      const rows = (await (await client()).getAll("/userstories", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
+      return rows.map((u) => ({ id: String(u.id), ref: u.ref, subject: u.subject, status: String(u.status), owner: u.assigned_to_extra_info?.username ?? null, version: u.version }));
     },
     async plan(project) {
       const taiga = await client();
       const [sprints, stories] = await Promise.all([taiga.getAll("/milestones", { project }), taiga.getAll("/userstories", { project })]) as [{ id: number; order: number; closed: boolean }[], { id: number; milestone: number | null; sprint_order: number }[]];
       return { sprints: sprints.map((m) => ({ id: String(m.id), order: m.order, closed: m.closed })), stories: stories.map((u) => ({ id: String(u.id), sprint: u.milestone === null ? null : String(u.milestone), order: Number(u.sprint_order) || 0 })) };
     },
-    async moveTask(project, task, { status, owner, comment, isBlocked }, agent) {
-      // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.
-      const notWritten = (error: Error) => error instanceof Problem ? error
-        : new Problem(502, "connector-unreachable", "Taiga was not reached", `${error.message}. Nothing was written.`);
-      let taiga: TaigaClient;
-      let assigned: { assigned_to?: number } = {};
-      try {
-        taiga = await client(agent, true);
-        if (owner !== undefined) {
-          const user = ((await taiga.getAll("/users", { project })) as { id: number; username: string }[]).find((u) => u.username === owner);
-          if (!user) throw Object.assign(new Error(`${owner} is not a member of the project`), { status: 422 });
-          assigned = { assigned_to: user.id };
-        }
-      } catch (error) {
-        throw notWritten(error as Error);
-      }
-      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned, ...(isBlocked === undefined ? {} : { is_blocked: isBlocked }), ...(comment === undefined ? {} : { comment }) }).catch((error: Error & { cause?: { code?: string } }) => {
-        throw ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(error.cause?.code ?? "") ? notWritten(error) : error;
-      })) as { status: number };
-      if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");
-    },
+    moveTask: write("tasks"),
+    moveStory: write("userstories"),
     async applyTemplate(project, template, options) {
       const { ok, modules, profile, identity } = await applyTemplate(await client(), Number(project), template, options);
       return {

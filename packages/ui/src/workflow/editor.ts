@@ -43,7 +43,7 @@ const withTransitions = (doc: WorkflowDocument, transitions: WorkflowDocument["t
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
     case "add-state":
-      return { ...doc, states: [...doc.states, { id: edit.id, name: freeName(doc.states), initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
+      return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
     case "update-state": {
       // There is one initial State: choosing a new one releases the previous.
       const states = edit.patch.initial ? patchItems(doc.states, (s) => s.id !== edit.id, () => ({ initial: false })) : doc.states;

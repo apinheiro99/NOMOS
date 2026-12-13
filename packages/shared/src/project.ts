@@ -39,7 +39,9 @@ export const Project = z.object({
 export type Project = z.infer<typeof Project>;
 
 /** A project that already exists in the Connector and can be put under NOMOS. */
-export const ConnectorProject = z.object({ id: z.string(), name: z.string(), statuses: z.array(ConnectorStatus) });
+export const ConnectorProject = z.object({ id: z.string(), name: z.string(), statuses: z.array(ConnectorStatus),
+  /** The statuses of its Stories. A project that is only listed does not carry them. */
+  storyStatuses: z.array(ConnectorStatus).optional() });
 export type ConnectorProject = z.infer<typeof ConnectorProject>;
 
 export const NewProject = z.object({

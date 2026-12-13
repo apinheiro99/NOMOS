@@ -18,10 +18,15 @@ export function createAdmission(pool: pg.Pool, workflows: Workflows): Admission 
        WHERE b.connector = $1 AND b.connector_project = $2`, [connector.id, change.project]);
     if (rows.length === 0) return null;
     const { id, name, version } = rows[0];
-    const initial = (await workflows.get(id, version)).document.states.find((s) => s.initial);
+    const { states } = (await workflows.get(id, version)).document;
+    // The status of a Story is governed only when the workflow has States for Stories.
+    if (change.properties.every((p) => p === "story.status") && !states.some((s) => s.itemType === "story")) return null;
+    const initial = states.find((s) => s.initial && s.itemType === "task");
     if (change.bornIn !== undefined && change.bornIn !== null && change.bornIn === initial?.connectorStatus) return null;
 
-    const detail = change.bornIn !== undefined
+    const detail = change.properties.every((p) => p === "story.status")
+      ? `The workflow of "${name}" governs the status of its Stories, so ${tool} cannot change it. NOMOS moves a Story with nomos_execute_transition (item_type story) and takes it to its readiness State by itself when the last Task closes. Other fields can be sent without the status.`
+      : change.bornIn !== undefined
       ? `The workflow of "${name}" starts every Task in ${initial?.name ?? "its initial State"}. Create it there, then move it with nomos_execute_transition.`
       : `The workflow of "${name}" governs the status of its Tasks, so ${tool} cannot change it. Use nomos_execute_transition to move a Task. Other fields can be sent without the status.`;
     const client = await pool.connect();

@@ -39,13 +39,13 @@ export function artifactProblem(model: ArtifactModel, input: ArtifactInput | nul
   return missing.length === 0 ? null : `The artifact ${title} misses: ${missing.join(", ")}.`;
 }
 
-/** The text that goes to the item, and how the next artifacts will refer to it. `written` are the ones the item already has, oldest first. */
-export function writeArtifact(model: ArtifactModel, input: ArtifactInput, move: { id: string; from: string; to: string; author: string; written: readonly WrittenArtifact[] }): { text: string; artifact: WrittenArtifact } {
+/** The text that goes to the item, and how the next artifacts will refer to it. A system artifact has no model or effort: NOMOS claims none for a deterministic fact. `written` are the ones the item already has, oldest first. */
+export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "sections"> & Partial<Pick<ArtifactInput, "model" | "effort">>, move: { id: string; from: string; to: string; author: string; written: readonly WrittenArtifact[] }): { text: string; artifact: WrittenArtifact } {
   const open = move.written.at(-1)?.round ?? 0;
   const round = model.startsRound ? open + 1 : Math.max(open, 1);
   const answered = model.answers.flatMap((id) => move.written.filter((w) => w.modelId === id && w.round === open).slice(-1));
   const header = [
-    `${move.from} → ${move.to}`, `Schema: ${model.name} ${model.version}`, `Artifact: ${move.id}`, `Author: ${move.author}`, `Model: ${input.model}`, `Effort: ${input.effort}`, `Round: ${round}`,
+    `${move.from} → ${move.to}`, `Schema: ${model.name} ${model.version}`, `Artifact: ${move.id}`, `Author: ${move.author}`, ...(input.model === undefined ? [] : [`Model: ${input.model}`, `Effort: ${input.effort}`]), `Round: ${round}`,
     ...answered.map((w) => `${w.name}: ${w.id}`),
   ];
   return {

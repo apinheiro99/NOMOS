@@ -4,6 +4,7 @@ import test from "node:test";
 import type pg from "pg";
 import { DEFAULT_TEMPLATE, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
+import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
 import { migrate } from "../dist/db/migrate.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
@@ -27,11 +28,12 @@ async function governed(pool: pg.Pool) {
   const client = { ...taiga, patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
   const real = taigaProjectSource(async () => client);
   const state = { writes: 0, move: real.moveTask };
-  const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); } };
+  const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); }, moveStory: async (...args: Parameters<typeof real.moveStory>) => { state.writes++; return real.moveStory(...args); } };
   const use = createUseCases(pool, source);
   const { id } = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
   await use.activations.activate(id, 1, 1, "a", "test");
   const status = (name: string) => tables["task-statuses"].find((s) => s.name === name)!.id;
+  const storyStatus = (name: string) => tables["userstory-statuses"].find((s) => s.name === name)!.id;
   tables.users = [{ id: 7, username: "owner", project: tables.projects[0].id }];
   tables.tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: status("To Do"), assigned_to_extra_info: ref < 3 ? { username: "owner" } : null }));
   const stateOf = (ref: number) => tables["task-statuses"].find((s) => s.id === Number(tables.tasks[ref - 1]?.status))?.name;
@@ -45,7 +47,7 @@ async function governed(pool: pg.Pool) {
     return send(item, to, k, model ? fill(model) : undefined, executions);
   };
   const open = async () => (await pool.query("SELECT status FROM transition_executions ORDER BY id")).rows.map((r) => r.status);
-  return { id, use, source, real, state, tables, status, stateOf, move, send, open, patches };
+  return { id, use, source, real, state, tables, status, storyStatus, client, stateOf, move, send, open, patches };
 }
 
 test("a move is written once, and what the workflow forbids is never written", needsDatabase, () => withDatabase(async (pool) => {
@@ -298,7 +300,7 @@ test("a write settled later keeps its artifact and counts for the next round", n
 }));
 
 test("the next work item is read from the live board order: FIRST and LAST differ, a reorder counts at once, a full limit selects nothing, and a failed read is not hidden", needsDatabase, () => withDatabase(async (pool) => {
-  const { id, use, state, tables, source, move } = await governed(pool);
+  const { id, use, state, tables, source, storyStatus, move } = await governed(pool);
   const call = await mcpCaller(use, "Claude");
   const next = () => call("nomos_next_work_item", { project_id: id });
   const board = (...orders: number[]) => orders.forEach((order, i) => { tables.tasks[i].taskboard_order = order; });
@@ -307,7 +309,8 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
   const pid = tables.projects[0].id;
   // Sprint 1 is open and first, Sprint 2 is open and later, Sprint 3 is closed. Story 11 (position 2) and Story 12 (position 1) are in Sprint 1.
   tables.milestones = [{ id: 1, project: pid, order: 1, closed: false }, { id: 2, project: pid, order: 2, closed: false }, { id: 3, project: pid, order: 0, closed: true }];
-  tables.userstories = [{ id: 11, project: pid, milestone: 1, sprint_order: 2 }, { id: 12, project: pid, milestone: 1, sprint_order: 1 }, { id: 21, project: pid, milestone: 2, sprint_order: 1 }];
+  const started = storyStatus("In Progress");
+  tables.userstories = [{ id: 11, project: pid, milestone: 1, sprint_order: 2, status: started }, { id: 12, project: pid, milestone: 1, sprint_order: 1, status: started }, { id: 21, project: pid, milestone: 2, sprint_order: 1, status: started }];
   const place = (ref: number, milestone: number | null, user_story: number | null) => Object.assign(tables.tasks[ref - 1], { milestone, user_story });
   const plan = (...p: [number | null, number | null][]) => p.forEach(([m, u], i) => place(i + 1, m, u));
   const stories = tables.userstories;
@@ -529,4 +532,115 @@ test("a person moves an item through the HTTP route: identity from the directory
     closed.http.close();
   }
   assert.equal(await counts(), frozen);
+}));
+
+/** The project of `governed` with Story #5 in Ready, holding Tasks #1 and #2 (owned); Task #3 has no Story. */
+async function withStory(pool: pg.Pool) {
+  const world = await governed(pool);
+  const { tables, storyStatus, id, use } = world;
+  const project = tables.projects[0].id;
+  tables.userstories = [{ id: 501, ref: 5, project, subject: "Checkout", version: 1, status: storyStatus("Ready"), milestone: 1, sprint_order: 1 }];
+  tables.tasks.slice(0, 2).forEach((t) => { t.user_story = 501; });
+  const storyIs = () => tables["userstory-statuses"].find((x) => x.id === Number(tables.userstories[0].status))?.name;
+  const moveStory = (to: string, key: string, artifact?: ArtifactInput, actor = "Claude") => use.executions.execute(id, { item: 5, type: "story", to, actor, artifact }, key);
+  /** Takes a Task through the whole way to Done. */
+  const finish = async (ref: number) => { for (const to of ["In Progress", "Validation", "Done"]) assert.equal((await world.move(ref, to)).decision, "ALLOW", `#${ref} to ${to}`); };
+  return { ...world, moveStory, storyIs, finish };
+}
+
+test("a Task cannot start under a Story that has not started, and the Story is started by an explicit move", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, stateOf, move, moveStory, storyStatus, storyIs, patches } = await withStory(pool);
+  const refused = await move(1, "In Progress");
+  assert.equal(refused.decision, "DENY");
+  assert.match(refused.reason, /Story #5 is in Ready and has not started/);
+  assert.equal(state.writes, 0);
+  assert.match((await use.executions.next(id)).reason ?? "", /No Task of an open Sprint|have not started/);
+  assert.equal((await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")?.decision, "DENY");
+
+  // A Task without a Story starts freely.
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
+  assert.equal((await move(3, "In Progress")).decision, "ALLOW");
+  assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
+
+  const started = await moveStory("In Progress", "s1");
+  assert.deepEqual([started.decision, started.itemType, started.from, started.to, storyIs()], ["ALLOW", "story", "Ready", "In Progress", "In Progress"]);
+  assert.equal(patches.at(-1)!.status, storyStatus("In Progress"));
+  assert.equal((await move(1, "In Progress")).decision, "ALLOW");
+  assert.equal(stateOf(1), "In Progress");
+  // The journal tells which kind of item moved.
+  assert.deepEqual((await pool.query("SELECT item_type, item_ref FROM transition_executions WHERE item_type = 'story'")).rows, [{ item_type: "story", item_ref: 5 }]);
+  assert.equal((await use.audit.list(id, { type: "transition" })).items.some((e) => e.summary === "Story #5: Ready → In Progress"), true);
+  await assert.rejects(use.executions.execute(id, { item: 1, type: "story", to: "Done", actor: "Claude" }, "x"), { code: "item-not-found" });
+}));
+
+test("closing the last Task takes the Story to Validation once, in the name of NOMOS, and never to Done", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, stateOf, move, moveStory, storyIs, finish, send, patches } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  assert.equal(storyIs(), "In Progress");
+
+  assert.equal((await move(2, "In Progress")).decision, "ALLOW");
+  assert.equal((await move(2, "Validation")).decision, "ALLOW");
+  const writesBefore = state.writes;
+  const last = await send(2, "Done", "last", fill("validation-approval"));
+  assert.deepEqual([last.decision, last.promotion], ["ALLOW", { item: 5, from: "In Progress", to: "Validation", decision: "ALLOW" }]);
+  assert.equal(storyIs(), "Validation");
+  assert.equal(state.writes, writesBefore + 2);
+
+  // What the Story received: the fact and nothing else, no model, no effort, no acceptance claim.
+  const comment = patches.at(-1)!.comment as string;
+  assert.match(comment, /^In Progress → Validation\nSchema: Story Readiness 1\.0\.0\nArtifact: [\w-]+\nAuthor: NOMOS\nRound: 1\n/);
+  assert.doesNotMatch(comment, /Model:|Effort:/);
+  assert.match(comment, /\*\*Story\*\*\n#5 Checkout/);
+  assert.match(comment, /\*\*Tasks\*\*\n#1 Done\n#2 Done/);
+  const row = (await pool.query("SELECT actor, status, idempotency_key, answer FROM transition_executions WHERE item_type = 'story' AND to_state = 'Validation'")).rows[0];
+  assert.deepEqual([row.actor, row.status, row.idempotency_key], ["NOMOS", "SUCCEEDED", "last:story-readiness"]);
+  assert.match(row.answer.steps[0].detail, /Task #2 moved to Done \(execution \d+\)/);
+  const events = (await use.audit.list(id, { type: "transition" })).items;
+  assert.deepEqual(events.filter((e) => e.actor === "NOMOS").map((e) => [e.summary, e.result]), [["Story #5: In Progress → Validation", "allow"]]);
+  // NOMOS is not an actor of the project.
+  assert.equal((await use.actors.get(id)).actors.some((a) => a.name === "NOMOS"), false);
+
+  // The same request again changes nothing; another Task closing later promotes nothing again.
+  assert.deepEqual(await send(2, "Done", "last", fill("validation-approval")), (await pool.query("SELECT answer FROM transition_executions WHERE idempotency_key = 'last'")).rows[0].answer);
+  assert.equal(state.writes, writesBefore + 2);
+  tables.tasks.push({ id: 1004, ref: 4, version: 1, project: tables.projects[0].id, subject: "Late", status: tables["task-statuses"].find((x) => x.name === "To Do")!.id, assigned_to_extra_info: { username: "owner" }, user_story: 501 });
+  assert.equal((await move(4, "Cancelled")).promotion, undefined);
+  assert.equal(storyIs(), "Validation");
+  assert.equal(stateOf(2), "Done");
+}));
+
+test("a Story with an open Task cannot be approved, and approval is an explicit move with its artifact", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, storyStatus, moveStory, storyIs, finish, move } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  tables.tasks[1].status = tables["task-statuses"].find((x) => x.name === "In Progress")!.id;
+  // Only what the Connector shows counts, so the Story is moved by hand into Validation to ask about the approval.
+  tables.userstories[0].status = storyStatus("Validation");
+  const denied = await moveStory("Done", "a1", fill("validation-approval"));
+  assert.equal(denied.decision, "DENY");
+  assert.match(denied.reason, /still has open Tasks: #2/);
+  assert.equal(storyIs(), "Validation");
+  assert.equal((await use.executions.transitions(id, { item: 5, type: "story", actor: "Claude" })).transitions.find((t) => t.to === "Done")?.decision, "DENY");
+
+  tables.tasks[1].status = tables["task-statuses"].find((x) => x.name === "Done")!.id;
+  const writes = state.writes;
+  const noArtifact = await moveStory("Done", "a2");
+  assert.equal(noArtifact.decision, "DENY");
+  assert.match(noArtifact.reason, /Validation Approval/);
+  assert.equal(state.writes, writes);
+  const approved = await moveStory("Done", "a3", fill("validation-approval"));
+  assert.deepEqual([approved.decision, storyIs()], ["ALLOW", "Done"]);
+  assert.equal(approved.promotion, undefined);
+  assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
+}));
+
+test("a direct write of the status of a Story is refused when the workflow governs Stories", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, client, tables } = await withStory(pool);
+  const connector = createTaigaConnector(client);
+  const refusal = await use.admit(connector, "taiga_userstories_update", { id: 501, version: 1, status: 3 });
+  assert.equal(refusal?.code, "governed-property");
+  assert.match(refusal!.message, /governs the status of its Stories/);
+  assert.equal(await use.admit(connector, "taiga_userstories_update", { id: 501, version: 1, subject: "Other" }), null);
+  assert.equal(tables.userstories[0].subject, "Checkout");
 }));

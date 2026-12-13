@@ -28,6 +28,9 @@ export type ConnectorTask = { id: string; ref: number; subject: string; status: 
   /** Sprint and Story of the Task in the Connector, null when it has none. */ sprint: string | null; story: string | null;
   /** Position on the board (taskboard_order): smaller is nearer the top. The Connector owns it, NOMOS never stores it. */ order: number };
 
+/** A Story as the Connector has it now: what NOMOS reads of it to govern it. `version` goes back with the write, like a Task's. */
+export type ConnectorStory = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
+
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
   readonly connector: string;
@@ -37,14 +40,19 @@ export interface ProjectSource {
   /** Projects the Connector account belongs to, with the statuses they have today. */
   list(): Promise<ConnectorProject[]>;
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
+  /** The statuses of the Stories. */
+  storyStatuses(connectorProject: string): Promise<ConnectorStatus[]>;
   /** A new project of the Connector, already like the template. When it fails it leaves nothing behind. */
   create(name: string, template: ProjectTemplate): Promise<ConnectorProject>;
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
+  stories(connectorProject: string): Promise<ConnectorStory[]>;
   plan(connectorProject: string): Promise<ConnectorPlan>;
   /** One write, status, owner, comment and blocked state together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
   moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
+  /** The same write for a Story, with the same guarantees about what a failure proves. */
+  moveStory(connectorProject: string, story: ConnectorStory, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
@@ -85,9 +93,14 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       const { connectorProject } = await this.get(id);
       return ask(() => source.statuses(connectorProject));
     },
+    async liveStoryStatuses(id: string): Promise<ConnectorStatus[]> {
+      const { connectorProject } = await this.get(id);
+      return ask(() => source.storyStatuses(connectorProject));
+    },
 
     livePlan: (connectorProject: string): Promise<ConnectorPlan> => ask(() => source.plan(connectorProject)),
     liveTasks: (connectorProject: string): Promise<ConnectorTask[]> => ask(() => source.tasks(connectorProject)),
+    liveStories: (connectorProject: string): Promise<ConnectorStory[]> => ask(() => source.stories(connectorProject)),
 
     /** Connector projects that are not under NOMOS yet. */
     async available(): Promise<ConnectorProject[]> {
@@ -134,7 +147,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
         if (repeated) return repeated;
         const { template } = await templates.get();
         const created = await ask(() => source.create(name, template));
-        return register(name, key, author, created, templateWorkflow(template, created.statuses), templateDirectory(template, (await account()) ?? "owner"));
+        return register(name, key, author, created, templateWorkflow(template, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"));
       });
     } catch (error) {
       if (error instanceof ProjectLockBusyError) throw new Problem(409, "project-being-created", "Already being created", "This same request is still running. Wait a moment and open Projects.");

@@ -14,6 +14,8 @@ export type Pill = {
   params: readonly PillParam[];
   /** Connector capability the pill needs. */
   requires: string;
+  /** Set when the pill only makes sense for the Transitions of one kind of item. */
+  item?: "story";
 };
 
 /** The project's default actor for the type of the work item. */
@@ -46,6 +48,16 @@ export const PILLS: readonly Pill[] = [
     description: "Only this actor can take the Transition, besides the permission to execute.",
     params: [{ name: "actor", label: "Actor", kind: "actor" }],
     requires: "work_item.read",
+  },
+  {
+    id: "tasks-closed",
+    version: 1,
+    kind: "guard",
+    name: "Tasks Closed",
+    description: "Every Task of the Story must be in a final State. On a Transition that leaves the Story's active State, NOMOS also takes it by itself when the last Task closes.",
+    params: [],
+    requires: "work_item.read",
+    item: "story",
   },
   {
     id: "assign-actor",

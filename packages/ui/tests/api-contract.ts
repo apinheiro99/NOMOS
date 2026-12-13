@@ -136,7 +136,7 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     const created = await api.projects.create({ name: "Born", start: "template", connectorProject: "" }, "key-template");
     const [draft] = await api.workflows.versions(created.id);
     assert.equal(draft.document.states.find((s) => s.initial)?.name, "Queue");
-    assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
+    assert.deepEqual(draft.document.states.filter((s) => s.itemType === "task").map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
   });
 
   test(`${name}: only an uncertain move can be settled, and an unknown event is a 404`, options, async () => {

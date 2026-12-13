@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, ItemType, NewProject, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, GovernedItem, ItemType, NewProject, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -21,6 +21,7 @@ async function answer(work: () => Promise<unknown>) {
 
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
+const governed = GovernedItem.default("task").describe("Whether the number is of a Task or of a Story");
 const acting = z.string().optional().describe("Who you are: name of an agent of the project. Leave it out when you have your own token");
 
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate }: UseCases, caller?: string, agent?: string): void {
@@ -49,12 +50,12 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       owner: z.string().optional().describe("Owner of the item: name of an actor. Leave it out when the item has no owner"), item_type: ItemType.default("task"), version: version.optional().describe("Default: the active version, or the newest if none is active"),
     }, (a) => answer(() => simulate(a.project_id, { from: a.from, to: a.to, actor: a.actor, owner: a.owner, itemType: a.item_type, version: a.version })));
   server.tool("nomos_get_transitions", "Where a Task can go now under the active workflow, and why not when it cannot. Read it before moving: it shows the artifact each destination asks for, with its sections.",
-    { project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), actor: z.string().describe("Who asks: name of an actor of the project") }, (a) => answer(() => executions.transitions(a.project_id, a)));
+    { project_id, item: z.number().int().positive().describe("Task or Story number in the Connector, without #"), actor: z.string().describe("Who asks: name of an actor of the project"), type: governed }, (a) => answer(() => executions.transitions(a.project_id, a)));
   server.tool("nomos_next_work_item", "Which Task to start next: the first or the last one waiting in the order of the Connector board now (the workflow says which), or none when the active limit is full or nothing waits, with the reason. It writes nothing and reserves nothing: move it with nomos_execute_transition.",
     { project_id, actor: acting }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return executions.next(a.project_id); }));
-  server.tool("nomos_execute_transition", "Move a Task to another State. This is the way to change the status of a Task. ALLOW: it moved. DENY: nothing was written; it says why and where the Task can go. UNCERTAIN: the Connector did not answer; do not repeat. When the destination asks for an artifact, it is written as a comment of the Task in the same write. The error busy can be repeated.",
+  server.tool("nomos_execute_transition", "Move a Task or a Story to another State. This is the way to change the status of a Task or a Story. NOMOS itself takes a Story to its readiness State when its last Task closes; closing the Story stays an explicit move. ALLOW: it moved. DENY: nothing was written; it says why and where the Task can go. UNCERTAIN: the Connector did not answer; do not repeat. When the destination asks for an artifact, it is written as a comment of the Task in the same write. The error busy can be repeated.",
     {
-      project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), to: z.string().describe("State you want, by name"), actor: acting,
+      project_id, item: z.number().int().positive().describe("Task or Story number in the Connector, without #"), type: governed, to: z.string().describe("State you want, by name"), actor: acting,
       idempotency_key: z.string().min(1).max(200).describe("New for each move. Repeat the same key only when retrying"),
       artifact: ArtifactInput.optional().describe("The artifact the destination asks for, as nomos_get_transitions shows it"),
     }, (a) => answer(async () => executions.execute(a.project_id, { ...a, actor: (await me(a.project_id, a.actor)).id }, a.idempotency_key, agent)));

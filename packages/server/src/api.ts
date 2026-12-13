@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ArtifactInput } from "@nomos/shared";
+import { ArtifactInput, GovernedItem } from "@nomos/shared";
 import { Problem, parseInput } from "./problem.js";
 import type { UseCases } from "./use-cases.js";
 import { sendJson, sendProblem } from "./web.js";
@@ -32,6 +32,8 @@ function ifMatch(req: IncomingMessage): number {
 }
 
 type Call = { req: IncomingMessage; params: string[] };
+/** What the move is of: a Task unless the request says a Story. */
+const itemType = (type: unknown) => parseInput(GovernedItem.default("task"), type ?? undefined, "type");
 const key = (req: IncomingMessage) => req.headers["idempotency-key"] as string | undefined;
 type Route = [method: string, path: RegExp, status: number, run: (use: UseCases, call: Call) => Promise<unknown>];
 
@@ -78,12 +80,12 @@ const ROUTES: Route[] = [
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
   // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
-  ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id })],
+  ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id, type: itemType(new URL(req.url!, "http://localhost").searchParams.get("type")) })],
   ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {
-    const { to, artifact } = await readBody(req);
+    const { to, artifact, type } = await readBody(req);
     if (typeof to !== "string" || !to.trim()) throw new Problem(422, "invalid-transition", "The move is not valid", "to: send the name of the State you want.");
     const input = artifact === undefined ? undefined : parseInput(ArtifactInput.partial({ model: true, effort: true }), artifact, "artifact");
-    return use.executions.execute(id, { item: Number(item), to, actor: (await use.actors.human(id)).id, artifact: input && { model: HUMAN, effort: HUMAN, ...input } }, key(req));
+    return use.executions.execute(id, { item: Number(item), to, actor: (await use.actors.human(id)).id, artifact: input && { model: HUMAN, effort: HUMAN, ...input }, type: itemType(type) }, key(req));
   }],
   ["POST", /^\/projects\/([^/]+)\/audit-events\/([^/]+)\/resolution$/, 200, async (use, { req, params: [id, eventId] }) => use.executions.resolve(id, eventId, await readBody(req), key(req))],
 ];

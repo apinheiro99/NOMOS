@@ -19,9 +19,10 @@ export function droppedTool(data: DataTransfer): Tool | null {
   return pill ? { kind: "pill", pill } : null;
 }
 
-type Props = { capabilities: readonly string[]; canAddPill: boolean; onAddState: () => void; onAddPill: (pill: Pill) => void };
+/** `stories`: the workflow has States for Stories, so the pills of Stories are offered. */
+type Props = { capabilities: readonly string[]; stories: boolean; canAddPill: boolean; onAddState: () => void; onAddPill: (pill: Pill) => void };
 
-export function Palette({ capabilities, canAddPill, onAddState, onAddPill }: Props) {
+export function Palette({ capabilities, stories, canAddPill, onAddState, onAddPill }: Props) {
   return (
     <section className="palette stack" aria-label="Palette">
       <h2 className="small muted">States</h2>
@@ -30,7 +31,7 @@ export function Palette({ capabilities, canAddPill, onAddState, onAddPill }: Pro
       {(["guard", "effect"] as const).map((kind) => (
         <div key={kind} className="stack">
           <h2 className="small muted">{kind === "guard" ? "Guards" : "Effects"}</h2>
-          {PILLS.filter((p) => p.kind === kind).map((pill) => {
+          {PILLS.filter((p) => p.kind === kind && (p.item === undefined || stories)).map((pill) => {
             const supported = capabilities.includes(pill.requires);
             return (
               <details key={pill.id}>

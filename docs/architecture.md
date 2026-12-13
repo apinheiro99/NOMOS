@@ -1008,6 +1008,16 @@ Não existe saga genérica, compensação genérica, deduplicador externo nem re
 
 Journal é evidência operacional; não substitui o estado real do backend externo.
 
+### 9.1 Story governada pelo mesmo engine
+
+Tasks e Stories são governadas pelo mesmo engine, pelo mesmo journal e pelo mesmo lock de projeto. Não existe segundo engine: o `WorkflowDocument` tem um único conjunto de `states` e `transitions`, e cada State pertence a um tipo (`itemType: task | story`). Uma Transition só liga States do mesmo tipo; cada tipo tem seu próprio State inicial e seu próprio mapeamento para os status do Connector (status de Task e status de Story). `active`, num State de Story, significa "Story iniciada"; só States de Task contam contra `max_active_tasks`.
+
+- **Story Start.** `Ready → In Progress` é um pedido explícito. Antes de uma Task ir de um State não ativo para um ativo, o engine relê a Story pai no Connector e só permite se o State mapeado da Story for `active`. O nome do State não é regra.
+- **Story Readiness Promotion.** Depois do write autoritativo que fecha uma Task (State final), na mesma operação e sob o mesmo lock, o engine relê todas as Tasks da Story no Connector. Se nenhuma estiver aberta e a Story estiver num State `active`, ele a move para o State de prontidão: o destino da Transition que sai do State ativo com o guard `tasks-closed`. A promoção nunca leva a Story a um State final. Se não houver exatamente um destino, não promove.
+- **Identidade e evidência.** A promoção é um movimento interno assinado pelo ator de sistema `NOMOS`, que não é ator do projeto, não é selecionável e não concede permissão a ninguém. O journal guarda a execução da Task que a causou. O artifact `Story Readiness` é determinístico: afirma apenas a Story e as Tasks fechadas, sem model, effort nem evidência de teste ou aceite.
+- **Story Validation Approval.** `Validation → Done` é um pedido explícito de um ator autorizado, com o artifact normal. O guard `tasks-closed` nega a aprovação enquanto houver Task aberta.
+- **Escrita direta.** Com States de Story no workflow ativo, `taiga_userstories_update` não altera mais o status da Story (admission); o status só muda por `nomos_execute_transition` com `type: story`.
+
 ---
 
 ## 10. Concorrência, elegibilidade e consistência

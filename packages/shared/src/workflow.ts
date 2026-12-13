@@ -11,14 +11,20 @@ export const PillUse = z.object({
 });
 export type PillUse = z.infer<typeof PillUse>;
 
+/** What the workflow governs: Tasks and Stories, with one engine. A State and the Transitions between States belong to one of them. */
+export const GovernedItem = z.enum(["task", "story"]);
+export type GovernedItem = z.infer<typeof GovernedItem>;
+
 export const WorkflowState = z.object({
   id: z.string().min(1),
+  /** Documents saved before Stories were governed have only Task States. */
+  itemType: GovernedItem.default("task"),
   name: z.string().trim().min(1).max(60),
   initial: z.boolean(),
   terminal: z.boolean(),
-  /** Counts against `settings.maxActiveTasks`. */
+  /** A Task: counts against `settings.maxActiveTasks`. A Story: it has started, so its Tasks may start. */
   active: z.boolean(),
-  /** Connector status this State maps to. `null`: the status is created on activation. */
+  /** Connector status (of Tasks or of Stories, by `itemType`) this State maps to. `null`: the status is created on activation. */
   connectorStatus: z.string().nullable(),
   x: z.number(),
   y: z.number(),

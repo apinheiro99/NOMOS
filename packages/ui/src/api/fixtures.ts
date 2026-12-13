@@ -40,7 +40,7 @@ export const AVAILABLE: ConnectorProject[] = [
 ];
 
 const state = (id: string, name: string, x: number, y: number, flags: Partial<WorkflowState> = {}): WorkflowState => ({
-  id, name, x, y, initial: false, terminal: false, active: false, connectorStatus: id, ...flags,
+  id, itemType: "task", name, x, y, initial: false, terminal: false, active: false, connectorStatus: id, ...flags,
 });
 const guard = (id: string): PillUse => ({ id, pill: "owner-required", version: 1, params: {} });
 const assign = (id: string, actor: string): PillUse => ({ id, pill: "assign-actor", version: 1, params: { actor } });

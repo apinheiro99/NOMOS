@@ -56,11 +56,13 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
   const items: Item[] = form[list];
   const put = (next: Item[]) => {
     const ids = new Set(next.map((i) => i.id));
-    const transitions = list === "taskStatuses" ? form.transitions.filter((t) => ids.has(t.from) && ids.has(t.to)) : form.transitions;
-    setForm({ ...form, [list]: next, transitions } as ProjectTemplate);
+    const inside = (t: { from: string; to: string }) => ids.has(t.from) && ids.has(t.to);
+    const transitions = list === "taskStatuses" ? form.transitions.filter(inside) : form.transitions;
+    const storyTransitions = list === "storyStatuses" ? form.storyTransitions.filter(inside) : form.storyTransitions;
+    setForm({ ...form, [list]: next, transitions, storyTransitions } as ProjectTemplate);
   };
   const change = (id: string, patch: Partial<Item>) => put(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-  const add = () => put([...items, { ...items[0], id: newId(), name: "", ...(list === "taskStatuses" ? { active: false, x: 40, y: 560 } : {}), ...("closed" in items[0] ? { closed: false } : {}) }]);
+  const add = () => put([...items, { ...items[0], id: newId(), name: "", ...(list === "taskStatuses" ? { active: false, x: 40, y: 560 } : list === "storyStatuses" ? { active: false, x: 40, y: 1080 } : {}), ...("closed" in items[0] ? { closed: false } : {}) }]);
   const name = (id: string) => form.taskStatuses.find((s) => s.id === id)?.name ?? id;
   const submit = (e: FormEvent) => {
     e.preventDefault();

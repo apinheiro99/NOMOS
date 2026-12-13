@@ -57,7 +57,7 @@ test("Actor Required and Set Blocked: valid and invalid params, a reserved Trans
   assert.deepEqual(errors((t) => ({ ...t, effects: [{ ...t.effects[1], params: {} }] })), ["pill-params"]);
   assert.deepEqual(errors((t) => ({ ...t, guards: [{ ...t.guards[1], params: { actor: "" } }, t.guards[2]] })), ["pill-params"]);
   assert.deepEqual(errors((t) => ({ ...t, guards: [{ ...t.guards[1], params: { actor: "nobody" } }, t.guards[2]] })), ["actor-unknown"]);
-  assert.deepEqual(errors((t) => t, { ...context, capabilities: context.capabilities.filter((c) => c !== "work_item.block") }), ["capability-missing", "capability-missing"]);
+  assert.deepEqual(errors((t) => t, { ...context, capabilities: context.capabilities.filter((c) => c !== "work_item.block") }), ["capability-missing", "capability-missing", "capability-missing", "capability-missing"]);
   // Only the configured actor passes, even with permission to execute.
   const ask = (actorId: string, artifact?: Parameters<typeof simulate>[2]["artifact"]) => simulate(document, directory, { stateId: "human-decision", toId: "validation", ownerId: "owner", actorId, itemType: "task", artifact });
   assert.equal(ask("claude").decision, "DENY");
@@ -71,4 +71,23 @@ test("Actor Required and Set Blocked: valid and invalid params, a reserved Trans
   const old = { ...DEFAULT_TEMPLATE, transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, actor: undefined, blocked: undefined })) };
   assert.equal(ProjectTemplate.safeParse(old).success, true);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, actor: "nobody" })) }).success, false);
+});
+
+test("the default template governs Stories with the same document: Start, Readiness Promotion and Approval", () => {
+  const storyStatuses = DEFAULT_TEMPLATE.storyStatuses.map((s, i) => ({ id: `s${i}`, name: s.name, closed: s.closed }));
+  const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
+  const document = templateWorkflow(DEFAULT_TEMPLATE, statuses, storyStatuses);
+  const context = { capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) };
+  assert.deepEqual(validateWorkflow(document, context), []);
+  assert.deepEqual(document.states.filter((s) => s.itemType === "story").map((s) => [s.id, s.active]), [["story-ready", false], ["story-in-progress", true], ["story-validation", false], ["story-human-decision", false], ["story-done", false], ["story-cancelled", false]]);
+  const guards = (id: string) => document.transitions.find((t) => t.id === id)!.guards.map((g) => g.pill);
+  assert.deepEqual(guards("story-ready--story-in-progress"), []);
+  assert.deepEqual(guards("story-in-progress--story-validation"), ["tasks-closed", "artifact-required"]);
+  assert.deepEqual(guards("story-validation--story-done"), ["tasks-closed", "artifact-required"]);
+  const ask = (stateId: string, toId: string, openTasks: number[]) => simulate(document, directory, { stateId, toId, actorId: "claude", itemType: "story", ownerId: null, openTasks }).decision;
+  assert.deepEqual([ask("story-validation", "story-done", []), ask("story-validation", "story-done", [3]), ask("story-in-progress", "story-done", [])], ["ALLOW", "DENY", "DENY"]);
+  // A template saved before Stories were governed has no Story transitions and still parses.
+  const old = JSON.parse(JSON.stringify({ ...DEFAULT_TEMPLATE, storyTransitions: undefined, storyStatuses: DEFAULT_TEMPLATE.storyStatuses.map((s) => ({ ...s, x: undefined, y: undefined, active: undefined })) }));
+  assert.deepEqual(ProjectTemplate.parse(old).storyTransitions, []);
+  assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, storyTransitions: [{ ...DEFAULT_TEMPLATE.storyTransitions[0], to: "nowhere" }] }).success, false);
 });

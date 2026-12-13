@@ -12,6 +12,8 @@ export type SimulationInput = {
   actorId: string;
   itemType: ItemType;
   ownerId: string | null;
+  /** Numbers of the Tasks of a Story that are not in a final State. Left out when it is not known: the guard Tasks Closed then only says what it will need. */
+  openTasks?: readonly number[];
   /** What came with the request. Left out when the question is only whether the move exists: the answer then says what it will need. */
   artifact?: ArtifactInput | null;
 };
@@ -53,6 +55,11 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
       if (!required) return deny(pill.name, "The actor this Transition asks for does not belong to this project.");
       if (id !== input.actorId) return deny(pill.name, `Only ${required} can take ${label}.`);
       steps.push({ name: pill.name, outcome: "pass", detail: `${required} takes this Transition.` });
+    } else if (pill?.id === "tasks-closed") {
+      if (input.itemType !== "story") return deny(pill.name, "Only a Story has Tasks to close.");
+      if (input.openTasks === undefined) steps.push({ name: pill.name, outcome: "planned", detail: "Needs every Task of the Story closed." });
+      else if (input.openTasks.length > 0) return deny(pill.name, `The Story still has open Tasks: ${input.openTasks.map((r) => `#${r}`).join(", ")}.`);
+      else steps.push({ name: pill.name, outcome: "pass", detail: "Every Task of the Story is closed." });
     } else if (pill?.id === "artifact-required") {
       const model = requiredArtifact(doc, transition);
       if (!model) return deny(pill.name, "The artifact this Transition asks for does not exist in the workflow.");

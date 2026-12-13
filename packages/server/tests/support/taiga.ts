@@ -11,6 +11,7 @@ export function fakeTaiga() {
     if (state.down) throw new Error("connection refused");
     if (url === "/users/me") return { id: 7 };
     if (url === "/projects" && params?.member === 7) return [{ id: 1, name: "Website" }, { id: 2, name: "Mobile" }];
+    if (url === "/userstory-statuses") return memory.get(url, params);
     if (url === "/task-statuses") return String(params?.project) === "1" ? state.list ?? [{ ...TODO, name: state.todo }, DONE] : String(params?.project) === "2" ? [TODO] : memory.get(url, params);
     throw new Error(`unexpected read ${url}`);
   };

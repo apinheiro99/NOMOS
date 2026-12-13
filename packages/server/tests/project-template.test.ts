@@ -41,7 +41,7 @@ test("a project from the template is born complete in the Connector, with a work
   const project = await use.projects.get(done[0].id);
   const { document } = await use.workflows.get(project.id);
   const directory = await use.actors.get(project.id);
-  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: (await use.projects.liveStatuses(project.id)).map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: (await use.projects.liveStatuses(project.id)).map((s) => s.id), storyStatuses: (await use.projects.liveStoryStatuses(project.id)).map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "robot"));
   assert.equal((await use.activations.activate(project.id, 1, 1, "a", "test")).status, "active");
 }));
@@ -133,14 +133,14 @@ test("a template saved before artifacts existed is completed when read, and noth
   assert.deepEqual(template.transitions.map((t) => t.receiver), ["default", null, null]);
   assert.deepEqual((await pool.query("SELECT template FROM project_template")).rows[0].template, old);
   // Once saved, what was edited is kept.
-  await use.templates.save({ ...template, artifacts: template.artifacts.slice(0, 1), transitions: template.transitions.slice(0, 2).map((t) => ({ ...t, artifact: t.artifact && "implementation-blueprint" })) }, 1);
+  await use.templates.save({ ...template, artifacts: template.artifacts.slice(0, 1), transitions: template.transitions.slice(0, 2).map((t) => ({ ...t, artifact: t.artifact && "implementation-blueprint" })), storyTransitions: [] }, 1);
   assert.equal((await use.templates.get()).template.artifacts.length, 1);
 }));
 
 test("a template saved without receivers gets the default ones only for actors it has, and a receiver outside the actors is refused", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const use = createUseCases(pool, taigaProjectSource(async () => memoryTaiga().client));
-  const old = { ...DEFAULT_TEMPLATE, actors: DEFAULT_TEMPLATE.actors.filter((a) => a.id !== "owner"), transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: undefined, actor: undefined, blocked: undefined })) };
+  const old = { ...DEFAULT_TEMPLATE, storyTransitions: undefined, actors: DEFAULT_TEMPLATE.actors.filter((a) => a.id !== "owner"), transitions: DEFAULT_TEMPLATE.transitions.map((t) => ({ ...t, receiver: undefined, actor: undefined, blocked: undefined })) };
   await pool.query("INSERT INTO project_template (template) VALUES ($1)", [JSON.stringify(old)]);
   const { template } = await use.templates.get();
   assert.equal(template.transitions.find((t) => t.to === "human-decision")?.receiver, null);

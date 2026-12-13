@@ -134,7 +134,8 @@ function TransitionInspector({ document, project, actors, transition, onEdit, on
       </p>
       {(["guard", "effect"] as const).map((kind) => {
         const uses = kind === "guard" ? transition.guards : transition.effects;
-        const addable = PILLS.filter((p) => p.kind === kind && project.capabilities.includes(p.requires) && !uses.some((u) => u.pill === p.id));
+        const kindOfItem = document.states.find((s) => s.id === transition.from)?.itemType;
+        const addable = PILLS.filter((p) => p.kind === kind && project.capabilities.includes(p.requires) && (p.item === undefined || p.item === kindOfItem) && !uses.some((u) => u.pill === p.id));
         return (
           <div key={kind} className="stack">
             <h3 className={kind}>{kind === "guard" ? "Guards" : "Effects"}</h3>

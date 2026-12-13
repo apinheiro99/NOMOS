@@ -77,7 +77,7 @@ function Canvas({ document, selected, broken, onSelect, onMove, onConnect, onDel
       type: "state",
       position: { x: state.x, y: state.y },
       selected: selected?.type === "state" && selected.id === state.id,
-      ariaLabel: `State ${state.name}`,
+      ariaLabel: `${state.itemType === "story" ? "Story State" : "State"} ${state.name}`,
       data: { state, broken: broken.has(state.id) },
     })));
   }, [document.states, selected, broken, setNodes]);
