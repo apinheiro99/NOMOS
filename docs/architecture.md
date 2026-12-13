@@ -1462,6 +1462,15 @@ A implementação deve começar por uma vertical slice pequena: **uma notificaç
 
 ## 14. Defaults e templates
 
+### 14.0 Um único modelo de Workflow e o Workflow padrão
+
+**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.
+
+Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default para novos projetos**. Essa designação é configuração separada da versão imutável: marcar/desmarcar default não altera o documento da versão. Ao criar um projeto pelo default, NOMOS copia o `WorkflowDocument` selecionado para o novo projeto e materializa no Connector as estruturas necessárias.
+
+Alterar o padrão exige criar/editar uma nova versão de Workflow e escolhê-la explicitamente como Default. Projetos existentes **nunca** mudam silenciosamente quando o default muda. Configuração de provisionamento que não é semântica de workflow (por exemplo contas/login de atores quando aplicável) permanece fora do `WorkflowDocument`.
+
+
 Pode existir template oficial, por exemplo "Software Engineering — Agentic".
 
 Template pode trazer:
