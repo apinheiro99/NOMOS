@@ -3,15 +3,40 @@
  "dispositions": [
   {
    "kind": "renamed",
-   "reason": "The governed workflow now lives in NOMOS tools: read the transitions and the workflow, execute a transition with its typed artifact, ask and answer a Request or Human Decision as transitions.",
+   "reason": "Legacy taiga_workflow_transition (tools.ts, entity task/userstory/epic, typed artifact, comment path, merge_context signing). nomos_execute_transition (executions.ts) carries the Task move: transition table, actor permission, owner, typed artifact written in the same write, assignee by receiver. Not carried: Story and Epic transitions (Story: card 28; Epic status stays a plain CRUD update), the free comment path, the Ed25519 merge authorization (obsolete, card 51).",
    "to": {
-    "taiga_task_workflow_state": "nomos_get_transitions",
-    "taiga_workflow_template": "nomos_get_workflow",
-    "taiga_workflow_transition": "nomos_execute_transition",
-    "taiga_workflow_request_create": "nomos_execute_transition",
-    "taiga_workflow_request_answer": "nomos_execute_transition",
-    "taiga_human_decision_resolve": "nomos_execute_transition"
+    "taiga_workflow_transition": "nomos_execute_transition"
    }
+  },
+  {
+   "kind": "renamed",
+   "reason": "Legacy taiga_workflow_request_create / _answer (tools.ts) wrote stand-alone Request and Response comments with ids R-ref-n, blocking flag, addressee check and partial answers, without moving the Task. In NOMOS a Request is the status: In Progress to Request with the Workflow Request artifact, back to In Progress with the Request Resume artifact (template.ts), permission and owner by the transition. Not carried: requests that leave status and owner unchanged, request ids, the blocking flag, partial answers, addressing PO or GPT-to-Claude without a move. A plain question is a Task comment (taiga_task_comment_create).",
+   "to": {
+    "taiga_workflow_request_create": "nomos_execute_transition",
+    "taiga_workflow_request_answer": "nomos_execute_transition"
+   }
+  },
+  {
+   "kind": "renamed",
+   "reason": "Legacy taiga_task_workflow_state (tools.ts) was a read model: status, owner, allowed and denied actions for the caller, blueprint and round, open requests, human decision view. nomos_get_transitions (executions.ts) returns state, owner, workflow version, and per destination ALLOW or DENY with reason and the artifact with its sections. Not carried: current blueprint and round, the list of open requests, the human decision view, model telemetry, the free-comment flag.",
+   "to": {
+    "taiga_task_workflow_state": "nomos_get_transitions"
+   }
+  },
+  {
+   "kind": "renamed",
+   "reason": "Legacy taiga_workflow_template (tools.ts, templates.ts) listed the Markdown artifact templates, their versions, raw text or parsed fields. nomos_get_workflow returns the workflow document of a project with its artifact models (name, version, sections). Not carried: several versions of one artifact, the raw Markdown, the parsed field kinds.",
+   "to": {
+    "taiga_workflow_template": "nomos_get_workflow"
+   }
+  },
+  {
+   "kind": "deferred",
+   "card": 57,
+   "reason": "Legacy taiga_human_decision_resolve (tools.ts) recorded a Human Decision Resolution that cites the latest request, cleared is_blocked and named the next status. In the template the moves into and out of Human Decision carry no artifact, so the record and the unblock are lost. Real gap, card 57.",
+   "tools": [
+    "taiga_human_decision_resolve"
+   ]
   },
   {
    "kind": "renamed",
@@ -37,7 +62,7 @@
   },
   {
    "kind": "obsolete",
-   "reason": "Legacy server policy report. Workflow, owners and limits are read through nomos_get_workflow and nomos_info.",
+   "reason": "Legacy taiga_governance_status (governance.ts) only reported a global ON/OFF file switch of the legacy server. NOMOS has no global switch: admission always applies, and the workflow in force is per project (nomos_get_workflow). Not carried: the switch itself, removed on purpose.",
    "tools": [
     "taiga_governance_status"
    ]
