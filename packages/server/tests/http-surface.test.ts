@@ -62,6 +62,23 @@ test("probes answer anyone and report the build; the UI and the API answer only 
   assert.equal((await fetch(allowed)).status, 200);
 });
 
+test("OAuth protected-resource discovery is a 404 from any network; everything else stays gated and /mcp auth is unchanged", async () => {
+  const withDb = { DATABASE_URL: "postgres://placeholder/none" };
+  const discovery = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"];
+  for (const env of [{ ...EXTERNAL, ...withDb }, { ...EXTERNAL, ...withDb, NOMOS_ADMIN_ALLOW_FROM: "127.0.0.1" }]) {
+    const base = await start(env);
+    for (const p of discovery) assert.equal((await fetch(base + p)).status, 404, p);
+  }
+  const outside = await start({ ...EXTERNAL, ...withDb });
+  for (const p of ["/", "/api/v1/projects", "/.well-known/oauth-authorization-server", "/.well-known/other", "/.well-known/oauth-protected-resource/other"]) {
+    assert.equal((await fetch(outside + p)).status, 403, p);
+  }
+  assert.equal((await fetch(`${outside}/mcp`, initialize)).status, 401);
+  assert.equal((await fetch(`${outside}/mcp`, { ...initialize, headers: { ...initialize.headers, authorization: "Bearer wrong" } })).status, 401);
+  const local = await start({});
+  assert.equal((await fetch(`${local}/mcp`, initialize)).status, 200);
+});
+
 test("the UI is served with a strict policy and nothing outside it is reachable", async () => {
   const base = await start({});
   const index = await fetch(base);

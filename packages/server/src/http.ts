@@ -123,6 +123,9 @@ export function startNomosHttpServer(
     }
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
+    // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
+    if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");
+
     // Everything else is for people: only listed networks, judged by the socket address (forwarding headers can be forged).
     if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
     if (pathname.startsWith("/api/v1/")) {
