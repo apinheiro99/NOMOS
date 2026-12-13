@@ -1470,6 +1470,10 @@ Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default 
 
 Alterar o padrão exige criar/editar uma nova versão de Workflow e escolhê-la explicitamente como Default. Projetos existentes **nunca** mudam silenciosamente quando o default muda. Configuração de provisionamento que não é semântica de workflow (por exemplo contas/login de atores quando aplicável) permanece fora do `WorkflowDocument`.
 
+Para **Tasks e Stories governadas**, a coluna/status do Connector também tem um único dono: o `State` do Workflow. Nome, ordem, terminal/active, posição no grafo e metadata visual necessária à materialização (incluindo cor) pertencem ao State. `connectorStatus` é apenas o binding específico do projeto depois que a coluna existe no Connector; nunca é uma segunda definição. Ao criar projeto a partir do Workflow default, NOMOS materializa/mapeia as colunas de Task/Story a partir desses States. Não existe lista paralela editável de Task/Story statuses em Project Template.
+
+Defaults de provisionamento que ainda não são governados por Workflow — por exemplo módulos, Epic/Issue statuses, tipos, prioridades e severidades — podem permanecer fora dele até existir caso real para trazê-los ao grafo.
+
 
 Pode existir template oficial, por exemplo "Software Engineering — Agentic".
 
