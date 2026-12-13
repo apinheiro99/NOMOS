@@ -21,8 +21,12 @@ export interface TemplateReport {
   failures: string[];
 }
 
+/** The Sprint plan as the Connector shows it now. Only the selection of the next work item reads it. */
+export type ConnectorPlan = { sprints: { id: string; order: number; closed: boolean }[]; stories: { id: string; sprint: string | null; order: number }[] };
 /** A Task as the Connector has it now. `version` goes back with the write, so a change made meanwhile makes it fail. */
-export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
+export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number;
+  /** Sprint and Story of the Task in the Connector, null when it has none. */ sprint: string | null; story: string | null;
+  /** Position on the board (taskboard_order): smaller is nearer the top. The Connector owns it, NOMOS never stores it. */ order: number };
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
@@ -38,6 +42,7 @@ export interface ProjectSource {
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
+  plan(connectorProject: string): Promise<ConnectorPlan>;
   /** One write, status and owner together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
   moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string }, agent?: string): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
@@ -81,6 +86,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       return ask(() => source.statuses(connectorProject));
     },
 
+    livePlan: (connectorProject: string): Promise<ConnectorPlan> => ask(() => source.plan(connectorProject)),
     liveTasks: (connectorProject: string): Promise<ConnectorTask[]> => ask(() => source.tasks(connectorProject)),
 
     /** Connector projects that are not under NOMOS yet. */

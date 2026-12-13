@@ -50,6 +50,8 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     }, (a) => answer(() => simulate(a.project_id, { from: a.from, to: a.to, actor: a.actor, owner: a.owner, itemType: a.item_type, version: a.version })));
   server.tool("nomos_get_transitions", "Where a Task can go now under the active workflow, and why not when it cannot. Read it before moving: it shows the artifact each destination asks for, with its sections.",
     { project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), actor: z.string().describe("Who asks: name of an actor of the project") }, (a) => answer(() => executions.transitions(a.project_id, a)));
+  server.tool("nomos_next_work_item", "Which Task to start next: the first or the last one waiting in the order of the Connector board now (the workflow says which), or none when the active limit is full or nothing waits, with the reason. It writes nothing and reserves nothing: move it with nomos_execute_transition.",
+    { project_id, actor: acting }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return executions.next(a.project_id); }));
   server.tool("nomos_execute_transition", "Move a Task to another State. This is the way to change the status of a Task. ALLOW: it moved. DENY: nothing was written; it says why and where the Task can go. UNCERTAIN: the Connector did not answer; do not repeat. When the destination asks for an artifact, it is written as a comment of the Task in the same write. The error busy can be repeated.",
     {
       project_id, item: z.number().int().positive().describe("Task number in the Connector, without #"), to: z.string().describe("State you want, by name"), actor: acting,

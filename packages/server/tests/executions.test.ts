@@ -159,7 +159,7 @@ test("a person settles an uncertain move once, and never by writing in the Conne
 }));
 
 test("what failed before the PATCH is a refusal, what may have reached Taiga is not", async () => {
-  const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1 };
+  const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1, order: 1, sprint: null, story: null };
   const move = (client: object) => taigaProjectSource(async () => client as never).moveTask("1", task, { status: "2", owner: "owner" }, undefined);
   const down = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   await assert.rejects(move({ getAll: async () => { throw new DOMException("timeout", "TimeoutError"); } }), { code: "connector-unreachable" });
@@ -292,4 +292,77 @@ test("a write settled later keeps its artifact and counts for the next round", n
   assert.deepEqual(await open(), ["SUCCEEDED", "SUCCEEDED"]);
   assert.equal(stateOf(1), "Validation");
   assert.match(patches[1].comment as string, new RegExp(`Round: 1\nImplementation Blueprint: ${artifact.id}\n`));
+}));
+
+test("the next work item is read from the live board order: FIRST and LAST differ, a reorder counts at once, a full limit selects nothing, and a failed read is not hidden", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, source, move } = await governed(pool);
+  const call = await mcpCaller(use, "Claude");
+  const next = () => call("nomos_next_work_item", { project_id: id });
+  const board = (...orders: number[]) => orders.forEach((order, i) => { tables.tasks[i].taskboard_order = order; });
+  const rows = async () => (await pool.query("SELECT (SELECT count(*) FROM transition_executions) AS e, (SELECT count(*) FROM audit_events) AS a")).rows[0];
+  const before = await rows();
+  const pid = tables.projects[0].id;
+  // Sprint 1 is open and first, Sprint 2 is open and later, Sprint 3 is closed. Story 11 (position 2) and Story 12 (position 1) are in Sprint 1.
+  tables.milestones = [{ id: 1, project: pid, order: 1, closed: false }, { id: 2, project: pid, order: 2, closed: false }, { id: 3, project: pid, order: 0, closed: true }];
+  tables.userstories = [{ id: 11, project: pid, milestone: 1, sprint_order: 2 }, { id: 12, project: pid, milestone: 1, sprint_order: 1 }, { id: 21, project: pid, milestone: 2, sprint_order: 1 }];
+  const place = (ref: number, milestone: number | null, user_story: number | null) => Object.assign(tables.tasks[ref - 1], { milestone, user_story });
+  const plan = (...p: [number | null, number | null][]) => p.forEach(([m, u], i) => place(i + 1, m, u));
+  const stories = tables.userstories;
+
+  // All three Tasks in Story 11 of Sprint 1: the board order is taskboard_order, not the Task number: #2 is on top.
+  plan([1, 11], [1, 11], [1, 11]);
+  board(30, 10, 20);
+  const first = await next();
+  assert.deepEqual([first.item, first.policy, first.eligible], [2, "FIRST", [2, 3, 1]]);
+  // A reorder in the Connector is honored by the very next read.
+  board(30, 10, 5);
+  assert.equal((await next()).item, 3);
+  // Same position: the lower Task number comes first, always.
+  board(5, 10, 5);
+  assert.deepEqual((await next()).eligible, [1, 3, 2]);
+
+  // A Story earlier in the Sprint wins over a Task higher on the board: #3 moves to Story 12 (position 1).
+  plan([1, 11], [1, 11], [1, 12]);
+  board(30, 10, 99);
+  assert.deepEqual((await next()).eligible, [3, 2, 1]);
+  // Reorder the Stories in the Connector: the very next read follows.
+  stories[0].sprint_order = 0;
+  assert.deepEqual((await next()).eligible, [2, 1, 3]);
+  stories[0].sprint_order = 2;
+  // A Task of a later Sprint never outranks the open Sprint, even with a smaller board position.
+  plan([1, 11], [2, 21], [1, 11]);
+  board(30, 1, 40);
+  assert.deepEqual((await next()).eligible, [1, 3, 2]);
+  // No Sprint, or a closed Sprint, is not eligible; a Task with no Story follows the Stories of its Sprint.
+  plan([null, null], [3, null], [1, null]);
+  assert.deepEqual((await next()).eligible, [3]);
+  plan([1, null], [1, 11], [1, 12]);
+  assert.deepEqual((await next()).eligible, [3, 2, 1]);
+  plan([1, 11], [1, 11], [1, 11]);
+  board(5, 10, 5);
+
+  // LAST over the same ordered set picks the other end.
+  const draft = await call("nomos_create_draft", { project_id: id });
+  const saved = await use.workflows.saveDraft(id, draft.number, { ...draft.document, settings: { ...draft.document.settings, taskSelection: "LAST" } }, draft.revision, "test");
+  await use.activations.activate(id, draft.number, saved.revision, "last", "test");
+  const last = await next();
+  assert.deepEqual([last.item, last.policy, last.eligible], [2, "LAST", [1, 3, 2]]);
+  assert.equal(state.writes, 0);
+
+  // The limit is full while #1 is active: nothing is selected, and it says why.
+  await move(1, "in progress");
+  const full = await next();
+  assert.equal(full.item, null);
+  assert.match(full.reason, /limit of 1 active Task is full: #1/);
+  // A Task that is not waiting (here #1, active) is never offered: free the limit and #1 stays out.
+  tables.tasks[0].status = tables["task-statuses"].find((s: { name: string }) => s.name === "Done")!.id;
+  assert.deepEqual((await next()).eligible, [3, 2]);
+
+  // A failed read of the Connector is the answer, never an older selection.
+  const broken = createUseCases(pool, { ...source, tasks: async () => { throw new Error("down"); } });
+  assert.equal((await (await mcpCaller(broken, "Claude"))("nomos_next_work_item", { project_id: id })).code, "connector-unavailable");
+  assert.equal((await (await mcpCaller(use, "Stranger"))("nomos_next_work_item", { project_id: id })).code, "unknown-actor");
+  // Selection wrote nothing in the Connector and nothing in NOMOS (the one move above is the only row).
+  const after = await rows();
+  assert.deepEqual([Number(after.e) - Number(before.e), Number(after.a) - Number(before.a) > 0], [1, true]);
 }));

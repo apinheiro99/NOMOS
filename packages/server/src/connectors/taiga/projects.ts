@@ -46,8 +46,13 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       }
     },
     async tasks(project) {
-      const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
-      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version }));
+      const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; taskboard_order: number; milestone: number | null; user_story: number | null; assigned_to_extra_info: { username: string } | null })[];
+      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version, order: Number(t.taskboard_order) || 0, sprint: t.milestone === null ? null : String(t.milestone), story: t.user_story === null ? null : String(t.user_story) }));
+    },
+    async plan(project) {
+      const taiga = await client();
+      const [sprints, stories] = await Promise.all([taiga.getAll("/milestones", { project }), taiga.getAll("/userstories", { project })]) as [{ id: number; order: number; closed: boolean }[], { id: number; milestone: number | null; sprint_order: number }[]];
+      return { sprints: sprints.map((m) => ({ id: String(m.id), order: m.order, closed: m.closed })), stories: stories.map((u) => ({ id: String(u.id), sprint: u.milestone === null ? null : String(u.milestone), order: Number(u.sprint_order) || 0 })) };
     },
     async moveTask(project, task, { status, owner, comment }, agent) {
       // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.
