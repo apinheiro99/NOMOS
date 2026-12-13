@@ -45,7 +45,7 @@ after(() => {
   if (containers.length > 0) docker("rm", "-f", ...containers);
   for (const network of docker("network", "ls", "-q", "--filter", `label=com.docker.compose.project=${stack}`).split("\n").filter(Boolean)) docker("network", "rm", network);
   // The database files belong to the container's postgres user.
-  docker("run", "--rm", "-v", `${root}:/rehearsal`, "node:24-bookworm-slim", "sh", "-c", "rm -rf /rehearsal/*");
+  docker("run", "--rm", "-v", `${root}:/rehearsal`, "node:26-bookworm-slim", "sh", "-c", "rm -rf /rehearsal/*");
   const images = docker("image", "ls", "-q", `${stack}-server`).split("\n").filter(Boolean);
   if (images.length > 0) docker("image", "rm", "-f", ...images);
   rmSync(root, { recursive: true, force: true });

@@ -5,7 +5,7 @@
 # GitLab requirement: allow CI_JOB_TOKEN to push to this same repository.
 # GitHub publication: after a green default-branch pipeline, "Publish GitHub" pushes the exact tested commit and its green tag using
 # host-local private credentials (NOMOS_PRIVATE_PATH, a checkout of nomos-private); nothing secret is tracked here.
-image: node:24-bookworm
+image: node:26-bookworm
 
 stages:
   - validate
@@ -131,7 +131,7 @@ default:
 
 .ci-tag:
   stage: tag
-  image: node:24-bookworm
+  image: node:26-bookworm
   interruptible: false
   variables:
     GIT_DEPTH: "0"

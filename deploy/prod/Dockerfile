@@ -1,6 +1,6 @@
 # The server image only wraps a verified release (scripts/release.ts): nothing is compiled or installed here. deploy/prod/build-image.ts prepares
 # the context. The base is pinned by digest so that staging and production build the same image.
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 ARG NOMOS_BUILD
 ARG NOMOS_BUILD_COMMIT
 LABEL org.opencontainers.image.title="NOMOS" \
