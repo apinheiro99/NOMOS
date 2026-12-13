@@ -46,8 +46,8 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       }
     },
     async tasks(project) {
-      const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; assigned_to_extra_info: { username: string } | null })[];
-      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version }));
+      const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; taskboard_order: number; assigned_to_extra_info: { username: string } | null })[];
+      return rows.map((t) => ({ id: String(t.id), ref: t.ref, subject: t.subject, status: String(t.status), owner: t.assigned_to_extra_info?.username ?? null, version: t.version, order: Number(t.taskboard_order) || 0 }));
     },
     async moveTask(project, task, { status, owner, comment }, agent) {
       // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.

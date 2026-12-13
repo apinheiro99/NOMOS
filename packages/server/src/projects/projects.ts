@@ -22,7 +22,8 @@ export interface TemplateReport {
 }
 
 /** A Task as the Connector has it now. `version` goes back with the write, so a change made meanwhile makes it fail. */
-export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
+export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number;
+  /** Position on the board (taskboard_order): smaller is nearer the top. The Connector owns it, NOMOS never stores it. */ order: number };
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {

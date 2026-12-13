@@ -159,7 +159,7 @@ test("a person settles an uncertain move once, and never by writing in the Conne
 }));
 
 test("what failed before the PATCH is a refusal, what may have reached Taiga is not", async () => {
-  const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1 };
+  const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1, order: 1 };
   const move = (client: object) => taigaProjectSource(async () => client as never).moveTask("1", task, { status: "2", owner: "owner" }, undefined);
   const down = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   await assert.rejects(move({ getAll: async () => { throw new DOMException("timeout", "TimeoutError"); } }), { code: "connector-unreachable" });
@@ -292,4 +292,49 @@ test("a write settled later keeps its artifact and counts for the next round", n
   assert.deepEqual(await open(), ["SUCCEEDED", "SUCCEEDED"]);
   assert.equal(stateOf(1), "Validation");
   assert.match(patches[1].comment as string, new RegExp(`Round: 1\nImplementation Blueprint: ${artifact.id}\n`));
+}));
+
+test("the next work item is read from the live board order: FIRST and LAST differ, a reorder counts at once, a full limit selects nothing, and a failed read is not hidden", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, source, move } = await governed(pool);
+  const call = await mcpCaller(use, "Claude");
+  const next = () => call("nomos_next_work_item", { project_id: id });
+  const board = (...orders: number[]) => orders.forEach((order, i) => { tables.tasks[i].taskboard_order = order; });
+  const rows = async () => (await pool.query("SELECT (SELECT count(*) FROM transition_executions) AS e, (SELECT count(*) FROM audit_events) AS a")).rows[0];
+  const before = await rows();
+
+  // The board order is taskboard_order, not the Task number: #2 is on top.
+  board(30, 10, 20);
+  const first = await next();
+  assert.deepEqual([first.item, first.policy, first.eligible], [2, "FIRST", [2, 3, 1]]);
+  // A reorder in the Connector is honored by the very next read.
+  board(30, 10, 5);
+  assert.equal((await next()).item, 3);
+  // Same position: the lower Task number comes first, always.
+  board(5, 10, 5);
+  assert.deepEqual((await next()).eligible, [1, 3, 2]);
+
+  // LAST over the same ordered set picks the other end.
+  const draft = await call("nomos_create_draft", { project_id: id });
+  const saved = await use.workflows.saveDraft(id, draft.number, { ...draft.document, settings: { ...draft.document.settings, taskSelection: "LAST" } }, draft.revision, "test");
+  await use.activations.activate(id, draft.number, saved.revision, "last", "test");
+  const last = await next();
+  assert.deepEqual([last.item, last.policy, last.eligible], [2, "LAST", [1, 3, 2]]);
+  assert.equal(state.writes, 0);
+
+  // The limit is full while #1 is active: nothing is selected, and it says why.
+  await move(1, "in progress");
+  const full = await next();
+  assert.equal(full.item, null);
+  assert.match(full.reason, /limit of 1 active Task is full: #1/);
+  // A Task that is not waiting (here #1, active) is never offered: free the limit and #1 stays out.
+  tables.tasks[0].status = tables["task-statuses"].find((s: { name: string }) => s.name === "Done")!.id;
+  assert.deepEqual((await next()).eligible, [3, 2]);
+
+  // A failed read of the Connector is the answer, never an older selection.
+  const broken = createUseCases(pool, { ...source, tasks: async () => { throw new Error("down"); } });
+  assert.equal((await (await mcpCaller(broken, "Claude"))("nomos_next_work_item", { project_id: id })).code, "connector-unavailable");
+  assert.equal((await (await mcpCaller(use, "Stranger"))("nomos_next_work_item", { project_id: id })).code, "unknown-actor");
+  // Selection wrote nothing in the Connector and nothing in NOMOS (the one move above is the only row).
+  const after = await rows();
+  assert.deepEqual([Number(after.e) - Number(before.e), Number(after.a) - Number(before.a) > 0], [1, true]);
 }));
