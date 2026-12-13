@@ -1,4 +1,4 @@
-// The deploy transaction. It runs ON the target host (scripts/git-ci/remote-deploy.ts brings it there) and needs only Node 24 and Docker Compose.
+// The deploy transaction. It runs ON the target host (scripts/git-ci/remote-deploy.ts brings it there) and needs only Node 26 and Docker Compose.
 //   node deploy/prod/deploy.ts deploy   --release <dir> --order <pipeline iid> --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   node deploy/prod/deploy.ts rollback --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   both also take: --allowed-hosts <list>  --tunnel on|off (default off)  and, for a rehearsal beside a real stack, --stack <name> --port <n>

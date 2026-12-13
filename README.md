@@ -341,7 +341,7 @@ Live work, order and execution evidence live in the NOMOS project in Taiga; arch
 
 ## Running it
 
-Needs Node 24 or newer.
+Needs Node 26 or newer.
 
 ```bash
 npm ci && npm run build
@@ -384,7 +384,7 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 <details>
 <summary>Setting up a host and GitLab</summary>
 
-A host needs Docker with Compose, Node 24 and a deploy user that can run Docker. Under its deploy root:
+A host needs Docker with Compose, Node 26 and a deploy user that can run Docker. Under its deploy root:
 
 ```text
 nomos-private/.env      mode 600, from .env.example; the only private env file (also the GitHub publication coordinates). Everything that must survive is in nomos-private/: the deploy
