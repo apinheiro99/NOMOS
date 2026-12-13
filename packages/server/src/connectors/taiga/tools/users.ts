@@ -1,17 +1,15 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerUserTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_users_list",
-    "List users. Filter by project.",
-    { project: z.number().optional().describe("Project ID") },
+    "List users. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    { page: pageArg, project: z.number().optional().describe("Project ID") },
     async (params) => {
-      const data = await client.get(
-        "/users",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/users", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

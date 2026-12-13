@@ -1,17 +1,15 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerWebhookTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_webhooks_list",
-    "List webhooks. Filter by project.",
-    { project: z.number().optional().describe("Project ID") },
+    "List webhooks. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    { page: pageArg, project: z.number().optional().describe("Project ID") },
     async (params) => {
-      const data = await client.get(
-        "/webhooks",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/webhooks", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
@@ -99,13 +97,10 @@ export function registerWebhookTools(server: McpServer, client: TaigaClient) {
   // Webhook Logs
   server.tool(
     "taiga_webhooklogs_list",
-    "List webhook logs. Filter by webhook.",
-    { webhook: z.number().optional().describe("Webhook ID") },
+    "List webhook logs. Filter by webhook. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    { page: pageArg, webhook: z.number().optional().describe("Webhook ID") },
     async (params) => {
-      const data = await client.get(
-        "/webhooklogs",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/webhooklogs", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

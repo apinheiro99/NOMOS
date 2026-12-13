@@ -2,21 +2,20 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerEpicTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_epics_list",
-    "List epics. Filter by project.",
+    "List epics. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
     {
+      page: pageArg,
       project: z.number().optional().describe("Project ID"),
       assigned_to: z.number().optional().describe("Assigned user ID"),
       status__is_closed: z.boolean().optional(),
     },
     async (params) => {
-      const data = await client.get(
-        "/epics",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/epics", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

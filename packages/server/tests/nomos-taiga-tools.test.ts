@@ -13,6 +13,9 @@ function fakeClient() {
       calls.push(["GET", path, params]);
       return { ok: true, path, params: params ?? null };
     },
+    async getPage(path, params) {
+      return { data: await this.get(path, params), headers: new Headers(this.pageHeaders ?? {}) };
+    },
     async post(path, body) {
       calls.push(["POST", path, body]);
       return { ok: true, path, body: body ?? null };
@@ -208,5 +211,20 @@ test("milestone close flag is a native Connector update, not legacy merge policy
   const client = await connected(fake);
   await client.callTool({ name: "taiga_milestones_update", arguments: { id: 9, closed: true } });
   assert.deepEqual(fake.calls, [["PATCH", "/milestones/9", { closed: true }]]);
+  await client.close();
+});
+
+test("a list that fits one page answers the plain rows, a cut one says has_more and the next page is asked", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  const short = await client.callTool({ name: "taiga_tasks_list", arguments: { project: 49 } });
+  assert.match(short.content[0].text, /^\{"ok":true/);
+  fake.pageHeaders = { "x-pagination-next": "true" };
+  const cut = JSON.parse((await client.callTool({ name: "taiga_tasks_list", arguments: { project: 49 } })).content[0].text);
+  assert.deepEqual([cut.page, cut.has_more, cut.next_page], [1, true, 2]);
+  fake.pageHeaders = {};
+  const last = JSON.parse((await client.callTool({ name: "taiga_userstories_list", arguments: { project: 49, page: 2 } })).content[0].text);
+  assert.deepEqual([last.page, last.has_more, last.next_page], [2, false, null]);
+  assert.deepEqual(fake.calls.at(-1), ["GET", "/userstories", { project: 49, page: 2 }]);
   await client.close();
 });

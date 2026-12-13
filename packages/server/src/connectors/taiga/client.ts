@@ -106,6 +106,7 @@ export class TaigaClient {
       isMultipart?: boolean;
       allPages?: boolean;
       keep?: readonly string[];
+      onHeaders?: (headers: Headers) => void;
     },
   ): Promise<unknown> {
     const doRequest = async (): Promise<Response> => {
@@ -146,6 +147,8 @@ export class TaigaClient {
       throw Object.assign(safeApiError(`Taiga API error ${res.status} ${method} ${path}`, text), { status: res.status });
     }
 
+    options?.onHeaders?.(res.headers);
+
     // Some Taiga actions (e.g. delete_comment) answer 200 with an empty body.
     const raw = await res.text();
     return raw ? sanitizeResponse(JSON.parse(raw), options?.keep) : null;
@@ -159,6 +162,13 @@ export class TaigaClient {
 
   async get(path: string, params?: Record<string, unknown>): Promise<unknown> {
     return this.request("GET", path, { params });
+  }
+
+  // One page of a list endpoint with Taiga's own pagination headers (the single place the page metadata is read, see tools/pagination.ts).
+  async getPage(path: string, params?: Record<string, unknown>): Promise<{ data: unknown; headers: Headers }> {
+    let headers = new Headers();
+    const data = await this.request("GET", path, { params, onHeaders: (h) => { headers = h; } });
+    return { data, headers };
   }
 
   // An internal read that needs hidden position keys (only taiga_userstory_move_to_backlog reads backlog_order); never returned to callers.

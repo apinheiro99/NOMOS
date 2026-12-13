@@ -2,12 +2,14 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_userstories_list",
-    "List user stories with optional filters.",
+    "List user stories with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
     {
+      page: pageArg,
       project: z.number().optional().describe("Project ID"),
       milestone: z.number().optional().describe("Milestone/Sprint ID"),
       milestone__isnull: z
@@ -29,10 +31,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
       order_by: z.string().optional().describe("Order field"),
     },
     async (params) => {
-      const data = await client.get(
-        "/userstories",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/userstories", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

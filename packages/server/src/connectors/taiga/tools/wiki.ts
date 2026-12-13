@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerWikiTools(server: McpServer, client: TaigaClient) {
   // ── Wiki Pages ──
   server.tool(
     "taiga_wiki_list",
-    "List wiki pages. Filter by project.",
-    { project: z.number().optional().describe("Project ID") },
+    "List wiki pages. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    { page: pageArg, project: z.number().optional().describe("Project ID") },
     async (params) => {
-      const data = await client.get("/wiki", params as Record<string, unknown>);
+      const data = await listPage(client, "/wiki", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
@@ -165,13 +166,10 @@ export function registerWikiTools(server: McpServer, client: TaigaClient) {
   // ── Wiki Links ──
   server.tool(
     "taiga_wiki_links_list",
-    "List wiki links. Filter by project.",
-    { project: z.number().optional().describe("Project ID") },
+    "List wiki links. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    { page: pageArg, project: z.number().optional().describe("Project ID") },
     async (params) => {
-      const data = await client.get(
-        "/wiki-links",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/wiki-links", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerMilestoneTools(server: McpServer, client: TaigaClient) {
-  server.tool("taiga_milestones_list", "List milestones/sprints. Filter by project.", {
+  server.tool("taiga_milestones_list", "List milestones/sprints. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.", {
+      page: pageArg,
     project: z.number().optional(), closed: z.boolean().optional(),
-  }, async (params) => ({ content: [{ type: "text" as const, text: JSON.stringify(await client.get("/milestones", params as Record<string, unknown>)) }] }));
+  }, async (params) => ({ content: [{ type: "text" as const, text: JSON.stringify(await listPage(client, "/milestones", params)) }] }));
 
   server.tool("taiga_milestones_create", "Create a milestone/sprint.", {
     project: z.number(), name: z.string(), estimated_start: z.string(), estimated_finish: z.string(),

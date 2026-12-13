@@ -2,12 +2,14 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 export function registerTaskTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_tasks_list",
-    "List tasks with optional filters.",
+    "List tasks with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
     {
+      page: pageArg,
       project: z.number().optional().describe("Project ID"),
       status: z.number().optional().describe("Status ID"),
       tags: z.string().optional().describe("Comma-separated tags"),
@@ -26,10 +28,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       order_by: z.string().optional(),
     },
     async (params) => {
-      const data = await client.get(
-        "/tasks",
-        params as Record<string, unknown>,
-      );
+      const data = await listPage(client, "/tasks", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
