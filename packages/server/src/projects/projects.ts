@@ -21,9 +21,9 @@ export interface TemplateReport {
   failures: string[];
 }
 
-/** A Task as the Connector has it now. `version` goes back with the write, so a change made meanwhile makes it fail. */
 /** The Sprint plan as the Connector shows it now. Only the selection of the next work item reads it. */
 export type ConnectorPlan = { sprints: { id: string; order: number; closed: boolean }[]; stories: { id: string; sprint: string | null; order: number }[] };
+/** A Task as the Connector has it now. `version` goes back with the write, so a change made meanwhile makes it fail. */
 export type ConnectorTask = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number;
   /** Sprint and Story of the Task in the Connector, null when it has none. */ sprint: string | null; story: string | null;
   /** Position on the board (taskboard_order): smaller is nearer the top. The Connector owns it, NOMOS never stores it. */ order: number };
