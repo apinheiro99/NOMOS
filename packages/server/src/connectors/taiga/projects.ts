@@ -29,7 +29,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     connector: "taiga",
     name: "Taiga",
     check: (login) => new TaigaClient(login).authenticatedUsername(),
-    capabilities: ["work_item.read", "work_item.assign", "work_item.comment", "workflow.status"],
+    capabilities: ["work_item.read", "work_item.assign", "work_item.comment", "work_item.block", "workflow.status"],
     statuses,
     async create(name, template): Promise<ConnectorProject> {
       const taiga = await client();
@@ -54,7 +54,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       const [sprints, stories] = await Promise.all([taiga.getAll("/milestones", { project }), taiga.getAll("/userstories", { project })]) as [{ id: number; order: number; closed: boolean }[], { id: number; milestone: number | null; sprint_order: number }[]];
       return { sprints: sprints.map((m) => ({ id: String(m.id), order: m.order, closed: m.closed })), stories: stories.map((u) => ({ id: String(u.id), sprint: u.milestone === null ? null : String(u.milestone), order: Number(u.sprint_order) || 0 })) };
     },
-    async moveTask(project, task, { status, owner, comment }, agent) {
+    async moveTask(project, task, { status, owner, comment, isBlocked }, agent) {
       // Until the PATCH is sent nothing was written, and neither when the connection never opened: those are refusals, not doubts.
       const notWritten = (error: Error) => error instanceof Problem ? error
         : new Problem(502, "connector-unreachable", "Taiga was not reached", `${error.message}. Nothing was written.`);
@@ -70,7 +70,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       } catch (error) {
         throw notWritten(error as Error);
       }
-      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned, ...(comment === undefined ? {} : { comment }) }).catch((error: Error & { cause?: { code?: string } }) => {
+      const after = (await taiga.patch(`/tasks/${task.id}`, { version: task.version, status: Number(status), ...assigned, ...(isBlocked === undefined ? {} : { is_blocked: isBlocked }), ...(comment === undefined ? {} : { comment }) }).catch((error: Error & { cause?: { code?: string } }) => {
         throw ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(error.cause?.code ?? "") ? notWritten(error) : error;
       })) as { status: number };
       if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");

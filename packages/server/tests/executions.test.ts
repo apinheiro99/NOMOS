@@ -366,3 +366,53 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
   const after = await rows();
   assert.deepEqual([Number(after.e) - Number(before.e), Number(after.a) - Number(before.a) > 0], [1, true]);
 }));
+
+test("Human Decision: the request is required on the way in, the resolution cites it, only the Product Owner leaves, and the unblock is in the same PATCH", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, tables, status, stateOf, move, send, patches, state } = await governed(pool);
+  tables.tasks[0].status = status("In Progress");
+  const asOwner = (to: string, artifact: ArtifactInput | undefined, key: string, actor = "owner") => use.executions.execute(id, { item: 1, to, actor, artifact }, key);
+
+  // In: no request, no move.
+  const without = await send(1, "Human Decision", "hd0");
+  assert.equal(without.decision, "DENY");
+  assert.match(without.reason, /Human Decision Request/);
+  assert.equal(stateOf(1), "In Progress");
+  assert.equal(patches.length, 0);
+  const wrong = await send(1, "Human Decision", "hd0b", fill("workflow-request"));
+  assert.equal(wrong.decision, "DENY");
+
+  // In: with the request, allowed, written as a comment.
+  const entered = await send(1, "Human Decision", "hd1", fill("human-decision-request"));
+  assert.equal(entered.decision, "ALLOW");
+  assert.equal(stateOf(1), "Human Decision");
+  assert.match(String(patches[0].comment), /Schema: Human Decision Request 1\.0\.0/);
+  assert.equal("is_blocked" in patches[0], false);
+  patches.length = 0;
+
+  // Out: an actor that can execute but is not the configured one is denied, with nothing written.
+  const intruder = await send(1, "Validation", "hd2", fill("human-decision-resolution"));
+  assert.equal(intruder.decision, "DENY");
+  assert.match(intruder.reason, /Only Product Owner/);
+  // Out: the right actor without the resolution is denied.
+  const bare = await asOwner("Validation", undefined, "hd3");
+  assert.equal(bare.decision, "DENY");
+  assert.match(bare.reason, /Human Decision Resolution/);
+  assert.equal(patches.length, 0);
+  assert.equal(stateOf(1), "Human Decision");
+
+  // Out: allowed, one single PATCH with status, owner, comment and is_blocked=false; the resolution cites the request.
+  const left = await asOwner("Validation", fill("human-decision-resolution"), "hd4");
+  assert.equal(left.decision, "ALLOW");
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0].is_blocked, false);
+  assert.equal(patches[0].status, status("Validation"));
+  assert.ok("assigned_to" in patches[0] && typeof patches[0].comment === "string");
+  assert.match(String(patches[0].comment), new RegExp(`Human Decision Request: ${entered.artifact!.id}`));
+  assert.ok(left.steps.some((s) => s.name === "Set Blocked" && s.outcome === "done"));
+  assert.equal(state.writes, 2);
+  assert.equal(stateOf(1), "Validation");
+  // History is preserved: both artifacts remain in the journal.
+  const { rows } = await pool.query("SELECT artifact->>'modelId' AS m FROM transition_executions WHERE item_ref = 1 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id");
+  assert.deepEqual(rows.map((r) => r.m), ["human-decision-request", "human-decision-resolution"]);
+  void move;
+}));

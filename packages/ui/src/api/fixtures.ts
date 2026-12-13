@@ -16,7 +16,7 @@ export type ProjectData = {
   drift: Drift | null;
 };
 
-export const CAPABILITIES = ["work_item.read", "work_item.assign", "work_item.comment", "workflow.status"];
+export const CAPABILITIES = ["work_item.read", "work_item.assign", "work_item.comment", "work_item.block", "workflow.status"];
 
 export const SYSTEM: SystemStatus = {
   database: { status: "ok", detail: "Example data in memory" },
