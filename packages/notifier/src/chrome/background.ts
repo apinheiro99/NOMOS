@@ -3,7 +3,7 @@ import { createInbox } from "../inbox.ts";
 import { createTabRoutes } from "./routes.ts";
 
 const routes = createTabRoutes();
-const settings = async () => (await chrome.storage.local.get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
+const settings = async () => (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
 
 const dispatcher = createDispatcher<number>({
   inbox: { pending: async (projectId) => { const { baseUrl, token } = await settings(); if (!baseUrl || !token) throw new Error("not configured"); return createInbox({ baseUrl, token }).pending(projectId); } },
