@@ -166,6 +166,16 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await expect(inspector(page).getByText("Choose an artifact")).toHaveCount(0);
 });
 
+test("a transition can set the blocked state with a chosen value", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await transition(page, "To Do", "In Progress").focus();
+  await page.keyboard.press("Enter");
+  await inspector(page).getByRole("button", { name: "Add Set Blocked" }).click();
+  await expect(inspector(page).getByText("Choose a value")).toBeVisible();
+  await inspector(page).getByRole("combobox", { name: "Blocked" }).selectOption("false");
+  await expect(inspector(page).getByText("Choose a value")).toHaveCount(0);
+});
+
 test("a conflict keeps the work and turns it into a new draft", async ({ page }) => {
   await openEmpty(page, "?scenario=conflict");
   await page.getByRole("button", { name: "Add State" }).click();

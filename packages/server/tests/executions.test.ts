@@ -368,7 +368,7 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
 }));
 
 test("Human Decision: the request is required on the way in, the resolution cites it, only the Product Owner leaves, and the unblock is in the same PATCH", needsDatabase, () => withDatabase(async (pool) => {
-  const { id, use, tables, status, stateOf, move, send, patches, state } = await governed(pool);
+  const { id, use, tables, status, stateOf, send, patches, state } = await governed(pool);
   tables.tasks[0].status = status("In Progress");
   const asOwner = (to: string, artifact: ArtifactInput | undefined, key: string, actor = "owner") => use.executions.execute(id, { item: 1, to, actor, artifact }, key);
 
@@ -414,5 +414,4 @@ test("Human Decision: the request is required on the way in, the resolution cite
   // History is preserved: both artifacts remain in the journal.
   const { rows } = await pool.query("SELECT artifact->>'modelId' AS m FROM transition_executions WHERE item_ref = 1 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id");
   assert.deepEqual(rows.map((r) => r.m), ["human-decision-request", "human-decision-resolution"]);
-  void move;
 }));
