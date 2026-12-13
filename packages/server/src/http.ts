@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -22,7 +21,6 @@ export type NomosHttpConfig = {
   adminAllowFrom: string;
   uiRoot: string;
   build: BuildInfo;
-  bearerToken?: string;
   /** PostgreSQL. Absent: the server runs without a database (local UI preview). */
   databaseUrl?: string;
 };
@@ -62,29 +60,22 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
     adminAllowFrom,
     uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
     build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
-    ...(env.NOMOS_MCP_TOKEN ? { bearerToken: env.NOMOS_MCP_TOKEN } : {}),
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
   };
 }
 
-/** Reachable from other machines with no way to tell who calls would mean open to anyone: in that case /mcp does not exist. */
-export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "bearerToken" | "databaseUrl">): boolean => isLoopback(config.host) || Boolean(config.bearerToken ?? config.databaseUrl);
+/** Reachable from other machines with no database means no agent tokens, so no way to tell who calls: in that case /mcp does not exist. */
+export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "databaseUrl">): boolean => isLoopback(config.host) || Boolean(config.databaseUrl);
 
 /** `caller`: name of the agent that holds the token; `agent`: its id, which its own Connector login hangs from. */
 type McpFactory = (caller?: string, agent?: string) => McpServer | Promise<McpServer>;
 type Agents = Pick<UseCases["agents"], "holder">;
 
-const same = (a: string, b: string) => {
-  const [got, want] = [Buffer.from(a), Buffer.from(b)];
-  return got.length === want.length && timingSafeEqual(got, want);
-};
-
-/** Who calls, by the token of the request. The shared token has no name: its callers say who they are. Null: refused. */
+/** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
-  if (header === undefined) return isLoopback(config.host) && !config.bearerToken ? {} : null;
+  if (header === undefined) return config.databaseUrl ? null : {};
   const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
   if (!sent) return null;
-  if (config.bearerToken && same(sent, config.bearerToken)) return {};
   const holder = await agents?.holder(sent);
   return holder ? { caller: holder.name, agent: holder.id } : null;
 }

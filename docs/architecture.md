@@ -832,6 +832,8 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. O editor do draft deve permitir criar, alterar e remover modelos de artifact no mesmo contexto em que o fluxo é desenhado; o inspector de uma Transition escolhe `Artifact Required` apenas entre os modelos daquele mesmo draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. Não existe segundo store de templates.
+
 ### 6.4 Catálogo de pills
 
 Tela dedicada deve mostrar:
@@ -1110,7 +1112,7 @@ Um projeto GPT-only deve ser uma configuração válida sem notificação artifi
 
 Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
 
-Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Enquanto existir, o token compartilhado (`NOMOS_MCP_TOKEN`) não diz quem chama, e quem o usa informa `actor`.
+Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
 
 Cada agente pode ter o próprio login no Connector, para o histórico nativo mostrar quem fez. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
 
@@ -1290,6 +1292,15 @@ created_at
 ```
 
 Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a partir desse ponteiro.
+
+**O wake-up nunca é o pacote de execução.** Ao receber o ponteiro, o agente deve reidratar o trabalho a partir das fontes autoritativas. Para uma Task em execução, o contexto autocontido é composto por:
+
+1. **Card Contract estável** — descrição com Purpose, Context, What to do, Deliverables, Acceptance / Evidence, Do not, Dependencies, Documentation e Execution Notes;
+2. **estado vivo do Connector** — status, owner, Sprint/Story/order e versão atuais;
+3. **Execution Packet tipado** — o último artifact requerido pela transição que colocou a Task no estado atual (por exemplo Implementation Blueprint ou Correction Blueprint), contendo os inputs operacionais daquela rodada;
+4. **TransitionContract/ExecutionPlan** — requisitos e Effects resolvidos pelo NOMOS para a próxima ação governada.
+
+A Bridge/notification não duplica nenhum desses dados. O operador pode dizer apenas **“execute as Tasks atribuídas a você que estão In Progress”**; o agente descobre as Tasks, lê cada contexto e executa sem prompt externo específico por Task.
 
 #### Roteamento multi-target — contrato comum
 
@@ -1712,6 +1723,8 @@ MCP é **transporte**, não storage de regra. O client é **executor**, não rep
 
 Uma Transition deve declarar os inputs exigidos por seus Effects. O contexto entregue ao agente inclui esses requisitos **antes** da execução. NOMOS deriva automaticamente tudo que for determinístico (project/story/task/actor, branch conventions, merge strategy, templates). O agente fornece somente valores não deriváveis.
 
+Para execução de código, o **Execution Packet** da rodada inclui ou referencia, quando aplicável: repository, branch, worktree/workspace, base revision, actor, model/effort policy, dependencies, files/interfaces, invariants, focused gates, prohibited actions, evidence expected e stop condition. Valores deriváveis (por exemplo convenção de branch/worktree) são materializados pelo NOMOS; não são inventados em prompt livre.
+
 Esses requisitos **não vivem no schema estático do MCP** e não são duplicados no client. São derivados em runtime pelo server a partir da configuração/revision canônica do projeto. A resposta normal de contexto/next-action do item inclui um `TransitionContract` efêmero com, no mínimo:
 
 ```text
@@ -1830,11 +1843,16 @@ Regras operacionais:
 2. `architecture.md` guarda somente decisões duráveis, invariantes, boundaries e diagramas — nunca `NEXT`, checklist de trabalho ou status corrente;
 3. auditorias, inventories, migration plans e parity baselines temporários são consumidos: cada decisão durável vai para `architecture.md`, cada ação sobrevivente vira card e o arquivo temporário é removido;
 4. Connector direto é permitido para CRUD administrativo; mudança de propriedade governada passa pelo Engine;
-5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais;
+5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais; o Product Owner executa a saída por uma superfície humana governada do NOMOS, usando o mesmo Engine/guards/artifacts/effects dos agentes. Uma alteração direta no Taiga pode existir como intervenção administrativa externa, mas não satisfaz a transição governada porque não produz os artifacts/effects do NOMOS;
 6. GPT pode manter até três Tasks independentes em execução quando o workflow do projeto permitir; paralelismo nunca substitui dependências explícitas;
 7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
 8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
 9. só criar nova Pill/capability quando um caso real exigir.
+10. no projeto NOMOS dogfood atual, GPT é o administrador operacional: cria/ordena trabalho, administra permissões de atores quando necessário, move To Do -> In Progress com Blueprint completo, valida, corrige, integra Git e fecha Done; Claude não é administrador e atua somente como executor das Tasks atribuídas; Human Decision pertence ao Product Owner.
+11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, Bridge, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
+12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
+13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
+14. até a notificação (#45), cada ator consulta seus cards atribuídos em `Request`; depois, Bridge entrega somente o ponteiro e o destinatário reidrata o card.
 
 O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 

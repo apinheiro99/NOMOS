@@ -3,7 +3,7 @@
  "dispositions": [
   {
    "kind": "renamed",
-   "reason": "Legacy taiga_workflow_transition (tools.ts, entity task/userstory/epic, typed artifact, comment path, merge_context signing). nomos_execute_transition (executions.ts) carries the Task move: transition table, actor permission, owner, typed artifact written in the same write, assignee by receiver. Not carried: Story and Epic transitions (Story: card 28; Epic status stays a plain CRUD update), the free comment path, the Ed25519 merge authorization (obsolete, card 51).",
+   "reason": "Legacy taiga_workflow_transition (tools.ts, entity task/userstory/epic, typed artifact, comment path, merge_context signing). nomos_execute_transition (executions.ts) carries the Task move: transition table, actor permission, owner, typed artifact written in the same write, assignee by receiver. Not carried: Story and Epic transitions (Story transitions are not carried yet; Epic status stays a plain CRUD update), the free comment path, the Ed25519 merge authorization (obsolete, Git is a NOMOS capability).",
    "to": {
     "taiga_workflow_transition": "nomos_execute_transition"
    }
@@ -32,8 +32,7 @@
   },
   {
    "kind": "deferred",
-   "card": 57,
-   "reason": "Legacy taiga_human_decision_resolve (tools.ts) recorded a Human Decision Resolution that cites the latest request, cleared is_blocked and named the next status. In the template the moves into and out of Human Decision carry no artifact, so the record and the unblock are lost. Real gap, card 57.",
+   "reason": "Legacy taiga_human_decision_resolve (tools.ts) recorded a Human Decision Resolution that cites the latest request, cleared is_blocked and named the next status. In the template the moves into and out of Human Decision carry no artifact, so the record and the unblock are lost. Real capability gap: a Human Decision needs a durable resolution record and an explicit unblock.",
    "tools": [
     "taiga_human_decision_resolve"
    ]
@@ -54,7 +53,7 @@
   },
   {
    "kind": "obsolete",
-   "reason": "Signed GitGate merge authorization and receipt for a Sprint close. Git is a NOMOS capability, no GitGate service exists; Git effects are card 51.",
+   "reason": "Signed GitGate merge authorization and receipt for a Sprint close. Git is a NOMOS capability, no GitGate service exists; Git effects belong to the NOMOS Git capability.",
    "tools": [
     "taiga_milestones_prepare_close",
     "taiga_milestones_confirm_merge"
@@ -76,8 +75,7 @@
   },
   {
    "kind": "deferred",
-   "card": 45,
-   "reason": "Continuation ledger and acks (wake-up pointers). NOMOS owns one inbox; delivery to agents is card 45.",
+   "reason": "Continuation ledger and acks (wake-up pointers). NOMOS owns one inbox; delivery of continuations to agents is deferred: it needs a wake-up mechanism that does not exist yet.",
    "tools": [
     "taiga_continuations_pending",
     "taiga_continuation_ack"

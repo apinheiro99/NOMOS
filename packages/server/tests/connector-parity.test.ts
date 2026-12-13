@@ -21,13 +21,12 @@ async function currentTools() {
   return new Set(tools.map((t) => t.name));
 }
 
-const accounted = (): Map<string, { kind: string; card?: number; to?: string }> => {
+const accounted = (): Map<string, { kind: string; to?: string }> => {
   const out = new Map();
   for (const d of fixture.dispositions) {
-    assert.ok(d.reason, "a disposition needs a reason");
-    if (d.kind === "deferred") assert.ok(Number.isInteger(d.card), "a deferred disposition names its card");
+    assert.ok(typeof d.reason === "string" && d.reason.trim().length > 0, "every disposition, deferred included, needs a durable reason");
     for (const [name, to] of Object.entries<string>(d.to ?? {})) out.set(name, { kind: d.kind, to });
-    for (const name of d.tools ?? []) out.set(name, { kind: d.kind, card: d.card });
+    for (const name of d.tools ?? []) out.set(name, { kind: d.kind });
   }
   return out;
 };

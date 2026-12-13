@@ -22,7 +22,6 @@ services:
       DATABASE_URL: ${DATABASE_URL:?}
       NOMOS_ADMIN_ALLOW_FROM: ${NOMOS_ADMIN_ALLOW_FROM:?networks that may use the UI}
       NOMOS_ALLOWED_HOSTS: ${NOMOS_ALLOWED_HOSTS:-}
-      NOMOS_MCP_TOKEN: ${NOMOS_MCP_TOKEN:-}
       NOMOS_SECRET_KEY: ${NOMOS_SECRET_KEY:-}
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
     volumes:
