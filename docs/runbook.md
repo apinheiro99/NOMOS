@@ -43,3 +43,15 @@ Este arquivo é **memória operacional estável**, não estado de execução. **
 ## Comando mínimo do executor
 
 `Execute as tasks atribuídas a você.`
+
+## Webhook do Taiga
+
+O receptor é `POST /taiga-webhook` (JSON, até 1 MiB) e grava em `NOMOS_WEBHOOK_DIR`, um caminho absoluto fora da aplicação. Sem a variável ele responde 503; não há caminho padrão.
+
+- `raw/<hora>-<uuid>.json`: o corpo exato de cada entrega. O 204 só sai depois dele.
+- `events/<sha256>.json`: o significado de um corpo conhecido, uma vez só, mesmo com reentrega.
+- `unknown/<sha256>.json`: formato que o NOMOS não conhece, para revisão.
+
+Nada é apagado. Na stack, o diretório é o volume `webhooks`, em `/var/lib/nomos/webhooks`: `docker exec <stack>-server ls /var/lib/nomos/webhooks/raw`. O log traz só `taiga-webhook <resultado> status= bytes=`, nunca o conteúdo.
+
+Prova com Taiga real: criar o webhook do projeto para `<endereço do NOMOS>/taiga-webhook`, mover uma Task e conferir o arquivo novo em `raw/` e em `events/`.
