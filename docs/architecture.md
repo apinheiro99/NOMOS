@@ -1547,6 +1547,7 @@ A localização física final é decisão de deploy posterior.
 Credenciais de produto são administradas pela UI sempre que o NOMOS pode possuí-las com segurança; configuração operacional de arquivo tem **um único dono físico**: `nomos-private/.env`.
 
 - token MCP de um agente: criado em Config e mostrado uma vez; o banco guarda só o hash. Quando um cliente externo precisa reusar o valor em runtime (GPT/Claude/tunnel), a única cópia file-backed permitida fica em `nomos-private/.env`;
+- a identidade é presa ao caminho, nunca escolhida por quem chama: cada entrada local usa um só token, e o túnel de um agente impõe o `Authorization` dele, ignorando o que o chamador enviar. Isso cobre o engano e a troca pelo caminho normal; quem administra o host (root ou equivalente) lê as credenciais e é infraestrutura confiável, não há isolamento contra ele;
 - senha que o NOMOS usa para entrar em outro sistema (Taiga): fica cifrada no banco com `NOMOS_SECRET_KEY`; não volta para `.env`;
 - senha do PostgreSQL, `DATABASE_URL`, `NOMOS_SECRET_KEY`, credenciais do tunnel-client e configuração privada de publicação que realmente precisem de arquivo vivem no mesmo `nomos-private/.env`, com nomes explícitos por ambiente quando necessário;
 - não existem `runtime/*.env`, `config/*.env`, `.env.staging`, `.env.prod` ou arquivos por agente. Launchers/deploy recebem somente as variáveis que consomem, derivadas desse arquivo canônico;
