@@ -22,6 +22,7 @@ export const keys = {
   statuses: (projectId: string) => ["projects", projectId, "statuses"],
   drift: (projectId: string) => ["activations", projectId, "drift"],
   audit: (projectId: string) => ["audit", projectId],
+  moves: (projectId: string) => ["moves", projectId],
 } as const;
 
 export function useProjects() {

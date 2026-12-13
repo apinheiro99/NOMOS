@@ -21,5 +21,5 @@ export async function connect(search: string): Promise<{ api: NomosApi; demo: Re
   const real = scenario === null && "database" in (await ready().catch(() => ({})));
   if (real) return { api: http, demo: new Set() };
   const mock = createMockApi(scenario ?? "normal");
-  return { api: { ...mock, system: { ...mock.system, build: http.system.build } }, demo: new Set<Resource>(["projects", "workflows", "actors", "activations", "audit", "system"]) };
+  return { api: { ...mock, system: { ...mock.system, build: http.system.build } }, demo: new Set<Resource>(["projects", "workflows", "actors", "activations", "audit", "executions", "system"]) };
 }

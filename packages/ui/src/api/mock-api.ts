@@ -16,6 +16,7 @@ const problem = (status: number, code: string, title: string, detail: string, ex
 export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): NomosApi {
   const data = new Map<string, ProjectData>(scenario === "empty" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
+  const moved = new Map<string, string>();
   let system = SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
@@ -197,6 +198,33 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         event.resolution = { outcome, note, at: now() };
         return event;
       })),
+    },
+    // Example items: #1 waits for a person in "Human Decision"; moving #2 never gets an answer from the Connector.
+    executions: {
+      transitions: (projectId, item) => answer(() => {
+        find(projectId);
+        if (item !== 1 && item !== 2) throw problem(404, "item-not-found", "Work item not found", `There is no Task #${item} in the Connector project.`);
+        const done = moved.get(`${projectId}/${item}`);
+        return {
+          item, subject: item === 1 ? "Choose the payment provider" : "Rename the export", state: done ?? "Human Decision", owner: null, workflowVersion: 1,
+          transitions: done ? [] : [
+            { to: "Validation", decision: "ALLOW" as const, reason: "Human Decision to Validation is allowed.", artifact: { name: "Human Decision Resolution", version: "1.0.0", sections: ["Decision", "Evidence"] } },
+            { to: "In Progress", decision: "DENY" as const, reason: "Only Product Owner can leave Human Decision." },
+          ],
+        };
+      }),
+      // Like the server: a refusal is not remembered under the key, so the same form may try again; a move that happened is.
+      execute: (projectId, item, to, sections, key) => answer(() => {
+        find(projectId);
+        const base = { item, from: "Human Decision", to, destinations: ["Done"] };
+        const missing = ["Decision", "Evidence"].filter((s) => !sections?.[s]?.trim());
+        if (missing.length > 0) return { ...base, decision: "DENY" as const, reason: `The artifact Human Decision Resolution 1.0.0 misses: ${missing.join(", ")}.` };
+        return once(key, () => {
+          if (item === 2) return { ...base, decision: "UNCERTAIN" as const, reason: "NOMOS stopped before seeing the result. Do not repeat it: a person settles it in Audit." };
+          moved.set(`${projectId}/${item}`, to);
+          return { ...base, decision: "ALLOW" as const, reason: `Human Decision to ${to} is allowed.` };
+        });
+      }),
     },
     system: {
       build: () => answer(() => ({ build: "demo", commit: "demo" })),

@@ -252,3 +252,33 @@ test("dialogs close with Escape and give the focus back", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(open).toBeFocused();
 });
+
+test("a person fills the resolution of a Human Decision and takes the governed move; an unknown answer is never repeated", async ({ page }) => {
+  await page.goto("/#/overview/gpt-claude");
+  const finder = page.getByRole("form", { name: "Find a Task" });
+  await finder.getByLabel("Task number").fill("1");
+  await finder.getByRole("button", { name: "Show moves" }).click();
+  await expect(page.getByLabel("Moves of Task #1")).toContainText("Human Decision");
+  await expect(page.getByRole("form", { name: "Move to In Progress" })).toContainText("Only Product Owner can leave Human Decision.");
+  await expect(page.getByRole("form", { name: "Move to In Progress" }).getByRole("button")).toHaveCount(0);
+  await expectAccessible(page);
+
+  const form = page.getByRole("form", { name: "Move to Validation" });
+  await form.getByLabel("Decision").fill("Use the first provider");
+  await form.getByRole("button", { name: "Move to Validation" }).click();
+  await expect(form.getByRole("status")).toContainText("DENY");
+  await expect(form.getByRole("status")).toContainText("misses: Evidence");
+  await form.getByLabel("Evidence").fill("Price list read today");
+  await form.getByRole("button", { name: "Move to Validation" }).click();
+  await expect(page.getByLabel("Moves of Task #1")).toContainText("nowhere to go");
+
+  await finder.getByLabel("Task number").fill("2");
+  await finder.getByRole("button", { name: "Show moves" }).click();
+  const second = page.getByRole("form", { name: "Move to Validation" });
+  await second.getByLabel("Decision").fill("Rename it");
+  await second.getByLabel("Evidence").fill("Asked in chat");
+  await second.getByRole("button", { name: "Move to Validation" }).click();
+  await expect(second.getByRole("status")).toContainText("UNCERTAIN");
+  await expect(page.getByRole("alert")).toContainText("Do not repeat it");
+  await expect(second.getByRole("button", { name: "Move to Validation" })).toBeDisabled();
+});

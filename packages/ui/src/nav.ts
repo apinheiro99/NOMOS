@@ -15,7 +15,7 @@ type Common = { id: string; label: string; subtitle: string; icon: IconName; res
 export type NavItem = Common & ({ scope: "project"; page: ComponentType<{ project: Project }> } | { scope: "global"; page: ComponentType });
 
 export const NAV: readonly NavItem[] = [
-  { id: "overview", label: "Overview", subtitle: "Health, active version and what needs attention", icon: "overview", resources: ["projects", "workflows", "audit"], scope: "project", page: Overview },
+  { id: "overview", label: "Overview", subtitle: "Health, active version and what needs attention", icon: "overview", resources: ["projects", "workflows", "audit", "executions"], scope: "project", page: Overview },
   { id: "projects", label: "Projects", subtitle: "Create projects and connect them to a Connector", icon: "projects", resources: ["projects"], scope: "global", page: Projects },
   { id: "workflow", label: "Workflow", subtitle: "Draw how work moves and which rules apply", icon: "workflow", resources: ["workflows"], scope: "project", page: Workflow },
   { id: "actors", label: "Actors", subtitle: "People, agents and what each one may do", icon: "actors", resources: ["actors"], scope: "project", page: Actors },

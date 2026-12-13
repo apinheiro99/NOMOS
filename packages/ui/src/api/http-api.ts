@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, Drift, Execution, ItemTransitions, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -63,6 +63,10 @@ export function createHttpApi(origin = ""): NomosApi {
       list: (id, filter) => call(AuditPage, `${of(id)}/audit-events?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`),
       // Uncertain effects only appear with governed execution, and its endpoint arrives together with it.
       resolve: (id, eventId, outcome, note, key) => call(AuditEvent, `${of(id)}/audit-events/${encodeURIComponent(eventId)}/resolution`, { method: "POST", body: { outcome, note }, key }),
+    },
+    executions: {
+      transitions: (id, item) => call(ItemTransitions, `${of(id)}/items/${item}/transitions`),
+      execute: (id, item, to, sections, key) => call(Execution, `${of(id)}/items/${item}/transitions`, { method: "POST", body: { to, ...(sections && { artifact: { sections } }) }, key }),
     },
     system: {
       build: async () => BuildInfo.parse(await (await fetch(`${origin}/readyz`)).json()),
