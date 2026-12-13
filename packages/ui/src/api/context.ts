@@ -58,7 +58,8 @@ export function useSystem() {
 }
 export function useAgents() {
   const api = useApi();
-  return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
+  // The first-run guide and Config both read it: the second one mounting must not fetch again.
+  return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list(), staleTime: 30_000 });
 }
 export function useTemplate() {
   const api = useApi();

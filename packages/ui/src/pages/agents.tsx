@@ -7,12 +7,13 @@ import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
 
 /** The MCP token of each agent: created here, shown once, revoked here. */
-export function AgentsPanel({ connector }: { connector: SystemStatus["connector"] }) {
+export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemStatus["connector"]; onTokenDialog?: (open: boolean) => void }) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
   const agents = useAgents();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreatingState] = useState(false);
+  const setCreating = (open: boolean) => { setCreatingState(open); onTokenDialog?.(open); };
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
   const [logging, setLogging] = useState<AgentToken | null>(null);
   const revoke = useMutation({
