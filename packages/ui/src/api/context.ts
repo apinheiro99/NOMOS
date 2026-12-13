@@ -14,6 +14,7 @@ export function useApi(): NomosApi {
 export const keys = {
   system: ["system"],
   template: ["template"],
+  defaultWorkflow: ["default-workflow"],
   agents: ["agents"],
   projects: ["projects"],
   available: ["projects", "available"],
@@ -33,6 +34,10 @@ export function useProjects() {
 export function useVersions(projectId: string) {
   const api = useApi();
   return useQuery({ queryKey: keys.versions(projectId), queryFn: () => api.workflows.versions(projectId) });
+}
+export function useDefaultWorkflow() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.defaultWorkflow, queryFn: () => api.workflows.getDefault() });
 }
 export function useActors(projectId: string) {
   const api = useApi();

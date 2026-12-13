@@ -55,7 +55,18 @@ function FlowInspector({ document, onSelect, onEdit }: Props) {
       {document.states.length > 0 && <Outline title="States" items={document.states.map((s) => ({ id: s.id, label: s.name }))} onSelect={(id) => onSelect({ type: "state", id })} />}
       {document.transitions.length > 0 && <Outline title="Transitions" items={document.transitions.map((t) => ({ id: t.id, label: `${nameOf(document, t.from)} → ${nameOf(document, t.to)}` }))} onSelect={(id) => onSelect({ type: "transition", id })} />}
       <ArtifactsEditor document={document} onEdit={onEdit} />
+      <CardSectionsField key={document.cardSections.join("\n")} sections={document.cardSections} onCommit={(sections) => onEdit({ type: "update-card-sections", sections })} />
     </>
+  );
+}
+
+/** The sections of every card, one per line, committed when leaving the field. */
+function CardSectionsField({ sections, onCommit }: { sections: string[]; onCommit: (sections: string[]) => void }) {
+  const [value, setValue] = useState(sections.join("\n"));
+  return (
+    <Field label="Card sections, one per line">{(control) => (
+      <textarea {...control} rows={9} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => onCommit(value.split("\n").map((line) => line.trim()).filter(Boolean))} />
+    )}</Field>
   );
 }
 
@@ -77,6 +88,7 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
     <>
       <h2>State</h2>
       <NameField key={state.name} name={state.name} onCommit={(name) => update({ name })} />
+      <Field label="Color">{(control) => <input {...control} type="color" value={state.color} onChange={(e) => update({ color: e.target.value })} />}</Field>
       <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`}>{(control) => (
         <select {...control} value={state.connectorStatus ?? ""} onChange={(e) => update({ connectorStatus: e.target.value || null })}>
           <option value="">Create on activation</option>

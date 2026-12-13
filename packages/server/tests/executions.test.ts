@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type pg from "pg";
-import { DEFAULT_TEMPLATE, type ArtifactInput } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -16,7 +16,7 @@ import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
 /** What an agent writes for a model of the template: every section it asks for. */
-const fill = (id: string, without: string[] = []): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_TEMPLATE.artifacts.find((a) => a.id === id)!.sections.filter((s) => !without.includes(s)).map((s) => [s, `text of ${s}`])) });
+const fill = (id: string, without: string[] = []): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === id)!.sections.filter((s) => !without.includes(s)).map((s) => [s, `text of ${s}`])) });
 const BLUEPRINT = fill("implementation-blueprint");
 
 /** A governed project with Tasks #1 to #3 in To Do, the first two with an owner. */
@@ -45,7 +45,7 @@ async function governed(pool: pg.Pool) {
   /** Sends the artifact the move asks for, unless told which. */
   const send = (item: number, to: string, k: string, artifact?: ArtifactInput, executions = use.executions) => executions.execute(id, { item, to, actor: "Claude", artifact }, k);
   const move = (item: number, to: string, k = `m${++key}`, executions = use.executions) => {
-    const model = DEFAULT_TEMPLATE.transitions.find((t) => t.from === slug(stateOf(item)) && t.to === slug(to))?.artifact;
+    const model = DEFAULT_WORKFLOW.transitions.find((t) => t.id === `${slug(stateOf(item))}--${slug(to)}`)?.guards.find((g) => g.pill === "artifact-required")?.params.artifact;
     return send(item, to, k, model ? fill(model) : undefined, executions);
   };
   const open = async () => (await pool.query("SELECT status FROM transition_executions ORDER BY id")).rows.map((r) => r.status);
@@ -245,7 +245,7 @@ test("an agent with its own token acts as itself, and cannot pass as another", n
 test("a move that asks for an artifact is refused without it, and with it is one write that carries the status and the comment", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, state, stateOf, status: statusOf, open, send, patches } = await governed(pool);
   const shown = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions;
-  const model = DEFAULT_TEMPLATE.artifacts[0];
+  const model = DEFAULT_WORKFLOW.artifacts[0];
   assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections } });
   assert.equal(shown.find((t) => t.to === "Cancelled")?.artifact, undefined);
 
@@ -714,9 +714,9 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
 
 test("a Task is hydrated from the card, the live state and the latest Execution Packet, and a correction replaces the packet without touching the earlier one", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, move, send } = await governed(pool);
-  assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_TEMPLATE.cardSections);
-  assert.equal(DEFAULT_TEMPLATE.cardSections.length, 9);
-  assert.ok(DEFAULT_TEMPLATE.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
+  assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_WORKFLOW.cardSections);
+  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 9);
+  assert.ok(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
   tables.tasks[0].description = "**Purpose**\nStable card text";
   assert.equal((await use.executions.context(id, { item: 1 })).executionPacket, null);
   const first = await move(1, "In Progress");

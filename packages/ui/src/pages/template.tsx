@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_ACTOR, ProjectTemplate, type StoredTemplate } from "@nomos/shared";
+import { ProjectTemplate, type StoredTemplate } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useApi, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
@@ -8,7 +8,7 @@ import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const LISTS = {
-  taskStatuses: "Task statuses", storyStatuses: "Story statuses", epicStatuses: "Epic statuses", issueStatuses: "Issue statuses",
+  epicStatuses: "Epic statuses", issueStatuses: "Issue statuses",
   issueTypes: "Issue types", priorities: "Priorities", severities: "Severities",
 } as const;
 type ListName = keyof typeof LISTS;
@@ -24,9 +24,9 @@ export function TemplatePanel() {
         ? <TemplateForm key={stored.revision} stored={stored} onDone={() => setEditing(false)} />
         : (
           <>
-            <p className="muted">Every new project is born like this. Changing it never changes a project that exists.</p>
-            <ul className="chips" aria-label="Task statuses">
-              {stored.template.taskStatuses.map((s) => <li key={s.id}><span className="swatch" style={{ background: s.color }} />{s.name}</li>)}
+            <p className="muted">Every new project is born with these lists and actors. Its workflow is the default one, chosen in Versions. Changing this never changes a project that exists.</p>
+            <ul className="chips" aria-label="Actors">
+              {stored.template.actors.map((a) => <li key={a.id}>{a.name}</li>)}
             </ul>
           </>
         )}</Loaded>
@@ -39,7 +39,7 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
   const queries = useQueryClient();
   const toast = useToast();
   const [form, setForm] = useState(stored.template);
-  const [list, setList] = useState<ListName>("taskStatuses");
+  const [list, setList] = useState<ListName>("epicStatuses");
   const save = useMutation({
     mutationFn: (template: ProjectTemplate) => api.template.save({ revision: stored.revision, template }),
     onSuccess: (saved) => {
@@ -54,16 +54,9 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
   });
   const parsed = ProjectTemplate.safeParse(form);
   const items: Item[] = form[list];
-  const put = (next: Item[]) => {
-    const ids = new Set(next.map((i) => i.id));
-    const inside = (t: { from: string; to: string }) => ids.has(t.from) && ids.has(t.to);
-    const transitions = list === "taskStatuses" ? form.transitions.filter(inside) : form.transitions;
-    const storyTransitions = list === "storyStatuses" ? form.storyTransitions.filter(inside) : form.storyTransitions;
-    setForm({ ...form, [list]: next, transitions, storyTransitions } as ProjectTemplate);
-  };
+  const put = (next: Item[]) => setForm({ ...form, [list]: next } as ProjectTemplate);
   const change = (id: string, patch: Partial<Item>) => put(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-  const add = () => put([...items, { ...items[0], id: newId(), name: "", ...(list === "taskStatuses" ? { active: false, x: 40, y: 560 } : list === "storyStatuses" ? { active: false, x: 40, y: 1080 } : {}), ...("closed" in items[0] ? { closed: false } : {}) }]);
-  const name = (id: string) => form.taskStatuses.find((s) => s.id === id)?.name ?? id;
+  const add = () => put([...items, { ...items[0], id: newId(), name: "", ...("closed" in items[0] ? { closed: false } : {}) }]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (parsed.success) save.mutate(parsed.data);
@@ -92,39 +85,11 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
       </ul>
       <div className="row"><Button onClick={add}>Add to {LISTS[list].toLowerCase()}</Button></div>
       <fieldset className="fieldset">
-        <legend>Card sections</legend>
-        <p className="muted small">Every card is written with these sections, in this order. Agents read them before creating a card.</p>
-        <ul className="list" aria-label="Card sections">
-          {form.cardSections.map((section, i) => (
-            <li key={i}>
-              <input aria-label={`Card section ${i + 1}`} maxLength={60} value={section} onChange={(e) => setForm({ ...form, cardSections: form.cardSections.map((x, j) => (j === i ? e.target.value : x)) })} />
-              <Button weight="tertiary" aria-label={`Remove card section ${section || i + 1}`} disabled={form.cardSections.length === 1} onClick={() => setForm({ ...form, cardSections: form.cardSections.filter((_, j) => j !== i) })}>Remove</Button>
-            </li>
-          ))}
-        </ul>
-        <div className="row"><Button onClick={() => setForm({ ...form, cardSections: [...form.cardSections, ""] })}>Add card section</Button></div>
-      </fieldset>
-      <fieldset className="fieldset">
         <legend>Account in Taiga of each actor</legend>
         <p className="muted small">An actor with an account becomes a member of every new project. Leave it empty to use the account NOMOS connects with.</p>
         <div className="grid">
           {form.actors.map((a) => (
             <Field key={a.id} label={a.name}>{(c) => <input {...c} autoComplete="off" maxLength={60} value={a.account ?? ""} onChange={(e) => setForm({ ...form, actors: form.actors.map((x) => (x.id === a.id ? { ...x, account: e.target.value || null } : x)) })} />}</Field>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset className="fieldset">
-        <legend>Who receives the card</legend>
-        <p className="muted small">The move gives the card to this actor. Nobody changes keeps who has it.</p>
-        <div className="grid">
-          {form.transitions.map((t, i) => (
-            <Field key={`${t.from}-${t.to}`} label={`${name(t.from)} → ${name(t.to)}`}>{(c) => (
-              <select {...c} value={t.receiver ?? ""} onChange={(e) => setForm({ ...form, transitions: form.transitions.map((x, j) => (j === i ? { ...x, receiver: e.target.value || null } : x)) })}>
-                <option value="">Nobody changes</option>
-                <option value={DEFAULT_ACTOR}>Project default</option>
-                {form.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            )}</Field>
           ))}
         </div>
       </fieldset>

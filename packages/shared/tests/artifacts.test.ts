@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ArtifactInput, DEFAULT_TEMPLATE, artifactProblem, simulate, templateDirectory, templateWorkflow, validateWorkflow, writeArtifact, type ArtifactModel, type WrittenArtifact } from "../src/index.ts";
+import { ArtifactInput, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artifactProblem, simulate, templateDirectory, validateWorkflow, writeArtifact, type ArtifactModel, type WrittenArtifact } from "../src/index.ts";
 
 const model = (id: string, patch: Partial<ArtifactModel> = {}): ArtifactModel => ({ id, name: id.toUpperCase(), version: "1.0.0", startsRound: false, answers: [], sections: ["One", "Two"], ...patch });
 const input = (sections: Record<string, string>) => ({ model: "m", effort: "High", sections });
@@ -27,16 +27,16 @@ test("the text carries the move, the author and the round; the next ones answer 
 });
 
 test("the pill Artifact Required asks for its model, and points only to one that exists", () => {
-  const document = templateWorkflow(DEFAULT_TEMPLATE, DEFAULT_TEMPLATE.taskStatuses.map((s, i) => ({ id: String(i), name: s.name, closed: s.closed })));
-  const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
+  const document = DEFAULT_WORKFLOW;
+  const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
   const ask = (artifact?: ArtifactInput | null) => simulate(document, directory, { stateId: "to-do", toId: "in-progress", ownerId: "claude", actorId: "claude", itemType: "task", artifact });
   assert.equal(ask(null).decision, "DENY");
   assert.equal(ask().decision, "ALLOW");
-  const blueprint = DEFAULT_TEMPLATE.artifacts[0];
+  const blueprint = DEFAULT_WORKFLOW.artifacts[0];
   assert.equal(ask(input(Object.fromEntries(blueprint.sections.map((s) => [s, "x"])))).decision, "ALLOW");
   assert.match(ask(input({ Objective: "x" })).reason, /misses: Verified baseline/);
   assert.equal(simulate(document, directory, { stateId: "to-do", toId: "cancelled", ownerId: null, actorId: "claude", itemType: "task", artifact: input({}) }).decision, "DENY");
   const broken = { ...document, artifacts: [] };
-  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], actors: directory.actors.map((a) => a.id) };
+  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
   assert.ok(validateWorkflow(broken, context).some((i) => i.code === "artifact-unknown"));
 });

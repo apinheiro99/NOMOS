@@ -15,11 +15,16 @@ export type PillUse = z.infer<typeof PillUse>;
 export const GovernedItem = z.enum(["task", "story"]);
 export type GovernedItem = z.infer<typeof GovernedItem>;
 
+/** A State that was given no color. */
+export const STATE_COLOR = "#8b9dc3";
+
 export const WorkflowState = z.object({
   id: z.string().min(1),
   /** Documents saved before Stories were governed have only Task States. */
   itemType: GovernedItem.default("task"),
   name: z.string().trim().min(1).max(60),
+  /** The color of its column in the Connector, when NOMOS creates it. */
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).default(STATE_COLOR),
   initial: z.boolean(),
   terminal: z.boolean(),
   /** A Task: counts against `settings.maxActiveTasks`. A Story: it has started, so its Tasks may start. */
@@ -84,3 +89,7 @@ export const WorkflowVersion = z.object({
   document: WorkflowDocument,
 });
 export type WorkflowVersion = z.infer<typeof WorkflowVersion>;
+
+/** The version whose copy new projects are born with. Null: the workflow that ships with NOMOS. */
+export const DefaultWorkflow = z.object({ projectId: z.string(), number: z.number().int().positive() }).nullable();
+export type DefaultWorkflow = z.infer<typeof DefaultWorkflow>;

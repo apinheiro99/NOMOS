@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { diffWorkflows, hasErrors, validateWorkflow, type Project, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
-import { keys, useActors, useApi, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { keys, useActors, useApi, useDefaultWorkflow, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ActivateButton, ChangeList } from "../components/activation.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Dialog } from "../components/dialog.tsx";
@@ -20,6 +20,16 @@ export function Versions({ project }: { project: Project }) {
   const versions = useVersions(project.id);
   const actors = useActors(project.id);
   const statuses = useStatuses(project.id);
+  const chosen = useDefaultWorkflow();
+  const choose = useMutation({
+    mutationFn: (number: number | null) => (number === null ? api.workflows.clearDefault() : api.workflows.setDefault(project.id, number)),
+    onSuccess: async (now) => {
+      await Promise.all([keys.defaultWorkflow, keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      toast(now ? `New projects are born with v${now.number}` : "New projects are born with the workflow of NOMOS");
+    },
+    onError: (error) => toast(messageOf(error)),
+  });
+  const isDefault = (v: WorkflowVersion) => chosen.data?.projectId === project.id && chosen.data.number === v.number;
   const storyStatuses = useStoryStatuses(project.id);
   const [changing, setChanging] = useState<{ what: "name" | "delete"; version: WorkflowVersion } | null>(null);
   const edit = useMutation({
@@ -47,6 +57,10 @@ export function Versions({ project }: { project: Project }) {
                   <div className="muted small">{v.author} · {v.activatedAt ? <>activated <When at={v.activatedAt} /></> : <>saved <When at={v.updatedAt} /></>} · {limitOf(v)}</div>
                 </div>
                 <Badge tone={TONE[v.status]}>{v.status}</Badge>
+                {isDefault(v) && <Badge tone="accent">default for new projects</Badge>}
+                {v.status !== "draft" && (
+                  <Button weight="tertiary" disabled={choose.isPending} onClick={() => choose.mutate(isDefault(v) ? null : v.number)}>{isDefault(v) ? "Stop using as default" : "Set as default"}<span className="sr-only"> v{v.number}</span></Button>
+                )}
                 {v.status === "draft" ? (
                   <>
                     <a className="button tertiary" href={hrefTo("workflow", project.id, v.number)}>Edit<span className="sr-only"> v{v.number}</span></a>

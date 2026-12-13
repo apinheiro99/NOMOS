@@ -55,11 +55,11 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     capabilities: ["work_item.read", "work_item.assign", "work_item.comment", "work_item.block", "workflow.status"],
     statuses,
     storyStatuses,
-    async create(name, template): Promise<ConnectorProject> {
+    async create(name, template, states): Promise<ConnectorProject> {
       const taiga = await client();
       const { id } = (await taiga.post("/projects", { name, description: name, is_private: true })) as { id: number };
       try {
-        const { ok, modules, profile, identity } = await applyTemplate(taiga, id, template, { dryRun: false });
+        const { ok, modules, profile, identity } = await applyTemplate(taiga, id, template, { dryRun: false, states });
         if (!ok) throw new Error(`the template was not fully applied: ${JSON.stringify({ modules, blockers: profile.blockers, failed: profile.resources.flatMap((r) => r.failed), identity: identity?.kinds.flatMap((k) => k.failed) })}`);
         await addMembers(taiga, id, template);
         return { id: String(id), name, statuses: await statuses(id), storyStatuses: await storyStatuses(id) };

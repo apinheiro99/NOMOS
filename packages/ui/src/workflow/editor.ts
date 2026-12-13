@@ -1,10 +1,11 @@
-import { ArtifactModels, findPill, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
+import { STATE_COLOR, ArtifactModels, CardSections, findPill, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
 export type Edit =
   | { type: "add-state"; id: string; x: number; y: number }
-  | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "initial" | "terminal" | "active" | "connectorStatus">> }
+  | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "color" | "initial" | "terminal" | "active" | "connectorStatus">> }
+  | { type: "update-card-sections"; sections: string[] }
   | { type: "move-states"; moves: readonly { id: string; x: number; y: number }[] }
   | { type: "remove-state"; id: string }
   | { type: "connect"; id: string; from: string; to: string }
@@ -59,7 +60,12 @@ const withArtifacts = (doc: WorkflowDocument, artifacts: ArtifactModel[]) => (ar
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
     case "add-state":
-      return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
+      return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
+    case "update-card-sections": {
+      // Like the artifacts: the draft never holds what the server refuses.
+      const parsed = CardSections.safeParse(edit.sections);
+      return !parsed.success || JSON.stringify(parsed.data) === JSON.stringify(doc.cardSections) ? doc : { ...doc, cardSections: parsed.data };
+    }
     case "update-state": {
       // There is one initial State: choosing a new one releases the previous.
       const states = edit.patch.initial ? patchItems(doc.states, (s) => s.id !== edit.id, () => ({ initial: false })) : doc.states;

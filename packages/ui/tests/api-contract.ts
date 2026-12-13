@@ -129,14 +129,26 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
   test(`${name}: the template is edited once per revision and a new project is born from it`, options, async () => {
     const api = await create();
     const stored = await api.template.get();
-    const [first, ...rest] = stored.template.taskStatuses;
-    const saved = await api.template.save({ ...stored, template: { ...stored.template, taskStatuses: [{ ...first, name: "Queue" }, ...rest] } });
+    const saved = await api.template.save({ ...stored, template: { ...stored.template, priorities: [{ id: "only", name: "Only", color: "#123456" }] } });
     assert.equal(saved.revision, stored.revision + 1);
     await rejectsWith(412, () => api.template.save(stored));
-    const created = await api.projects.create({ name: "Born", start: "template", connectorProject: "" }, "key-template");
-    const [draft] = await api.workflows.versions(created.id);
-    assert.equal(draft.document.states.find((s) => s.initial)?.name, "Queue");
-    assert.deepEqual(draft.document.states.filter((s) => s.itemType === "task").map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
+  });
+
+  test(`${name}: the chosen version is what a new project is born from, and the ones before keep theirs`, options, async () => {
+    const api = await create();
+    const born = (key: string) => api.projects.create({ name: key, start: "template", connectorProject: "" }, key);
+    const source = await born("key-source");
+    assert.equal(await api.workflows.getDefault(), null);
+    await rejectsWith(409, () => api.workflows.setDefault(source.id, 1));
+    const [v1] = await api.workflows.versions(source.id);
+    await api.activations.activate(source.id, { version: 1, revision: v1.revision }, "activate-1");
+    const draft = await api.workflows.createDraft(source.id, { ...v1.document, states: v1.document.states.map((s) => (s.id === "to-do" ? { ...s, name: "Queue", connectorStatus: null } : s)) }, 1);
+    assert.equal(draft.number, 2);
+    assert.deepEqual(await api.workflows.setDefault(source.id, 1), { projectId: source.id, number: 1 });
+    const created = await born("key-born");
+    const [copy] = await api.workflows.versions(created.id);
+    assert.deepEqual(copy.document.states.filter((s) => s.itemType === "task").map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
+    assert.equal(await api.workflows.clearDefault(), null);
   });
 
   test(`${name}: only an uncertain move can be settled, and an unknown event is a 404`, options, async () => {
