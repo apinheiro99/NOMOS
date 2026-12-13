@@ -738,6 +738,7 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
   const call = await mcpCaller(use, "Claude");
   assert.equal((await call("nomos_get_task_context", { project_id: id, item: 1 })).executionPacket.round, 2);
   assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Purpose");
+}));
 
 test("Request: the recipient is chosen by the requester, the card returns to whoever asked, in both directions", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, status, stateOf, tables } = await governed(pool);
@@ -768,6 +769,7 @@ test("Request: the recipient is chosen by the requester, the card returns to who
   assert.equal(assigned(home), "Assigned to GPT.");
   const { rows } = await pool.query("SELECT artifact->>'author' AS a, artifact->>'recipient' AS r FROM transition_executions WHERE artifact->>'modelId' = 'workflow-request' ORDER BY id");
   assert.deepEqual(rows, [{ a: "claude", r: "gpt" }, { a: "gpt", r: "claude" }]);
+}));
 
 test("a move leaves a pointer for who acts next, after the move, once, and a failure to store it changes nothing", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, send } = await governed(pool);
