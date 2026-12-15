@@ -86,3 +86,16 @@ test("the default template governs Stories with the same document: Start, Readin
   const ask = (stateId: string, toId: string, openTasks: number[]) => simulate(document, directory, { stateId, toId, actorId: "claude", itemType: "story", ownerId: null, openTasks }).decision;
   assert.deepEqual([ask("story-validation", "story-done", []), ask("story-validation", "story-done", [3]), ask("story-in-progress", "story-done", [])], ["ALLOW", "DENY", "DENY"]);
 });
+
+test("actor × transition: with Actor Required only the named actor takes each edge of the pilot", () => {
+  const document = bound();
+  const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
+  const only: Record<string, string> = { "to-do--in-progress": "gpt", "in-progress--validation": "claude", "validation--done": "gpt", "validation--in-progress": "gpt" };
+  for (const t of document.transitions) if (only[t.id]) t.guards.push({ id: `${t.id}--actor`, pill: "actor-required", version: 1, params: { actor: only[t.id] } });
+  assert.deepEqual(validateWorkflow(document, context(directory.actors)), []);
+  for (const id of [...Object.keys(only), "human-decision--validation"]) {
+    const { from, to } = document.transitions.find((t) => t.id === id)!;
+    const allowed = ["gpt", "claude", "owner"].filter((actorId) => simulate(document, directory, { stateId: from, toId: to, ownerId: "claude", actorId, itemType: "task" }).decision === "ALLOW");
+    assert.deepEqual(allowed, [only[id] ?? "owner"], id);
+  }
+});

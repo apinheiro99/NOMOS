@@ -74,7 +74,10 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   assert.deepEqual([missing.isError, missing.body.code], [true, "project-not-found"]);
   const draft = (await call("nomos_get_workflow", { project_id: created.id })).body;
   assert.deepEqual(draft.document.states.map((s: { name: string; initial: boolean; terminal: boolean; connectorStatus: string }) => [s.name, s.initial, s.terminal, s.connectorStatus]), [["To Do", true, false, "11"], ["Done", false, true, "12"]]);
-  const save = { project_id: created.id, version: 1, revision: 1, document: emptyWorkflow() };
+  // Drafts are of the administrators; the author is who asked.
+  const people = await useCases.actors.get(created.id);
+  await useCases.actors.save(created.id, { actors: [...people.actors, { id: "gpt", name: "GPT", kind: "agent", account: "gpt", permissions: ["read", "execute", "administrator"] }], defaults: people.defaults }, people.revision, "test");
+  const save = { project_id: created.id, actor: "GPT", version: 1, revision: 1, document: emptyWorkflow() };
   assert.equal((await call("nomos_save_draft", save)).body.revision, 2);
   const stale = await call("nomos_save_draft", save);
   assert.deepEqual([stale.isError, stale.body.code, stale.body.revision], [true, "revision-conflict", 2]);
@@ -93,9 +96,9 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   }
   const back = await call("nomos_simulate_transition", { ...ask, from: "Done", to: "To Do" });
   assert.deepEqual([back.isError, back.body.decision, back.body.destinations], [false, "DENY", []]);
-  const copy = await call("nomos_create_draft", { project_id: created.id, based_on: active.number });
-  assert.deepEqual([copy.body.status, copy.body.basedOn, copy.body.author, copy.body.document], ["draft", active.number, "MCP", active.document]);
-  assert.equal((await call("nomos_create_draft", { project_id: created.id, based_on: 99 })).body.code, "version-not-found");
+  const copy = await call("nomos_create_draft", { project_id: created.id, actor: "GPT", based_on: active.number });
+  assert.deepEqual([copy.body.status, copy.body.basedOn, copy.body.author, copy.body.document], ["draft", active.number, "GPT", active.document]);
+  assert.equal((await call("nomos_create_draft", { project_id: created.id, actor: "GPT", based_on: 99 })).body.code, "version-not-found");
   const unknown = await call("nomos_simulate_transition", { ...ask, to: "Nowhere" });
   assert.deepEqual([unknown.isError, unknown.body.code], [true, "unknown-state"]);
   assert.match(unknown.body.detail, /Choose one of: To Do, Done/);

@@ -10,13 +10,15 @@ import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
-test("every tool that writes says what it changes", () => {
+test("every tool is declared: the ones that write say what they change, the others are listed as reads", () => {
   const tools = new Map<string, string>();
   const connector = createTaigaConnector({} as never);
   connector.register({ tool: (...args: unknown[]) => { assert.equal(args.length, 4, String(args[0])); tools.set(String(args[0]), String(args[3])); } } as never);
   const writing = [...tools].filter(([, handler]) => /client\s*\.(post|put|patch|delete|postMultipart)\b|\bbulk\(/.test(handler)).map(([name]) => name);
   assert.ok(writing.length > 100);
-  assert.deepEqual(Object.keys(connector.mutates).sort(), writing.sort());
+  // These two write through a helper that the source of the handler does not show.
+  assert.deepEqual(Object.keys(connector.mutates).sort(), [...writing, "taiga_uuid_initialize_project", "taiga_uuid_backfill"].sort());
+  assert.deepEqual([...connector.reads].sort(), [...tools.keys()].filter((name) => !connector.mutates[name]).sort());
 });
 
 test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
@@ -28,6 +30,7 @@ test("a direct call never changes the status that a workflow governs", needsData
   const status = (name: string) => tables["task-statuses"].find((s) => s.project === project && s.name === name)!.id;
   const task = { id: 1001, ref: 1, version: 1, project, subject: "One", status: status("To Do") };
   tables.tasks = [task, { ...task, id: 1002, project: 999 }];
+  tables.userstories = [{ id: 2001, ref: 9, version: 1, project, subject: "Story" }];
   tables.projects.push({ id: 999, name: "Free", default_task_status: 5 });
 
   const client = new Client({ name: "test", version: "1" });
@@ -65,8 +68,23 @@ test("a direct call never changes the status that a workflow governs", needsData
   await passes("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" });
   await denied("taiga_task_statuses_delete", { id: status("Done") }, /governs the status/);
 
+  // Owner, blocked and the Story are properties of the workflow too.
+  for (const [fields, why] of [[{ assigned_to: 7 }, /who owns/], [{ is_blocked: true }, /are blocked/], [{ blocked_note: "why" }, /are blocked/], [{ user_story: 3 }, /the Story of/]] as const) await denied("taiga_tasks_update", { id: 1001, version: 1, ...fields }, why);
+  await denied("taiga_userstories_update", { id: 2001, version: 1, is_blocked: true }, /Stories are blocked/);
+  await passes("taiga_tasks_update", { id: 1002, version: 1, assigned_to: 7 });
+
+  // A tool that nobody declared does not run; a read does.
+  const other = createNomosServer([{ id: "other", mutates: {}, reads: new Set(["other_read"]), register: (server) => { for (const name of ["other_read", "other_write"]) server.tool(name, name, {}, async () => ({ content: [{ type: "text" as const, text: "ran" }] })); } }], use);
+  const second = new Client({ name: "test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([other.connect(b), second.connect(a)]);
+  const ran = async (name: string) => (await second.callTool({ name }) as { content: { text: string }[] }).content[0].text;
+  assert.equal(await ran("other_read"), "ran");
+  assert.equal(JSON.parse(await ran("other_write")).code, "undeclared-tool");
+  await second.close();
+
   const events = (await use.audit.list(id, { result: "deny" })).items;
-  assert.equal(events.length, 5);
+  assert.equal(events.length, 10);
   assert.deepEqual([events.at(-1)!.actor, events.at(-1)!.summary, events.at(-1)!.workflowVersion], ["MCP", "Direct call refused: taiga_tasks_update", 1]);
   await client.close();
 }));

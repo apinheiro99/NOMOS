@@ -1,5 +1,20 @@
-import type { Declaration } from "../connector.js";
+import type { Declaration, GovernedProperty } from "../connector.js";
 import type { TaigaClient } from "./client.js";
+
+const names = (table: Record<string, string>) => Object.entries(table).flatMap(([prefix, actions]) => actions.split(" ").map((action) => (action === "" ? prefix : `${prefix}_${action}`)));
+
+/** Every tool that only reads. A new tool is refused until it is listed here or says what it changes. */
+export const TAIGA_READS: ReadonlySet<string> = new Set(names({
+  taiga_search: "", taiga_resolver: "project userstory issue task milestone wiki epic", taiga_users: "list get me stats liked voted watched contacts",
+  taiga_wiki: "list get get_by_slug watchers attachments_list links_list links_get history", taiga_timeline: "user profile project", taiga_project: "export",
+  taiga_webhooks: "list get", taiga_webhooklogs: "list get", taiga_roles: "list get", taiga_memberships: "list get", taiga_milestones: "list get stats watchers",
+  ...Object.fromEntries(["userstory_statuses", "task_statuses", "issue_statuses", "issue_types", "priorities", "severities", "points"].map((list) => [`taiga_${list}`, "list get"])),
+  ...Object.fromEntries(["epic", "userstory", "task", "issue"].map((kind) => [`taiga_${kind}_custom_attributes`, "list get values_get"])),
+  ...Object.fromEntries(["userstory", "task", "issue"].map((kind) => [`taiga_${kind}`, "history"])),
+  taiga_uuid: "resolve", taiga_projects: "list get get_by_slug stats member_stats issues_stats fans watchers",
+  taiga_epics: "list get get_by_ref filters_data related_userstories_list voters watchers attachments_list attachment_get",
+  ...Object.fromEntries(["userstories", "tasks", "issues"].map((kind) => [`taiga_${kind}`, "list get get_by_ref filters_data voters watchers attachments_list attachment_get"])),
+}));
 
 const nothing: Declaration = async () => null;
 const LIST = "create update delete bulk_update_order", FOLLOW = "watch unwatch", VOTE = "upvote downvote";
@@ -15,6 +30,8 @@ const UNGOVERNED: Record<string, string> = {
   taiga_epics: `create update delete bulk_create related_userstories_update_order related_userstories_add related_userstories_remove related_userstories_bulk_create ${VOTE} ${FOLLOW}`,
   taiga_userstories: `create delete bulk_create bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
   taiga_issues: `create update delete promote_to_userstory bulk_create ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
+  // UUIDs are custom attributes: they move nothing.
+  taiga_uuid: "initialize_project backfill",
   // In the order of the taskboard, status_id only says which column the Tasks are in.
   taiga_tasks: `delete bulk_update_taskboard_order ${VOTE} ${FOLLOW}`, taiga: "move",
 };
@@ -28,12 +45,17 @@ export function taigaMutations(client: TaigaClient): Record<string, Declaration>
     // Closed is a consequence of the status: a creation that also asks for it is not born in a plain status.
     return { project, properties: ["task.status"], bornIn: args.is_closed === undefined && status !== null ? String(status) : null };
   };
+  /** A partial update changes what its arguments name. */
+  const updates = (path: string, fields: Record<string, GovernedProperty>): Declaration => async (args) => {
+    const properties = [...new Set(Object.entries(fields).filter(([field]) => args[field] !== undefined).map(([, property]) => property))];
+    return properties.length === 0 ? null : { project: await projectOf(`/${path}/${args.id}`), properties };
+  };
   return {
-    ...Object.fromEntries(Object.entries(UNGOVERNED).flatMap(([prefix, actions]) => actions.split(" ").map((action) => [`${prefix}_${action}`, nothing]))),
-    taiga_userstories_update: async ({ id, status, is_closed }) => (status === undefined && is_closed === undefined ? null : { project: await projectOf(`/userstories/${id}`), properties: ["story.status"] }),
+    ...Object.fromEntries(names(UNGOVERNED).map((tool) => [tool, nothing])),
+    taiga_userstories_update: updates("userstories", { status: "story.status", is_closed: "story.status", is_blocked: "story.blocked", blocked_note: "story.blocked" }),
     taiga_tasks_create: creates("project", "status"),
     taiga_tasks_bulk_create: creates("project_id", "status_id"),
-    taiga_tasks_update: async ({ id, status, is_closed }) => (status === undefined && is_closed === undefined ? null : { project: await projectOf(`/tasks/${id}`), properties: ["task.status"] }),
+    taiga_tasks_update: updates("tasks", { status: "task.status", is_closed: "task.status", assigned_to: "task.owner", is_blocked: "task.blocked", blocked_note: "task.blocked", user_story: "task.parent" }),
     // Taiga moves the Tasks of a deleted status to another one, or leaves them without any.
     taiga_task_statuses_delete: async ({ id }) => ({ project: await projectOf(`/task-statuses/${id}`), properties: ["task.status"] }),
   };
