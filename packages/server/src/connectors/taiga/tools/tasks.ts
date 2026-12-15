@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { formatCardDescription } from "@nomos/shared";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
+import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
 export function registerTaskTools(server: McpServer, client: TaigaClient) {
   server.tool(
@@ -66,7 +68,11 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
           };
         }
       }
-      const data = await withUuid(client, "task", await client.post("/tasks", params));
+      const body = { ...params };
+      if (body.description !== undefined) {
+        body.description = formatCardDescription(await canonicalizeText(body.description, projectResolver(client, body.project), projectTypeResolver(client, body.project)));
+      }
+      const data = await withUuid(client, "task", await client.post("/tasks", body));
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
@@ -141,6 +147,10 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
             };
           }
         }
+      }
+      if (body.description !== undefined) {
+        const current = (await client.get(`/tasks/${id}`)) as { project: number };
+        body.description = formatCardDescription(await canonicalizeText(body.description, projectResolver(client, current.project), projectTypeResolver(client, current.project)));
       }
       const data = await client.patch(`/tasks/${id}`, body);
       return {

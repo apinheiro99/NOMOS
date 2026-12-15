@@ -76,7 +76,7 @@ export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "databaseUrl">
 /** `caller`: name of the agent that holds the token; `agent`: its id, which its own Connector login hangs from. */
 type McpFactory = (caller?: string, agent?: string) => McpServer | Promise<McpServer>;
 type Agents = Pick<UseCases["agents"], "holder">;
-type Inbox = Pick<UseCases, "agents" | "actors" | "notifications">;
+type Inbox = Pick<UseCases, "agents" | "actors" | "notifications" | "executions">;
 
 /** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
@@ -104,7 +104,10 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     if (!projectId) return text(res, 400, "project_id is required");
     // The identity is the credential's: the agent must be an agent of this project, and only its own pointers come back.
     const actor = await use.actors.agent(projectId, holder.name);
-    sendJson(res, 200, await use.notifications.pending(projectId, actor.id));
+    const pending = await use.notifications.pending(projectId, actor.id);
+    // After a restart a pointer that was read is gone, but the work stays assigned: the Connector says so. A Connector that does not answer leaves the pointers alone.
+    const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
+    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemRef === a.itemRef))]);
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");

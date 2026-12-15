@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type Notification, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -260,6 +260,16 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
         if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
         throw error;
       }
+    },
+
+    /** The Tasks the Connector shows assigned to this actor now, in a State that is neither initial nor final: work that is owed whether or not a pointer was read. Read live, never stored. */
+    async assigned(projectId: string, actorId: string): Promise<Notification[]> {
+      const { document, directory, tasks } = await load(projectId);
+      const actor = directory.actors.find((a) => a.id === actorId);
+      if (!actor) return [];
+      const owed = new Map(statesOf(document, "task").filter((s) => !s.initial && !s.terminal && s.connectorStatus !== null).map((s) => [s.connectorStatus, s.name]));
+      return tasks.filter((t) => t.owner === actor.account && owed.has(t.status))
+        .map((t) => ({ id: `assigned:${t.ref}:${t.status}`, projectId, eventType: "assigned" as const, itemKind: "task" as const, itemRef: t.ref, fromActor: actorId, toActor: actorId, createdAt: new Date().toISOString() }));
     },
 
     /** The Task to start next, read from the Connector now and never stored. It writes nothing and reserves nothing: moving it revalidates everything. */

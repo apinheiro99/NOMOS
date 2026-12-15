@@ -109,3 +109,32 @@ test("the inbox client only reads: GET with the notifier token, no other verb", 
   assert.deepEqual(calls, [{ url: "http://nomos.invalid/notifications?project_id=a%20b", method: undefined, auth: "Bearer t0k" }]);
   await assert.rejects(createInbox({ baseUrl: "http://nomos.invalid", token: "x", fetcher: (async () => new Response("", { status: 401 })) as typeof fetch }).pending("A"), /401/);
 });
+
+test("two pointers to one item wake once, and a restarted client wakes again from what is still owed", async () => {
+  const sent: string[] = [];
+  const owed = [pointer("n1", "A", "claude", 5), { ...pointer("assigned:5:9", "A", "claude", 5), eventType: "assigned" as const }];
+  const make = () => createClaudeDelivery({ inbox: inboxOf(owed), alive: async () => true, sendMessage: async (s) => void sent.push(s.sessionId) });
+  const first = make();
+  first.connect("A", "claude", { sessionId: "s1", address: "x" });
+  assert.deepEqual(await first.tick(), { woken: 1, unrouted: 0, errors: 0 });
+  // The client lost everything it knew: the work is still owed, so it is woken again and the agent reads the current state.
+  const restarted = make();
+  restarted.connect("A", "claude", { sessionId: "s2", address: "y" });
+  assert.deepEqual(await restarted.tick(), { woken: 1, unrouted: 0, errors: 0 });
+  assert.deepEqual(sent, ["s1", "s2"]);
+});
+
+
+test("wake display uses only the last 10 UUID hex characters and never the full identity", async () => {
+  const { wakeTaskText } = await import("../dist/wake-text.js");
+  const uuid = "01a198f4-9554-7897-a1ad-2d2d343ecb05";
+  const text = wakeTaskText(uuid, "Validation");
+  assert.equal(text, "Task 2d343ecb05 moved to Validation. Check NOMOS.");
+  assert.equal(text.includes(uuid), false);
+  assert.equal(text.includes("#"), false);
+});
+
+test("wake display refuses malformed or shortened UUIDs", async () => {
+  const { wakeTaskText } = await import("../dist/wake-text.js");
+  assert.throws(() => wakeTaskText("2d343ecb05", "Validation"), /invalid task UUID/);
+});

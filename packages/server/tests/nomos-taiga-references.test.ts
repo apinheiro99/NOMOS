@@ -14,6 +14,7 @@ test("canonical references preserve the existing UUID/ref contract", async () =>
   const canonical = `Task ${U(874)} (#874)`;
   assert.equal(await canonicalizeText(canonical, uuidOf), canonical);
   await assert.rejects(canonicalizeText(`Task ${U(1)} (#874)`, uuidOf), /has UUID/);
+  assert.equal(await canonicalizeText("Task 0000000874 (#874)", uuidOf), "Task 0000000874 (#874)"); // display suffix is never parsed as canonical identity
 });
 
 test("code spans are not interpreted as entity references", async () => {

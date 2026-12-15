@@ -23,7 +23,9 @@ export type Dispatch<Endpoint> = {
 
 /** One polling round. Delivery is at-least-once; a repeated or late wake-up is harmless because the agent reads the current state in NOMOS. A failure never reaches NOMOS. Logs carry ids only. */
 export function createDispatcher<Endpoint>({ inbox, projects, route, send, failed, renotifyMs = 5 * 60_000, now = Date.now, log = () => {} }: Dispatch<Endpoint>) {
+  // One wake per item and actor: two pointers to the same item (a move and the live assignment) are one reason to wake.
   const lastWake = new Map<string, number>();
+  const keyOf = (n: Notification) => `${n.projectId}/${n.toActor}/${n.itemKind}/${n.itemRef}`;
   return {
     async tick(): Promise<{ woken: number; unrouted: number; errors: number }> {
       const result = { woken: 0, unrouted: 0, errors: 0 };
@@ -41,10 +43,10 @@ export function createDispatcher<Endpoint>({ inbox, projects, route, send, faile
           if (notification.projectId !== projectId) continue;
           const endpoint = route(notification);
           if (endpoint === undefined) { result.unrouted++; continue; }
-          if (now() - (lastWake.get(notification.id) ?? -Infinity) < renotifyMs) continue;
+          if (now() - (lastWake.get(keyOf(notification)) ?? -Infinity) < renotifyMs) continue;
           try {
             await send(endpoint, wakeText(notification), notification);
-            lastWake.set(notification.id, now());
+            lastWake.set(keyOf(notification), now());
             result.woken++;
           } catch (error) {
             result.errors++;

@@ -4,7 +4,8 @@ import { z } from "zod";
 export const Notification = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
-  eventType: z.literal("transition"),
+  /** transition: the inbox row written after a move. assigned: found live in the Connector, when no row waits for it. */
+  eventType: z.enum(["transition", "assigned"]),
   itemKind: z.literal("task"),
   itemRef: z.number().int().positive(),
   fromActor: z.string().min(1),

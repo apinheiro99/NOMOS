@@ -228,3 +228,35 @@ test("a list that fits one page answers the plain rows, a cut one says has_more 
   assert.deepEqual(fake.calls.at(-1), ["GET", "/userstories", { project: 49, page: 2 }]);
   await client.close();
 });
+
+test("task descriptions are canonically formatted and Task refs resolved before Taiga persistence", async () => {
+  const calls = [];
+  let createdAttrs = {};
+  const existingUuid = "0190aaaa-0000-7000-8000-000000000874";
+  const fake = {
+    async post(path, body) {
+      calls.push(["POST", path, body]);
+      if (path === "/tasks") return { id: 300, project: 49, subject: body.subject };
+      if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
+      throw new Error(`unexpected POST ${path}`);
+    },
+    async get(path, params) {
+      calls.push(["GET", path, params]);
+      if (path === "/tasks/by_ref") return { id: 1874, project: 49, ref: params.ref };
+      if (path === "/task-custom-attributes") return [{ id: 7, name: "UUID" }];
+      if (path === "/tasks/custom-attributes-values/1874") return { attributes_values: { 7: existingUuid } };
+      if (path === "/tasks/custom-attributes-values/300") return { version: 1, attributes_values: createdAttrs };
+      throw new Error(`unexpected GET ${path}`);
+    },
+    async patch(path, body) {
+      calls.push(["PATCH", path, body]);
+      if (path === "/tasks/custom-attributes-values/300") { createdAttrs = body.attributes_values; return { version: 2, attributes_values: createdAttrs }; }
+      throw new Error(`unexpected PATCH ${path}`);
+    },
+  };
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "New", description: "Purpose\nDo it after Task #874.\n\nTDD Strategy\nContract test first." } });
+  const create = calls.find(([method, path]) => method === "POST" && path === "/tasks");
+  assert.equal(create[2].description, `**Purpose**\nDo it after Task ${existingUuid} (#874).\n\n**TDD Strategy**\nContract test first.`);
+  await client.close();
+});

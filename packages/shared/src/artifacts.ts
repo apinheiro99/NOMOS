@@ -7,8 +7,19 @@ const unique = (list: readonly string[]) => new Set(list.map((x) => x.trim().toL
 const Name = z.string().trim().min(1, "Give it a name").max(60).regex(/^[^\n*]+$/, "A name has one line and no *");
 
 /** The sections every card is born with. A project keeps its own list in its workflow, and the template says what a new project starts with. */
-export const CARD_SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+export const CARD_SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
 export const CardSections = z.array(Name).min(1, "A card needs at least one section").refine(unique, "Two card sections have the same name");
+
+/** Canonical Markdown for card descriptions. Agents provide content; NOMOS owns the persisted section formatting. */
+export function formatCardDescription(input: string): string {
+  const headings = new Set(CARD_SECTIONS.map((s) => s.toLowerCase()));
+  return input.split("\n").map((line) => {
+    const trimmed = line.trim();
+    const plain = trimmed.replace(/^\*\*(.+)\*\*$/, "$1").trim();
+    const canonical = CARD_SECTIONS.find((s) => s.toLowerCase() === plain.toLowerCase());
+    return canonical && headings.has(plain.toLowerCase()) ? `**${canonical}**` : line;
+  }).join("\n");
+}
 
 export const ArtifactModel = z.object({
   id: z.string().min(1),

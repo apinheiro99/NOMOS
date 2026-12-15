@@ -1240,8 +1240,10 @@ Preservar do Taiga MCP atual o contrato já implementado e testado de identidade
 - UUID v7 conforme RFC 9562;
 - atribuição na criação ou inicialização/backfill;
 - write-once pelas operações MCP;
-- `#ref` permanece conveniência humana;
-- forma canônica conceitual: `Task <uuid-v7> (#874)`;
+- `#ref` permanece conveniência humana de entrada;
+- referências persistidas em artifacts/comments usam sempre o UUID v7 completo; a forma canônica conceitual permanece `Task <uuid-v7> (#874)`;
+- abreviações de UUID nunca são identidade, chave, lookup ou referência persistida;
+- somente superfícies efêmeras de display/wake podem mostrar os **10 últimos hex** do UUID completo;
 - inconsistência UUID/ref, UUID inválido, ausente ou duplicado falha fechado.
 
 Esse mecanismo deve ser reaproveitado, não redesenhado. Sprint/Milestone continuam fora enquanto o Taiga não oferecer custom attributes equivalentes.
@@ -1280,21 +1282,22 @@ Isso evita misturar "agente decide o que tentar" com "sistema decide o que é pe
 
 ### 13.1 Notificação de agentes e wake-up de sessão
 
-**Maturidade:** o contrato abaixo é a direção normativa. Inbox/credenciais/superfícies de notificação têm implementação parcial; **wake-up E2E real de ChatGPT e Claude Code só é entregue após prova operacional de roteamento, retry/restart e releitura do estado autoritativo**.
+**Maturidade:** inbox, credenciais e superfícies de leitura já existem; o wake-up E2E real de Claude Code e ChatGPT é a próxima fatia de produto e deve ser provado operacionalmente antes do cutover.
 
-O NOMOS precisa acordar agentes sem transformar transporte em autoridade. O padrão comprovado no REACH/Claude Bridge é reaproveitado como **princípio**, não como serviço separado: primeiro o evento de workflow é persistido e confirmado; depois nasce uma notificação pequena que apenas aponta para o estado autoritativo.
+O NOMOS acorda agentes sem transformar transporte em autoridade. **Claude e ChatGPT não conversam entre si.** Ambos recebem apenas um wake-up do NOMOS, relêem o estado autoritativo e depois confirmam o consumo da notificação.
 
 #### Invariantes
 
-- Taiga/Connector continua sendo a autoridade do estado operacional; NOMOS é a autoridade do workflow/configuração/journal.
-- Uma notificação **não contém instrução, Blueprint, aprovação ou evidência completa**. Ela carrega somente um ponteiro tipado para o evento já persistido.
-- Falha de entrega nunca reverte nem altera o workflow.
-- Entrega é no mínimo `at-least-once`; duplicação, atraso e reordenação são seguros porque o agente relê o estado atual no NOMOS/Connector antes de agir.
-- Estado de entrega/leitura de notificação não é estado de trabalho.
-- O NOMOS é o único owner da fila/inbox de notificações. Não existe um segundo Bridge com ledger próprio.
-- Cada transporte possui apenas responsabilidade mecânica de wake-up; autorização continua no server.
+- Taiga/Connector é a autoridade do estado operacional; NOMOS é a autoridade do workflow, configuração, journal e inbox.
+- Uma notificação é somente um **ponteiro tipado** para trabalho que já existe; não contém Blueprint, aprovação, instrução livre ou evidência completa.
+- O NOMOS é o único owner da inbox. Não existe ledger, mailbox ou fila paralela fora dele.
+- Falha de wake-up nunca altera nem reverte o workflow.
+- O transporte pode repetir; o agente sempre relê o estado atual antes de agir.
+- `read_at`/ACK de notificação não é estado de trabalho.
+- Uma notificação consumida deve ser explicitamente marcada como lida pelo agente; enquanto não houver ACK ela pode ser reenviada com spacing/backoff limitado.
+- Um único wake pode representar várias notificações pendentes da mesma rota. O consumidor drena a inbox oldest-first e então marca os ponteiros processados como lidos.
 
-Modelo mínimo de uma notificação:
+Modelo mínimo:
 
 ```text
 notification_id
@@ -1305,46 +1308,42 @@ item_ref
 from_actor
 to_actor
 created_at
+read_at
 ```
 
-Campos narrativos livres ficam fora. O texto de wake-up é gerado pelo produto a partir desse ponteiro.
-
-**O wake-up nunca é o pacote de execução.** Ao receber o ponteiro, o agente deve reidratar o trabalho a partir das fontes autoritativas. Para uma Task em execução, o contexto autocontido é composto por:
-
-1. **Card Contract estável** — descrição com Purpose, Context, What to do, Deliverables, Acceptance / Evidence, Do not, Dependencies, Documentation e Execution Notes;
-2. **estado vivo do Connector** — status, owner, Sprint/Story/order e versão atuais;
-3. **Execution Packet tipado** — o último artifact requerido pela transição que colocou a Task no estado atual (por exemplo Implementation Blueprint ou Correction Blueprint), contendo os inputs operacionais daquela rodada;
-4. **TransitionContract/ExecutionPlan** — requisitos e Effects resolvidos pelo NOMOS para a próxima ação governada.
-
-**Superfícies de leitura.** `nomos_get_card_contract` devolve as seções do Card Contract do projeto (campo `cardSections` do workflow, copiado do Workflow default ao nascer e editável, por projeto, no draft do workflow). `nomos_get_task_context` devolve, a partir de `(project_id, item)`, a descrição do card, o estado e owner vivos e o Execution Packet: o último artifact que inicia rodada (Implementation Blueprint ou Correction Blueprint, que inclui a seção **Execution context** com repository, branch, worktree, base revision, actor e model/effort), lido do comentário do Connector. Nada é guardado nem copiado; uma correção escreve um novo artifact e o anterior permanece no histórico.
-
-A Bridge/notification não duplica nenhum desses dados. O operador pode dizer apenas **“execute as Tasks atribuídas a você que estão In Progress”**; o agente descobre as Tasks, lê cada contexto e executa sem prompt externo específico por Task.
-
-#### Roteamento multi-target — contrato comum
-
-O NOMOS não armazena detalhes de transporte como socket Claude ou `tab_id` do Chrome. A inbox autoritativa endereça cada notificação por **`(project_id, to_actor)`**. Cada consumidor autenticado consulta somente as notificações destinadas à sua identidade e faz o roteamento final em um registry local efêmero.
+O wake-up é propositalmente curto, fixo e gerado pelo NOMOS. Não existe template editável nem arquivo de frase por transporte. Claude e ChatGPT recebem o mesmo texto em inglês:
 
 ```text
-NOMOS notification: (project_id, to_actor, event pointer)
-                         |
-          +--------------+--------------+
-          |                             |
-          v                             v
- Claude delivery client            Chrome extension
- project -> session                project -> tab/window
+Task <last-10-hex-of-task-uuid> moved to <state>. Check NOMOS.
 ```
 
-Isso cria a mesma fronteira para os dois lados: **NOMOS decide para qual ator/projeto notificar; o cliente decide em qual endpoint local acordar aquele ator/projeto.** Nenhum endpoint local vira estado de workflow.
+O UUID completo continua sendo a identidade canônica armazenada no NOMOS/Taiga; os 10 hex finais são somente um rótulo efêmero para correlação visual. Projeto, `#ref`, nome da Task e UUID completo ficam fora do texto para reduzir ruído/token. O agente nunca resolve nem executa pelo sufixo: ao acordar, consulta a própria inbox autoritativa do NOMOS.
 
-Inicialmente há no máximo um endpoint ativo por `(project_id, actor)` em cada cliente. Registrar outro substitui explicitamente o anterior. Multiplexação de duas sessões do mesmo ator para o mesmo projeto fica fora até existir caso real.
+Ao acordar, o agente usa as superfícies autoritativas já existentes (`nomos_get_notifications`, `nomos_get_task_context`, `nomos_get_transitions` e demais leituras necessárias), decide a partir do estado vivo e, após consumir o ponteiro, chama `nomos_read_notifications`.
 
-#### Destino Claude Code
+#### Roteamento
 
-O padrão comprovado pelo Bridge legado pode ser reutilizado no `client/runner`, mas agora como registry multi-target local. De dentro de uma sessão Claude, um comando explícito de connect registra **aquele `project_id`** com a identidade da própria sessão (`sessionId` + socket/endereço nativo). O runner valida que a sessão está viva e entrega o wake-up usando somente o mecanismo nativo `SendMessage`.
+A inbox endereça por **`(project_id, to_actor)`**. Detalhes locais de transporte nunca entram no estado canônico do NOMOS.
 
-A sessão não escolhe livremente `to_actor`: a identidade efetiva vem da credencial do agente. Ela informa o projeto que pretende atender; NOMOS confirma que aquele agente pertence ao projeto antes de disponibilizar notificações.
+```text
+NOMOS inbox: (project_id, to_actor, pointer)
+                    |
+          +---------+---------+
+          |                   |
+          v                   v
+  Claude client/runner   Chrome extension
+  project -> session     project -> tab
+```
 
-Registry local conceitual:
+O server decide **quem** deve ser acordado; cada cliente decide **qual endpoint local** representa aquele ator/projeto.
+
+#### Claude Code
+
+O wake de Claude reutiliza somente o mecanismo comprovado no Bridge legado: descoberta exata da sessão conectada e entrega nativa por `SendMessage`.
+
+Esse código pertence ao **`client/runner` local**, não a `packages/notifier`: o notifier é browser-safe e sua arquitetura proíbe dependências Node como `child_process`.
+
+Contrato do runner:
 
 ```text
 (project_id, actor_id) -> {
@@ -1356,31 +1355,30 @@ Registry local conceitual:
 
 Regras:
 
-- o registro da sessão é efêmero e nunca vira identidade durável do ator;
-- reiniciar/fechar a sessão invalida apenas aquela rota e exige novo connect;
-- uma sessão pode se identificar para um projeto por vez; várias sessões podem atender projetos diferentes simultaneamente;
-- o helper de entrega não recebe MCPs, shell arbitrário ou secrets; sua única capacidade é enviar a notificação à sessão registrada;
-- roteamento usa `project_id + actor_id`, nunca "última sessão aberta", nome humano ou ordem de descoberta;
-- o registro local pode usar o `sessionId` nativo como endereço, mas NOMOS não o trata como identidade de negócio.
+- rota efêmera; fechar/reiniciar a sessão invalida somente aquela rota;
+- descoberta por identidade exata da sessão, nunca por nome humano, “última sessão” ou fallback global;
+- helper mínimo, restrito a `SendMessage`, strict empty MCP config, sem settings sources e sem capacidade arbitrária de shell/MCP;
+- flags/env da versão atual do Claude Code devem ser validados por spike real antes de serem cristalizados;
+- o runner consulta a inbox com credencial de notificação somente leitura e usa o mesmo contrato pointer + wake + ACK;
+- nenhum daemon, ledger ou serviço paralelo é criado sem evidência operacional de necessidade.
 
-#### Destino ChatGPT Web
+#### ChatGPT Web
 
-A extensão Chrome passa a falar **diretamente com o NOMOS**. O relay HTTP separado do antigo `claude-bridge-notifier` não faz parte do desenho alvo.
+O wake de ChatGPT reutiliza a extensão Chrome já comprovada, mas passa a falar **diretamente com o NOMOS**. O relay HTTP legado não existe no desenho final.
 
-A extensão usa uma credencial própria de **notificação somente leitura**, diferente do token MCP do agente. Comprometer a extensão não pode conceder permissão para executar transitions.
+Reaproveitar da extensão antiga:
 
-O NOMOS expõe somente uma superfície estreita para esse cliente:
+- seleção robusta do composer visível;
+- recusa quando GPT está gerando;
+- recusa quando já existe texto humano no composer;
+- suporte a background tab/caret;
+- fallbacks de inserção e confirmação de envio;
+- cooldown/backoff;
+- validação da aba/conversa;
+- marca visual local;
+- testes de regressão correspondentes.
 
-- health;
-- listar notificações pendentes do principal autenticado;
-- obter o texto fixo/versão do wake-up se isso continuar configurável;
-- opcionalmente registrar telemetria sanitizada de entrega.
-
-A extensão nunca recebe conteúdo sensível do workflow e nunca marca trabalho como concluído. Ler/consumir a notificação como agente continua sendo operação explícita do NOMOS/MCP.
-
-#### Multi-aba / multi-projeto
-
-O antigo notifier possui um único `tab` no storage local da extensão; portanto é single-target. O novo contrato substitui isso por um mapa local de rotas:
+A extensão mantém um registry local:
 
 ```text
 project_id -> {
@@ -1391,75 +1389,69 @@ project_id -> {
 }
 ```
 
-Ownership:
+Regras:
 
-- **NOMOS server:** notificações, destinatário `(project_id, actor)`, unread/read e regras de autorização.
-- **Claude delivery client:** registry efêmero `(project_id, actor) -> session`; não persiste regra de workflow.
-- **Extensão Chrome:** registry local `project_id -> tab/window`, URL/path da conversa, marca visual e política local de reaviso.
-- **Claude/ChatGPT:** conteúdo e execução das conversas; não são fonte de estado do NOMOS.
+- fala diretamente com `GET /notifications` usando notifier token read-only;
+- token fica apenas no contexto da extensão/background, nunca na página;
+- default OFF;
+- uma rota nunca envia wake de projeto A para a conversa de projeto B;
+- mudar/fechar a conversa invalida somente aquela rota;
+- HTTP ou HTTPS seguem o endpoint NOMOS realmente implantado; TLS não é dependência inventada desta arquitetura;
+- o release deve produzir um artefato instalável da extensão contendo `manifest`, popup, scripts e assets necessários.
 
-Consequências:
+#### Credenciais e provisioning
 
-- várias janelas e várias abas podem ficar registradas ao mesmo tempo;
-- inicialmente há no máximo uma aba ativa por `project_id`; registrar outra substitui explicitamente a anterior;
-- uma notificação do projeto A nunca é enviada para a aba registrada do projeto B;
-- fechar/mudar a conversa de uma aba invalida somente aquela rota;
-- o plugin não envia `tab_id` ao server como estado canônico e o NOMOS não tenta controlar janelas do Chrome;
-- o favicon/indicador visual continua sendo local por aba.
+- `notifier_tokens`: uma credencial por agente, read-only e revogável;
+- `POST /api/v1/agents/:id/notifier-token` cria; `DELETE` revoga;
+- notifier token não chama `/mcp`; MCP token não chama `/notifications`;
+- UI/NomosApi devem oferecer criação/revogação para evitar provisioning manual por banco/script;
+- o token é mostrado uma vez e nunca retornado novamente.
 
-Fluxo:
+#### Durabilidade e recovery
 
-```text
-NOMOS transition/event persisted
-        |
-        v
-Notification inbox (PostgreSQL, NOMOS-owned; addressed by project + actor)
-        |
-        +--> Claude delivery client polls authenticated inbox
-        |           |
-        |           +-- project A -> Claude session A
-        |           +-- project B -> Claude session B
-        |
-        +--> Chrome extension polls authenticated inbox
-                    |
-                    +-- project A -> tab/window A
-                    +-- project B -> tab/window B
-                    +-- project C -> tab/window C
-```
+A notificação deve existir de forma recuperável para **todo caminho que estabelece sucesso real de uma transição**, incluindo:
 
-#### Implementação (primeira fatia)
+- sucesso normal;
+- `reconcile()` que prova um `UNCERTAIN` como sucedido;
+- resolução humana `succeeded` quando aplicável;
+- promoção automática de Story quando isso transfere a ação para outro ator.
 
-- Inbox: tabela `notifications` (ponteiro por `(project_id, to_actor)`, `read_at`), gravada por `executions` somente depois do move registrado; falha ao gravar não desfaz o move. Destinatário: o ator atribuído pelo Effect, ou o dono da Task.
-- Credencial do notifier: `notifier_tokens`, uma por agente, só leitura, criada em `POST /api/v1/agents/:id/notifier-token`. Não serve em `/mcp`; um token MCP não serve em `/notifications`.
-- Superfície do notifier: `GET /notifications/health` e `GET /notifications?project_id=`; a identidade é a da credencial e o agente precisa ser ator do projeto.
-- Marcar como lida: ferramentas MCP `nomos_get_notifications` e `nomos_read_notifications`.
-- Clientes: `packages/notifier` (tabela de rotas local, dispatcher, cliente Claude `(projeto, ator) -> sessão`, extensão Chrome MV3 `projeto -> aba`).
+Não é exigido distributed transaction nem exactly-once. O requisito é mais simples: **um sucesso comprovado não pode deixar um handoff permanentemente sem ponteiro, e o repair não pode criar duplicatas semânticas.**
 
-#### Reuso seletivo do Bridge legado
+#### Reuso e descarte do legado
 
-Reaproveitar:
+Reaproveitar somente:
 
-- notification-only / pointer-only;
-- persist-before-notify;
-- at-least-once + idempotência por releitura da autoridade;
-- reaviso sem transformar `delivered` em `read`;
-- descoberta/registro efêmero de sessão Claude;
-- helper Claude restrito a `SendMessage`;
-- lógica DOM do ChatGPT isolada;
-- validação de que composer está vazio e modelo não está gerando;
-- marca visual da aba;
-- logs sanitizados e limitados.
+- pointer-only;
+- at-least-once + releitura autoritativa;
+- exact-session discovery + `SendMessage` no Claude;
+- lógica de injeção/testes maduros do Chrome;
+- cooldown/backoff e diagnósticos sanitizados mínimos.
 
-Não reaproveitar:
+Descartar após o cutover provado:
 
-- ledger JSONL separado;
-- relay HTTP separado na LAN;
-- single `target` Claude global;
-- single `tab` global do Chrome;
-- texto livre como canal entre agentes;
-- qualquer estado do Bridge como autoridade de workflow.
+- ledger JSONL;
+- relay HTTP separado;
+- texto livre Claude↔GPT;
+- mailbox/history paralelo;
+- single target global;
+- compatibilidade com mecanismos que não fazem parte do produto atual;
+- código morto ou duplicado dos repositórios legados.
 
-A implementação deve começar por uma vertical slice pequena: **uma notificação tipada de Task, duas sessões Claude registradas para dois projetos e duas abas ChatGPT registradas para os mesmos dois projetos**, provando roteamento sem cruzamento dos dois lados. Só depois entram novos tipos de evento ou UX adicional.
+#### Sequência de implementação
+
+WIP operacional = 1:
+
+1. tornar settlement + notification recovery duravelmente reparável;
+2. validar o wake nativo de Claude Code na versão atual;
+3. simplificar o dispatcher para pointer + wake + ACK, com coalescência por rota;
+4. integrar Claude no `client/runner`;
+5. integrar Chrome diretamente ao NOMOS e empacotar a extensão;
+6. expor provisioning de notifier token;
+7. provar um E2E real WIP=1;
+8. endurecer apenas gaps observados nesse E2E.
+
+O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi-projeto/multi-session/multi-tab. Nada além disso entra sem caso real.
 
 ---
 
@@ -1873,13 +1865,13 @@ Regras operacionais:
    - Superfície humana (transitória, sem login): `GET|POST /api/v1/projects/:id/items/:item/transitions` chama `executions.transitions`/`execute`, o único Engine. O ator é resolvido no servidor: exatamente uma pessoa do diretório com `execute` e `administrator`; zero ou várias recusam com `ambiguous-human-identity`. Um ator enviado pelo navegador nunca tem efeito. A fronteira de confiança é o canal admin existente (`NOMOS_ADMIN_ALLOW_FROM` e mesma origem). Válida só enquanto um humano administra o projeto; vários humanos exigem login real antes de manter ativa a execução governada de pessoa. O MCP continua recusando atores pessoa. A UI mostra o formulário (seções do artifact) no Overview, em "Move a Task".
 6. GPT pode manter até `maxActiveTasks` Tasks independentes em execução quando o workflow do projeto permitir; o limite pertence à versão ativa do workflow e paralelismo nunca substitui dependências explícitas;
 7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
-8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
+8. implementação de comportamento testável segue TDD. Antes de `To Do -> In Progress` — e também antes de uma correção voltar de `Validation -> In Progress` — GPT consulta o RAG global, sem filtro de coleção, sobre TDD/test design aplicável à Task concreta e grava no Blueprint as conclusões úteis e o plano de testes: nível(s) de teste, comportamento provado, primeiro RED e falha esperada, boundaries/edge cases, doubles necessários e comandos focados. O executor então escreve/ajusta primeiro o teste que expressa o contrato, observa RED pelo motivo esperado, implementa o mínimo para GREEN e só então refatora mantendo GREEN; o Execution Handoff registra RED/GREEN/REFACTOR e a verificação final. Testes preferem comportamento público/contratos, determinismo e o menor nível que dê confiança; mocks são mínimos e integração/E2E entra quando a boundary real exige. Claude não repete a pesquisa RAG por padrão: o Blueprint já deve ser suficiente; consulta adicional só ocorre se o próprio Blueprint pedir ou se surgir uma lacuna real de implementação. Não é obrigatório commitar o estado RED. Mudança sem comportamento executável pode declarar `N/A` com justificativa em vez de criar teste artificial;
 9. só criar nova Pill/capability quando um caso real exigir.
 10. no projeto NOMOS dogfood atual, GPT é o administrador operacional: cria/ordena trabalho, administra permissões de atores quando necessário, move To Do -> In Progress com Blueprint completo, valida, corrige, integra Git e fecha Done; Claude não é administrador e atua somente como executor das Tasks atribuídas; Human Decision pertence ao Product Owner.
-11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, Bridge, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
+11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, wake transport, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
 12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
 13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
-14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Quando o wake estiver habilitado, a entrega carrega somente o ponteiro e o destinatário sempre reidrata o card antes de agir.
+14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Depois do cutover, o transporte apenas acorda; o agente drena a inbox, relê o contexto autoritativo e marca os ponteiros consumidos como lidos.
 
 O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 

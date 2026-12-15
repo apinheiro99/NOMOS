@@ -844,3 +844,19 @@ test("notifiers read only their own pointers over HTTP, with a credential that c
     server.close(); server.closeAllConnections();
   }
 }));
+
+test("the work assigned to an actor is found again from the Connector even when its pointer was read", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, tables, status, move } = await governed(pool);
+  assert.equal((await move(1, "in progress")).decision, "ALLOW");
+  const claude = (await use.actors.get(id)).actors.find((a) => a.name === "Claude")!;
+  tables.tasks[0].assigned_to_extra_info = { username: claude.account };
+  const owed = await use.executions.assigned(id, claude.id);
+  assert.deepEqual(owed.map((n) => [n.itemRef, n.eventType, n.toActor]), [[1, "assigned", claude.id]]);
+  // The Task in To Do, and a Task of another actor, are not owed to Claude.
+  assert.deepEqual((await use.executions.assigned(id, "owner")).map((n) => n.itemRef), []);
+  // Reading every pointer of the inbox changes nothing: the Connector is the source.
+  const pointers = await use.notifications.pending(id, claude.id);
+  await use.notifications.markRead(id, claude.id, pointers.map((n) => n.id));
+  assert.deepEqual((await use.executions.assigned(id, claude.id)).map((n) => n.itemRef), [1]);
+  void status;
+}));
