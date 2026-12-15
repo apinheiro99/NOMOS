@@ -73,3 +73,15 @@ test("a helper that ignores SIGTERM is killed and bounded", async () => {
   await assert.rejects(wakeSession(target, "hi", { claudeBin: bin, helperTimeoutMs: 200, killGraceMs: 100 }), (e: WakeError) => e.code === "helper_failed");
   assert.ok(Date.now() - t0 < 3000);
 });
+
+test("wakeSession uses default discovery timeout when options omit it", async () => {
+  const f = join(dir, `claude-${n++}`);
+  writeFileSync(f, `#!/bin/sh\nif [ "$1" = "agents" ]; then sleep 0.3; echo '${JSON.stringify([live()])}'; exit 0; fi\nif [ "$1" = "-p" ]; then ${SENT}; exit 0; fi\nexit 2\n`);
+  chmodSync(f, 0o755);
+  await wakeSession(target, "hi", { claudeBin: f });
+});
+
+test("timeout is failure even if helper exits after SIGTERM with SENT", async () => {
+  const bin = fake([live()], `trap 'echo "{\\"is_error\\":false,\\"result\\":\\"SENT\\"}"; exit 0' TERM; sleep 30 & wait`);
+  await assert.rejects(wakeSession(target, "hi", { claudeBin: bin, helperTimeoutMs: 200, killGraceMs: 1000 }), (e: WakeError) => e.code === "helper_failed");
+});

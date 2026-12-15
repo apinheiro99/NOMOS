@@ -33,7 +33,7 @@ test("the import scanner sees static, side-effect and dynamic imports", () => {
 });
 
 test("packages only depend on shared, and only by its name", () => {
-  const allowed: Record<string, string[]> = { shared: [], server: ["@nomos/shared"], ui: ["@nomos/shared"], notifier: ["@nomos/shared"] };
+  const allowed: Record<string, string[]> = { shared: [], server: ["@nomos/shared"], ui: ["@nomos/shared"], notifier: ["@nomos/shared"], client: [] };
   for (const pkg of packages) {
     assert.ok(allowed[pkg], `unknown package ${pkg}`);
     assert.deepEqual(violations(inside(`${pkg}/`), (t) => t.startsWith("@nomos/") && !allowed[pkg].includes(t)), []);

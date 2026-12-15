@@ -80,6 +80,6 @@ export async function wakeSession(target: WakeTarget, text: string, o: WakeOptio
   const r = await run(bin, helperArgs(target.socket, text, o), o.helperTimeoutMs ?? 60_000, o.killGraceMs ?? 3_000);
   let parsed: { is_error?: boolean; result?: unknown } | null = null;
   try { parsed = JSON.parse(r.out); } catch { /* handled below */ }
-  if (r.code !== 0 || !parsed || parsed.is_error !== false || typeof parsed.result !== "string" || parsed.result.trim() !== SENT)
+  if (r.timedOut || r.code !== 0 || !parsed || parsed.is_error !== false || typeof parsed.result !== "string" || parsed.result.trim() !== SENT)
     throw new WakeError("helper_failed", r.timedOut ? "helper timed out" : "helper did not report SENT");
 }
