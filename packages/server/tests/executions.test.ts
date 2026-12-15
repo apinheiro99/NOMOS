@@ -267,7 +267,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(status, statusOf("In Progress"));
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
-  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.2.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.3.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(comment.endsWith("**Own note**\nextra"));
 
   // The text is only in the Connector.
@@ -717,15 +717,15 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
 test("a Task is hydrated from the card, the live state and the latest Execution Packet, and a correction replaces the packet without touching the earlier one", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, move, send } = await governed(pool);
   assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_WORKFLOW.cardSections);
-  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 9);
+  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 10);
   assert.ok(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
   tables.tasks[0].description = "**Purpose**\nStable card text";
   assert.equal((await use.executions.context(id, { item: 1 })).executionPacket, null);
   const first = await move(1, "In Progress");
   const context = await use.executions.context(id, { item: 1 });
-  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 9]);
+  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 10]);
   assert.equal(context.executionPacket?.artifact, first.artifact?.id);
-  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.2\.0/);
+  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.3\.0/);
   assert.match(context.executionPacket!.text, /\*\*Execution context\*\*\ntext of Execution context/);
   // A move that is not a round start does not replace the packet; a correction does, as a new artifact.
   await move(1, "Validation");
@@ -801,8 +801,16 @@ test("the inbox failing never undoes the move", needsDatabase, () => withDatabas
   assert.deepEqual((await pool.query("SELECT 1 FROM notifications")).rowCount, 0);
 }));
 
+/** The template maps every actor to one Connector account; the Connector assigns work per account, so a test that routes by actor gives each agent its own. */
+async function ownAccounts(use: Awaited<ReturnType<typeof governed>>["use"], id: string, tables: Awaited<ReturnType<typeof governed>>["tables"]) {
+  const { revision, actors, defaults } = await use.actors.get(id);
+  await use.actors.save(id, { actors: actors.map((a) => (a.id === "claude" || a.id === "gpt" ? { ...a, account: a.id } : a)), defaults }, revision, "test");
+  tables.users.push({ id: 8, username: "claude", project: tables.projects[0].id }, { id: 9, username: "gpt", project: tables.projects[0].id });
+}
+
 test("notifiers read only their own pointers over HTTP, with a credential that cannot call MCP, and MCP agents read and mark theirs", needsDatabase, () => withDatabase(async (pool, db) => {
-  const { id, use } = await governed(pool);
+  const { id, use, tables } = await governed(pool);
+  await ownAccounts(use, id, tables);
   await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "h1");
   const claude = await use.agents.create({ name: "Claude" });
   const gpt = await use.agents.create({ name: "GPT" });
@@ -847,6 +855,7 @@ test("notifiers read only their own pointers over HTTP, with a credential that c
 
 test("the work assigned to an actor is found again from the Connector even when its pointer was read", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, status, move } = await governed(pool);
+  await ownAccounts(use, id, tables);
   assert.equal((await move(1, "in progress")).decision, "ALLOW");
   const claude = (await use.actors.get(id)).actors.find((a) => a.name === "Claude")!;
   tables.tasks[0].assigned_to_extra_info = { username: claude.account };
