@@ -204,7 +204,9 @@ test("through MCP an agent does only what its permissions say, and never in the 
   assert.deepEqual([refused.decision, refused.steps.at(-1).name], ["DENY", "Permission"]);
   assert.equal(state.writes, 0);
 
-  const draft = await call("nomos_create_draft", { project_id: id });
+  for (const tool of ["nomos_create_draft", "nomos_save_draft"]) assert.equal((await call(tool, { project_id: id, actor: "Claude", version: 1, revision: 1, document: DEFAULT_WORKFLOW })).code, "permission-denied", tool);
+  await allow("Claude", ["read", "execute", "administrator"]);
+  const draft = await call("nomos_create_draft", { project_id: id, actor: "Claude" });
   const activate = (actor: string) => call("nomos_activate_workflow", { project_id: id, actor, version: draft.number, revision: 1, idempotency_key: "v2" });
   await allow("Claude", ["read", "execute"]);
   for (const answer of [await activate("Claude"), await call("nomos_apply_template", { project_id: id, actor: "Claude", dry_run: false })]) assert.equal(answer.code, "permission-denied");
@@ -350,7 +352,7 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
   board(5, 10, 5);
 
   // LAST over the same ordered set picks the other end.
-  const draft = await call("nomos_create_draft", { project_id: id });
+  const draft = await use.workflows.createDraft(id, (await use.workflows.get(id)).document, 1, "test");
   const saved = await use.workflows.saveDraft(id, draft.number, { ...draft.document, settings: { ...draft.document.settings, taskSelection: "LAST" } }, draft.revision, "test");
   await use.activations.activate(id, draft.number, saved.revision, "last", "test");
   const last = await next();

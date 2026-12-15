@@ -1,6 +1,6 @@
 import type { NomosConnector } from "../connector.js";
 import type { TaigaClient } from "./client.js";
-import { taigaMutations } from "./mutations.js";
+import { TAIGA_READS, taigaMutations } from "./mutations.js";
 import { registerSearchTools } from "./tools/search.js";
 import { registerResolverTools } from "./tools/resolver.js";
 import { registerUserTools } from "./tools/users.js";
@@ -25,6 +25,7 @@ export function createTaigaConnector(client: TaigaClient): NomosConnector {
   return {
     id: "taiga",
     mutates: taigaMutations(client),
+    reads: TAIGA_READS,
     register(server) {
       registerSearchTools(server, client);
       registerResolverTools(server, client);

@@ -5,7 +5,7 @@ import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
 
-/** Author of a project being created, and of drafts, when the shared token does not say who calls. */
+/** Author of a project being created when the shared token does not say who calls. */
 const AUTHOR = "MCP";
 
 export const toolError = ({ code, message: detail, revision }: Problem) => ({ isError: true, content: [{ type: "text" as const, text: JSON.stringify({ code, detail, revision }) }] });
@@ -67,12 +67,13 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_read_notifications", "Say that you read these notifications, so they stop being listed. It does not change any Task.",
     { project_id, actor: acting, ids: z.array(z.string()).min(1).max(100) }, (a) => answer(async () => notifications.markRead(a.project_id, (await me(a.project_id, a.actor, "read")).id, a.ids)));
   server.tool("nomos_create_draft", "Open a new workflow draft, to change a workflow that is in force. It starts as a copy of a version; edit it with nomos_save_draft and put it in force with nomos_activate_workflow.",
-    { project_id, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
+    { project_id, actor: acting, based_on: version.optional().describe("Version to copy. Default: the newest") }, (a) => answer(async () => {
+      const author = (await me(a.project_id, a.actor, "administrator")).name;
       const { number, document } = await workflows.get(a.project_id, a.based_on);
-      return workflows.createDraft(a.project_id, document, number, caller ?? AUTHOR);
+      return workflows.createDraft(a.project_id, document, number, author);
     }));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
-    { project_id, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(() => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, caller ?? AUTHOR)));
+    { project_id, actor: acting, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(async () => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_rename_workflow", "Name a workflow version, in force or not. The workflow itself does not change.",
     { project_id, actor: acting, version, name: WorkflowName.shape.name.describe("null: no name") }, (a) => answer(async () => workflows.rename(a.project_id, a.version, { name: a.name }, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_delete_draft", "Delete a workflow draft for good. A version that is or was in force cannot be deleted.",
