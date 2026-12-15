@@ -4,6 +4,16 @@
 **Status:** APPROVED  
 **Princípio:** arquitetura convergida após adversarial design review; mudanças materiais exigem evidência concreta e novo ADR/review.
 
+
+### Como ler este documento
+
+Este arquivo é a **fonte canônica das decisões arquiteturais duráveis**, não um inventário de features já entregues.
+
+- **Código + testes + runtime** são a verdade do que está implementado hoje.
+- **Taiga/NOMOS** é a verdade do trabalho vivo e do estado operacional.
+- Contrato alvo ainda incompleto é direção normativa, não alegação de feature entregue.
+- Divergência entre implementação e arquitetura deve virar decisão/card; sprint, branch, commit, pipeline e Task não pertencem aqui.
+
 ---
 
 ## 0. Resumo executivo
@@ -298,11 +308,11 @@ Exemplos:
 ---
 
 
-### P11 — Sem duplicação (regra inviolável)
+### P11 — Uma autoridade por conhecimento
 
-Cada objeto canônico tem uma única responsabilidade e é reutilizado. Nunca dois componentes fazendo a mesma coisa; nunca uma função nova quando já existe uma reutilizável. Antes de criar, procurar o que já existe.
+Cada conceito canônico possui **um único owner de regra/verdade**. Duplicação de conhecimento, policy, mapping ou decisão é proibida; duplicação mecânica pequena pode ser aceitável quando evita abstração prematura.
 
----
+Antes de criar nova função/abstração, procurar o que já existe. Refatorar somente quando a repetição carrega o mesmo conhecimento ou já causa manutenção divergente. KISS/YAGNI prevalecem sobre DRY cosmético.
 
 ## 3A. Visões arquiteturais — Mermaid
 
@@ -762,24 +772,15 @@ Fail closed.
 
 ## 6. UI proposta
 
-### 6.1 High-fidelity executable prototype
+### 6.1 UI executável como referência
 
-Antes da implementação produtiva, criar:
+A fase de protótipo isolado já não é o modelo operacional atual. A referência visual/UX é a **UI executável do produto**.
 
-```text
-prototype/
-  index.html
-  app/
-    ...
-  fixtures/
-    ...
-```
-
-Nome do artefato: **High-Fidelity Interactive Prototype**.
-
-Ele deve ser navegável e permitir experimentar o produto sem backend real.
-
-Não é MVP. É uma **especificação visual executável**.
+- componentes reais são preservados e evoluídos;
+- Mock Adapter/fixtures podem existir para teste isolado;
+- screenshots são evidência derivada, nunca fonte de verdade;
+- comportamento só no mock não satisfaz Definition of Done;
+- não reconstruir UI a partir de imagens quando o componente real já existe.
 
 ### 6.2 Tela principal — Workflow Editor
 
@@ -927,7 +928,7 @@ execution_journal
 audit_events
 ```
 
-Schemas finais serão definidos no Implementation Plan.
+O schema físico evolui por migrations; esta lista define ownership conceitual e não exige uma tabela por entidade.
 
 ### 8.3 Versionamento
 
@@ -1278,6 +1279,8 @@ NOMOS continua responsável pelo workflow determinístico.
 Isso evita misturar "agente decide o que tentar" com "sistema decide o que é permitido".
 
 ### 13.1 Notificação de agentes e wake-up de sessão
+
+**Maturidade:** o contrato abaixo é a direção normativa. Inbox/credenciais/superfícies de notificação têm implementação parcial; **wake-up E2E real de ChatGPT e Claude Code só é entregue após prova operacional de roteamento, retry/restart e releitura do estado autoritativo**.
 
 O NOMOS precisa acordar agentes sem transformar transporte em autoridade. O padrão comprovado no REACH/Claude Bridge é reaproveitado como **princípio**, não como serviço separado: primeiro o evento de workflow é persistido e confirmado; depois nasce uma notificação pequena que apenas aponta para o estado autoritativo.
 
@@ -1636,18 +1639,20 @@ Os nomes e scripts podem mudar; os invariantes não.
 
 ### 17.1 Fluxo Git/CI dogfood durante a transição
 
-Enquanto `packages/git` e o Client/Runner ainda não executam Git de forma tipada, o fluxo operacional é manual, mas já segue o contrato alvo:
+Enquanto `packages/git` e o Client/Runner ainda não executam Git de forma tipada, o fluxo operacional usa **branch de trabalho acumuladora + branch curta por Task**, sem worktree no caminho normal:
 
-1. GPT cria uma branch/worktree por Task executável; agentes não compartilham checkout;
-2. Claude implementa somente dentro da branch/worktree atribuída e entrega um commit limpo;
-3. GPT faz validação independente, decide correção/aprovação e integra as branches;
-4. feature branches podem ser publicadas para CI, mas **executam somente validação**: não criam tag, release, publicação nem deploy;
-5. somente o merge/push em `main`, após validação, habilita tag/release/staging/E2E/produção;
-6. a tag pertence ao SHA testado pela pipeline de `main`; nenhum agente cria tag manual como atalho de deploy;
-7. conflitos de merge são resolvidos na integração, preservando os invariantes de cada Task e reexecutando os gates combinados;
-8. worktrees/branches concluídos são removidos após integração para não acumular contexto operacional velho.
+1. GPT cria/usa uma branch de trabalho para o lote de integração;
+2. para cada Task, cria uma branch curta a partir da branch de trabalho;
+3. Claude implementa somente na branch atribuída e entrega commit limpo;
+4. GPT valida independentemente; se aprovada, integra a branch curta de volta na branch de trabalho e a remove;
+5. a Task aprovada pode permanecer em `Validation` até o gate integrado do lote;
+6. feature branches podem validar, mas não criam tag, release, publicação nem deploy;
+7. somente merge/push em `main`, após gate integrado, habilita release/staging/E2E/produção;
+8. a tag pertence ao SHA testado pela pipeline de `main`; nenhum agente cria tag manual como atalho;
+9. após pipeline/deploy exigidos verdes, GPT fecha `Done` para as Tasks incluídas;
+10. worktree é exceção para concorrência real de checkout, nunca requisito do fluxo normal.
 
-Esse fluxo é **dogfood do futuro Git Capability** (#51): o comportamento deve ser automatizado depois, não reinventado.
+O tamanho do lote de integração é decisão operacional e **não deriva de `maxActiveTasks`**. `maxActiveTasks` limita trabalho ativo no workflow; não define quantas Tasks aprovadas compartilham um push consolidado.
 
 ### 17.2 Tooling transitório
 
@@ -1807,56 +1812,19 @@ Componentes com responsabilidade única incluem, no mínimo: `StateNode`, `Trans
 
 ---
 
-## 19. Repositório e reset Git
+## 19. Repositório e histórico Git
 
-Há duas opções válidas após aprovação desta arquitetura:
+O cutover para o repositório NOMOS já ocorreu. A arquitetura atual assume repositório público `nomos`, repositório privado separado para secrets/configuração operacional e histórico Git preservado como evidência. Não há novo reset/recriação sem driver concreto e ADR explícito.
 
-### Opção A — preservar histórico
-
-Renomear repo para NOMOS e fazer refactor grande mantendo commits anteriores.
-
-Vantagem: rastreabilidade completa.
-
-### Opção B — novo Git
-
-Criar `nomos` do zero e importar somente código/testes/CI aprovados.
-
-Vantagem: histórico público limpo e identidade coerente.
-
-Risco: perder rastreabilidade técnica se o repo antigo for apagado.
-
-**Decisão:** usar a Opção B no cutoff após aprovação da UI e antes da primeira vertical slice real.
-
-- congelar/taguear o repo Taiga MCP antigo como archive/read-only;
-- não destruir a única cópia histórica;
-- inicializar um Git NOMOS limpo a partir do snapshot aprovado;
-- primeiro commit do novo histórico: `Initial NOMOS baseline`;
-- dali em diante, desenvolvimento funcional ocorre somente no repo NOMOS.
-
-O cutover físico final também converge o storage ativo para `/nomos/nomos` + `/nomos/nomos-private`; referências/diretórios `taiga-mcp`, `taiga-private`, stores e resíduos temporários só são removidos depois de prova de equivalência e busca final por consumidores.
+Resíduos legados só são removidos depois de prova de não uso; histórico não é reescrito por estética.
 
 ---
 
-## 20. Protótipo antes do backend
+## 20. Evolução da UI
 
-Depois da aprovação do `architecture.md` e **logo após o DOGFOOD-0 do Connector Taiga mínimo**, mas antes da implementação grande do Core/backend:
+A UI executável é a superfície real do produto. Evolução segue vertical slices: manter componentes canônicos, adicionar use case/backend real, manter mocks apenas como adapter de teste e provar comportamento por testes adequados. Screenshots/mockups são documentação derivada.
 
-1. criar `prototype/` como aplicação HTML/CSS/JS executável, não coleção de imagens;
-2. implementar navegação e design final aproximado;
-3. criar fixtures Taiga/GPT-only/GPT+Claude;
-4. permitir criar states;
-5. conectar states;
-6. editar edge no inspector;
-7. arrastar Guards/Effects;
-8. mostrar incompatibilidade de Connector;
-9. simular caminhos;
-10. revisar UX;
-11. congelar os comportamentos principais como referência de implementação;
-12. capturar screenshots apenas **depois** do HTML aprovado, como documentação visual derivada.
-
-O protótipo não é um mock descartável em imagem: ele é a **especificação executável da UX**. Se sua estrutura/componentes estiverem adequados, devem ser promovidos para a UI final em vez de reconstruídos a partir de screenshots.
-
----
+Não existe fase futura obrigatória de 'protótipo antes do backend'; essa decisão histórica foi superada pela UI real já existente.
 
 ## 21. Primeira experiência dogfood
 
@@ -1878,6 +1846,23 @@ flowchart LR
   R[repo + tests + CI] -->|evidência de implementação| T
 ```
 
+### Loop automático mínimo
+
+```mermaid
+flowchart LR
+    E["NOMOS Engine"] -->|transition confirmed| J[("Journal + durable pointer")]
+    J --> I["Actor inbox"]
+    I --> W["Wake transport"]
+    W --> A["Assigned agent"]
+    A -->|re-read authoritative context| N["NOMOS + Taiga"]
+    N --> X["Execute / validate"]
+    X -->|governed transition| E
+    U["UNCERTAIN / Human Decision"] -. stop, no blind retry .-> A
+```
+
+O pointer é durável; o transporte pode repetir. O agente nunca executa a partir do texto do wake-up: sempre relê estado, owner, round/artifact e transições permitidas.
+
+
 Regras operacionais:
 
 1. backlog, ordem, dependências, status, responsáveis e evidência de execução vivem em Taiga;
@@ -1886,7 +1871,7 @@ Regras operacionais:
 4. Connector direto é permitido para CRUD administrativo; mudança de propriedade governada passa pelo Engine;
 5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais; o Product Owner executa a saída por uma superfície humana governada do NOMOS, usando o mesmo Engine/guards/artifacts/effects dos agentes. Uma alteração direta no Taiga pode existir como intervenção administrativa externa, mas não satisfaz a transição governada porque não produz os artifacts/effects do NOMOS;
    - Superfície humana (transitória, sem login): `GET|POST /api/v1/projects/:id/items/:item/transitions` chama `executions.transitions`/`execute`, o único Engine. O ator é resolvido no servidor: exatamente uma pessoa do diretório com `execute` e `administrator`; zero ou várias recusam com `ambiguous-human-identity`. Um ator enviado pelo navegador nunca tem efeito. A fronteira de confiança é o canal admin existente (`NOMOS_ADMIN_ALLOW_FROM` e mesma origem). Válida só enquanto um humano administra o projeto; vários humanos exigem login real antes de manter ativa a execução governada de pessoa. O MCP continua recusando atores pessoa. A UI mostra o formulário (seções do artifact) no Overview, em "Move a Task".
-6. GPT pode manter até três Tasks independentes em execução quando o workflow do projeto permitir; paralelismo nunca substitui dependências explícitas;
+6. GPT pode manter até `maxActiveTasks` Tasks independentes em execução quando o workflow do projeto permitir; o limite pertence à versão ativa do workflow e paralelismo nunca substitui dependências explícitas;
 7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
 8. gaps encontrados durante o dogfood viram cards no momento em que são confirmados; não voltam para um plano Markdown;
 9. só criar nova Pill/capability quando um caso real exigir.
@@ -1894,7 +1879,7 @@ Regras operacionais:
 11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, Bridge, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
 12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
 13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
-14. até a notificação (#45), cada ator consulta seus cards atribuídos em `Request`; depois, Bridge entrega somente o ponteiro e o destinatário reidrata o card.
+14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Quando o wake estiver habilitado, a entrega carrega somente o ponteiro e o destinatário sempre reidrata o card antes de agir.
 
 O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
@@ -1925,7 +1910,7 @@ Riscos aceitos conscientemente:
 - Effects `NO_RELIABLE_PROOF` podem exigir reconciliação humana/agente autorizado;
 - propriedades governadas podem ser deliberadamente mais coarse no v1; overblocking seguro é preferível a ACL genérica.
 
-Pontos para Implementation Plan/dogfood:
+Pontos de evolução guiados por necessidade real do dogfood:
 
 - nomes físicos de schemas/tabelas;
 - formato exato da metadata `mutates_properties`;
