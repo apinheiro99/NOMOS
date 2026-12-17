@@ -1,4 +1,4 @@
-// The one reader of the files in templates/. Pure and without imports: the build runs it to refuse a bad file, and the package runs it again on the
+// The one reader of the files in templates/ (Markdown) and defaults/ (bootstrap JSON). Pure and without imports: the build runs it to refuse a bad file, and the package runs it again on the
 // same text, so the browser never touches a filesystem. A file name is a label for people: identity is what the frontmatter says.
 
 export type TemplateFiles = Record<string, string>;
@@ -68,11 +68,11 @@ export function readTemplates(files: TemplateFiles) {
     return found;
   };
   const json = (file: string) => {
-    if (!(file in files)) throw new Error(`templates/${file} is missing`);
+    if (!(file in files)) throw new Error(`defaults/${file} is missing`);
     try {
       return JSON.parse(files[file]);
     } catch (error) {
-      throw new Error(`templates/${file}: ${(error as Error).message}`, { cause: error });
+      throw new Error(`defaults/${file}: ${(error as Error).message}`, { cause: error });
     }
   };
   const { cardContract, artifacts, ...rest } = json("default-workflow-v1.0.0.json");

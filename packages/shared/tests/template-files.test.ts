@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { ARTIFACT_TEMPLATES, DEFAULT_WORKFLOW, TEMPLATE_CATALOG, readTemplates } from "../src/index.ts";
 
@@ -40,10 +42,19 @@ test("a bad or missing file fails and is named", () => {
   ];
   for (const [text, message] of bad) assert.throws(() => read({ "x.md": text }), message);
   assert.throws(() => readTemplates(seeds), /artifact a@1.0.0 is missing/);
-  assert.throws(() => readTemplates({}), /default-workflow-v1.0.0.json is missing/);
+  assert.throws(() => readTemplates({}), /defaults\/default-workflow-v1.0.0.json is missing/);
+  assert.throws(() => read({ "default-project-v1.0.0.json": "{" }), /defaults\/default-project-v1.0.0.json: /);
 });
 
 test("the shipped catalog is complete and the default workflow is built from it", () => {
   assert.equal(TEMPLATE_CATALOG.filter((t) => t.type === "description").length, 2);
   for (const a of DEFAULT_WORKFLOW.artifacts) assert.deepEqual(a.sections, ARTIFACT_TEMPLATES.find((t) => t.id === a.id && t.version === a.version)?.sections);
+});
+
+test("bootstrap JSON lives in defaults/ and templates/ holds only Markdown", () => {
+  const root = path.resolve(import.meta.dirname, "../../..");
+  const json = (dir: string) => readdirSync(path.join(root, dir)).filter((f) => f.endsWith(".json")).sort();
+  assert.deepEqual(json("defaults"), ["default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]);
+  assert.deepEqual(json("templates"), []);
+  assert.equal(existsSync(path.join(root, "templates/default-project-v1.0.0.json")), false);
 });
