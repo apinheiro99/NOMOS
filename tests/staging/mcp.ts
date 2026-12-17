@@ -30,7 +30,9 @@ async function connect(token: string) {
   clients.push(client);
   return async <T>(name: string, args: Record<string, unknown> = {}): Promise<T & { isError?: boolean }> => {
     const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
-    const parsed = JSON.parse((res.content as { text: string }[])[0].text);
+    const text = (res.content as { text: string }[])[0].text;
+    // A refusal of a Taiga tool is plain text; one of NOMOS is JSON.
+    const parsed = res.isError ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : JSON.parse(text);
     return res.isError ? { ...parsed, isError: true } : parsed;
   };
 }
@@ -140,6 +142,62 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     for (const field of ["status", "assigned_to"]) assert.ok(field in (entry?.values_diff ?? {}), `${field} is in the same history entry as the comment`);
     const comment = entry?.comment ?? "";
     for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.2.0", "Round: 1"]) assert.ok(comment.includes(line), line);
+  });
+
+  await t.test("descriptions follow their contracts in Taiga: valid ones persist as sent, broken ones leave Taiga unchanged, bulk is refused, and the workflow stays as it was", async () => {
+    const STORY_DESCRIPTION = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"].map((name) => `**${name}**\nE2E.`).join("\n\n");
+    const rows = async (name: string) => {
+      let page = 1, total = 0;
+      const seen = new Set<number>();
+      for (;;) {
+        assert.ok(!seen.has(page), `${name}: repeated page ${page}`);
+        seen.add(page);
+        const answer = await ok<{ results?: unknown[]; has_more?: boolean; next_page?: number } | unknown[]>(claudeCall, name, { project: taiga, page });
+        if (Array.isArray(answer)) return total + answer.length;
+        total += (answer.results ?? []).length;
+        if (!answer.has_more) return total;
+        assert.ok(typeof answer.next_page === "number" && answer.next_page > page, `${name}: invalid next_page`);
+        page = answer.next_page;
+      }
+    };
+    const flow = () => ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id, version: 2 });
+    const [workflow, tasks, stories] = [await flow(), await rows("taiga_tasks_list"), await rows("taiga_userstories_list")];
+    const own: { tool: string; id: number }[] = [];
+    try {
+      const story = await ok<{ id: number; description: string }>(claudeCall, "taiga_userstories_create", { project: taiga, subject: `E2E ${number} story`, description: STORY_DESCRIPTION });
+      own.push({ tool: "taiga_userstories_delete", id: story.id });
+      assert.equal((await ok<{ description: string }>(claudeCall, "taiga_userstories_get", { id: story.id })).description.trim(), STORY_DESCRIPTION);
+      const valid = await ok<{ id: number }>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} described`, description: TASK_DESCRIPTION });
+      own.push({ tool: "taiga_tasks_delete", id: valid.id });
+      const stored = await ok<{ description: string; version: number }>(claudeCall, "taiga_tasks_get", { id: valid.id });
+      assert.equal(stored.description.trim(), TASK_DESCRIPTION);
+
+      // Broken: a missing section, a missing description, a Story shape on a Task. Nothing may reach Taiga.
+      const broken = TASK_DESCRIPTION.replace("**Context**\nE2E.\n\n", "");
+      for (const description of [broken, "", STORY_DESCRIPTION]) assert.equal((await claudeCall("taiga_tasks_create", { project: taiga, subject: `E2E ${number} broken`, description })).isError, true);
+      assert.equal((await claudeCall("taiga_tasks_create", { project: taiga, subject: `E2E ${number} none` })).isError, true);
+      assert.equal((await claudeCall("taiga_userstories_create", { project: taiga, subject: `E2E ${number} broken`, description: TASK_DESCRIPTION })).isError, true);
+      assert.equal((await claudeCall("taiga_tasks_update", { id: valid.id, version: stored.version, description: broken })).isError, true);
+      assert.equal((await ok<{ description: string }>(claudeCall, "taiga_tasks_get", { id: valid.id })).description.trim(), TASK_DESCRIPTION);
+      assert.equal(await rows("taiga_tasks_list"), tasks + 1);
+      assert.equal(await rows("taiga_userstories_list"), stories + 1);
+
+      // An update that does not send the description leaves it as it was.
+      await ok(claudeCall, "taiga_tasks_update", { id: valid.id, version: stored.version, subject: `E2E ${number} renamed` });
+      assert.equal((await ok<{ description: string }>(claudeCall, "taiga_tasks_get", { id: valid.id })).description.trim(), TASK_DESCRIPTION);
+
+      // Bulk creation cannot carry a description: refused, and nothing is created.
+      assert.equal((await claudeCall("taiga_tasks_bulk_create", { project_id: taiga, bulk_tasks: "A\nB" })).isError, true);
+      assert.equal((await claudeCall("taiga_userstories_bulk_create", { project_id: taiga, bulk_stories: "A\nB" })).isError, true);
+      assert.equal(await rows("taiga_tasks_list"), tasks + 1);
+      assert.equal(await rows("taiga_userstories_list"), stories + 1);
+    } finally {
+      for (const { tool, id } of own.reverse()) {
+        const result = await claudeCall(tool, { id });
+        assert.ok(!result.isError, `${tool} failed to clean up test-owned card ${id}: ${JSON.stringify(result)}`);
+      }
+    }
+    assert.deepEqual(await flow(), workflow);
   });
 
   await t.test("a move the workflow does not have is denied, and the status cannot be changed around it", async () => {
