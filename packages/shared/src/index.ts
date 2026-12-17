@@ -1,6 +1,7 @@
 export * from "./agent.ts";
 export * from "./activation.ts";
 export * from "./artifacts.ts";
+export { ARTIFACT_TEMPLATES, TEMPLATE_CATALOG } from "./catalog.ts";
 export * from "./changes.ts";
 export * from "./executions.ts";
 export * from "./notification.ts";
@@ -12,5 +13,6 @@ export * from "./project.ts";
 export * from "./simulate.ts";
 export * from "./system.ts";
 export * from "./template.ts";
+export * from "./template-files.ts";
 export * from "./validate.ts";
 export * from "./workflow.ts";

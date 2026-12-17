@@ -1457,6 +1457,8 @@ O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi
 
 ## 14. Defaults e templates
 
+`templates/` é a única fonte escrita dos contratos de seções (artifacts e descrições, identificados por `id` + `version` do frontmatter; o nome do arquivo é rótulo) e das sementes `default-project-v1.0.0.json` e `default-workflow-v1.0.0.json`. `scripts/generate-templates.ts` roda no build do `@nomos/shared`, recusa arquivo inválido ou ausente e gera o módulo que servidor e UI importam: não há leitura de filesystem em runtime. O banco continua dono do que já foi gravado; o editor apenas copia um template para o draft. Commit/init/merge são mensagens operacionais e ficam fora do catálogo.
+
 ### 14.0 Um único modelo de Workflow e o Workflow padrão
 
 **Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.

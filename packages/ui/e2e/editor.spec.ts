@@ -166,6 +166,19 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await expect(inspector(page).getByText("Choose an artifact")).toHaveCount(0);
 });
 
+test("a template file fills the sections of an artifact, and two artifacts may copy the same one", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const artifacts = page.getByRole("group", { name: "Artifacts" });
+  for (const name of ["First", "Second"]) {
+    await artifacts.getByRole("button", { name: "Add artifact" }).click();
+    await artifacts.getByLabel("Copy from a template").selectOption({ label: "Request Resume 1.0.0" });
+    await expect(artifacts.getByLabel("Artifact sections, one per line")).toHaveValue("Applied answer\nBlueprint deviation");
+    await artifacts.getByLabel("Artifact name").fill(name);
+    await artifacts.getByRole("button", { name: "Apply artifact" }).click();
+  }
+  await expect(artifacts.getByRole("button", { name: "Second 1.0.0" })).toBeVisible();
+});
+
 test("a template is designed in the draft, required on a Transition, and cannot be deleted while required", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   const artifacts = page.getByRole("group", { name: "Artifacts" });

@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ARTIFACT_TEMPLATES, DEFAULT_WORKFLOW, TEMPLATE_CATALOG, readTemplates } from "../src/index.ts";
+
+const section = (name: string) => `**${name}**\n<!-- NOMOS:REQUIREMENT: required -->\nSay it.\n`;
+const file = (type: string, id: string, body = section("One")) => `---\ntype: ${type}\nid: ${id}\nname: N\nversion: 1.0.0\n---\n<!-- NOMOS:CONTRACT:BEGIN -->\n${body}<!-- NOMOS:CONTRACT:END -->\n`;
+const seeds = {
+  "card.md": file("description", "card"),
+  "default-project-v1.0.0.json": "{}",
+  "default-workflow-v1.0.0.json": JSON.stringify({ artifacts: [{ id: "a", version: "1.0.0" }], cardContract: { id: "card", version: "1.0.0" } }),
+};
+const read = (extra: Record<string, string>) => readTemplates({ ...seeds, "a.md": file("artifact", "a"), ...extra });
+
+test("seeds take their sections from the files, with LF or CRLF, and operational messages stay out", () => {
+  const got = read({ "crlf.md": file("artifact", "b").replaceAll("\n", "\r\n"), "commit.md": "---\ntype: commit\n---\n" });
+  assert.deepEqual(got.catalog.map((t) => t.id), ["a", "card", "b"]);
+  assert.deepEqual(got.workflow, { artifacts: [{ id: "a", version: "1.0.0", sections: ["One"] }], cardSections: ["One"] });
+});
+
+test("a bad or missing file fails and is named", () => {
+  const bad: [string, RegExp][] = [
+    ["no frontmatter here", /x\.md: no frontmatter/],
+    [file("other", "x"), /unknown type/],
+    [file("artifact", "x").replace("<!-- NOMOS:CONTRACT:END -->", ""), /no contract markers/],
+    [file("artifact", "x", section("One") + section("one")), /repeated/],
+    [file("artifact", "x", "**One**\nSay it.\n"), /no requirement/],
+    [file("artifact", "x", "**One**\n<!-- NOMOS:REQUIREMENT: required -->\n"), /no guidance/],
+    [file("artifact", "a"), /defined twice/],
+  ];
+  for (const [text, message] of bad) assert.throws(() => read({ "x.md": text }), message);
+  assert.throws(() => readTemplates(seeds), /artifact a@1.0.0 is missing/);
+  assert.throws(() => readTemplates({}), /default-workflow-v1.0.0.json is missing/);
+});
+
+test("the shipped catalog is complete and the default workflow is built from it", () => {
+  assert.equal(TEMPLATE_CATALOG.filter((t) => t.type === "description").length, 2);
+  for (const a of DEFAULT_WORKFLOW.artifacts) assert.deepEqual(a.sections, ARTIFACT_TEMPLATES.find((t) => t.id === a.id && t.version === a.version)?.sections);
+});

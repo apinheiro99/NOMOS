@@ -1,0 +1,175 @@
+{
+  "modules": {
+    "backlog": true,
+    "kanban": true,
+    "epics": true,
+    "issues": true,
+    "wiki": true
+  },
+  "epicStatuses": [
+    {
+      "id": "proposed",
+      "name": "Proposed",
+      "color": "#59636F",
+      "closed": false
+    },
+    {
+      "id": "active",
+      "name": "Active",
+      "color": "#4A90D9",
+      "closed": false
+    },
+    {
+      "id": "blocked",
+      "name": "Blocked",
+      "color": "#E44057",
+      "closed": false
+    },
+    {
+      "id": "completed",
+      "name": "Completed",
+      "color": "#27AE60",
+      "closed": true
+    },
+    {
+      "id": "archived",
+      "name": "Archived",
+      "color": "#70728F",
+      "closed": true
+    }
+  ],
+  "issueStatuses": [
+    {
+      "id": "new",
+      "name": "New",
+      "color": "#94A3B8",
+      "closed": false
+    },
+    {
+      "id": "in-progress",
+      "name": "In progress",
+      "color": "#2563EB",
+      "closed": false
+    },
+    {
+      "id": "ready-for-test",
+      "name": "Ready for test",
+      "color": "#8B5CF6",
+      "closed": false
+    },
+    {
+      "id": "closed",
+      "name": "Closed",
+      "color": "#16A34A",
+      "closed": true
+    },
+    {
+      "id": "needs-info",
+      "name": "Needs Info",
+      "color": "#F59E0B",
+      "closed": false
+    },
+    {
+      "id": "rejected",
+      "name": "Rejected",
+      "color": "#6B7280",
+      "closed": true
+    },
+    {
+      "id": "postponed",
+      "name": "Postponed",
+      "color": "#64748B",
+      "closed": false
+    }
+  ],
+  "issueTypes": [
+    {
+      "id": "bug",
+      "name": "Bug",
+      "color": "#E35D66"
+    },
+    {
+      "id": "question",
+      "name": "Question",
+      "color": "#8064C8"
+    },
+    {
+      "id": "enhancement",
+      "name": "Enhancement",
+      "color": "#199C92"
+    }
+  ],
+  "priorities": [
+    {
+      "id": "low",
+      "name": "Low",
+      "color": "#64748B"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "color": "#EAB308"
+    },
+    {
+      "id": "high",
+      "name": "High",
+      "color": "#DC2626"
+    }
+  ],
+  "severities": [
+    {
+      "id": "minor",
+      "name": "Minor",
+      "color": "#94A3B8"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "color": "#3B82F6"
+    },
+    {
+      "id": "important",
+      "name": "Important",
+      "color": "#EA580C"
+    },
+    {
+      "id": "critical",
+      "name": "Critical",
+      "color": "#B91C1C"
+    }
+  ],
+  "actors": [
+    {
+      "id": "owner",
+      "name": "Product Owner",
+      "kind": "person",
+      "account": null,
+      "permissions": [
+        "read",
+        "execute",
+        "administrator"
+      ]
+    },
+    {
+      "id": "claude",
+      "name": "Claude",
+      "kind": "agent",
+      "account": null,
+      "permissions": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "id": "gpt",
+      "name": "GPT",
+      "kind": "agent",
+      "account": null,
+      "permissions": [
+        "read",
+        "execute"
+      ]
+    }
+  ],
+  "defaultActor": "claude"
+}

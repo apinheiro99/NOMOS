@@ -1,0 +1,899 @@
+{
+  "schemaVersion": 1,
+  "states": [
+    {
+      "id": "to-do",
+      "itemType": "task",
+      "name": "To Do",
+      "color": "#8B9DC3",
+      "initial": true,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 40,
+      "y": 120
+    },
+    {
+      "id": "in-progress",
+      "itemType": "task",
+      "name": "In Progress",
+      "color": "#F5A623",
+      "initial": false,
+      "terminal": false,
+      "active": true,
+      "connectorStatus": null,
+      "x": 340,
+      "y": 120
+    },
+    {
+      "id": "request",
+      "itemType": "task",
+      "name": "Request",
+      "color": "#2D9CDB",
+      "initial": false,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 340,
+      "y": 360
+    },
+    {
+      "id": "validation",
+      "itemType": "task",
+      "name": "Validation",
+      "color": "#8E6CCF",
+      "initial": false,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 640,
+      "y": 120
+    },
+    {
+      "id": "human-decision",
+      "itemType": "task",
+      "name": "Human Decision",
+      "color": "#D0021B",
+      "initial": false,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 640,
+      "y": 360
+    },
+    {
+      "id": "done",
+      "itemType": "task",
+      "name": "Done",
+      "color": "#27AE60",
+      "initial": false,
+      "terminal": true,
+      "active": false,
+      "connectorStatus": null,
+      "x": 940,
+      "y": 120
+    },
+    {
+      "id": "cancelled",
+      "itemType": "task",
+      "name": "Cancelled",
+      "color": "#95A5A6",
+      "initial": false,
+      "terminal": true,
+      "active": false,
+      "connectorStatus": null,
+      "x": 940,
+      "y": 360
+    },
+    {
+      "id": "story-ready",
+      "itemType": "story",
+      "name": "Ready",
+      "color": "#4A90D9",
+      "initial": true,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 40,
+      "y": 600
+    },
+    {
+      "id": "story-in-progress",
+      "itemType": "story",
+      "name": "In Progress",
+      "color": "#F5A623",
+      "initial": false,
+      "terminal": false,
+      "active": true,
+      "connectorStatus": null,
+      "x": 340,
+      "y": 600
+    },
+    {
+      "id": "story-validation",
+      "itemType": "story",
+      "name": "Validation",
+      "color": "#8E6CCF",
+      "initial": false,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 640,
+      "y": 600
+    },
+    {
+      "id": "story-human-decision",
+      "itemType": "story",
+      "name": "Human Decision",
+      "color": "#D0021B",
+      "initial": false,
+      "terminal": false,
+      "active": false,
+      "connectorStatus": null,
+      "x": 640,
+      "y": 840
+    },
+    {
+      "id": "story-done",
+      "itemType": "story",
+      "name": "Done",
+      "color": "#27AE60",
+      "initial": false,
+      "terminal": true,
+      "active": false,
+      "connectorStatus": null,
+      "x": 940,
+      "y": 600
+    },
+    {
+      "id": "story-cancelled",
+      "itemType": "story",
+      "name": "Cancelled",
+      "color": "#95A5A6",
+      "initial": false,
+      "terminal": true,
+      "active": false,
+      "connectorStatus": null,
+      "x": 940,
+      "y": 840
+    }
+  ],
+  "transitions": [
+    {
+      "id": "to-do--in-progress",
+      "from": "to-do",
+      "to": "in-progress",
+      "effects": [
+        {
+          "id": "to-do--in-progress--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "to-do--in-progress--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "to-do--in-progress--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "implementation-blueprint"
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-do--human-decision",
+      "from": "to-do",
+      "to": "human-decision",
+      "effects": [
+        {
+          "id": "to-do--human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "to-do--human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-do--cancelled",
+      "from": "to-do",
+      "to": "cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "in-progress--validation",
+      "from": "in-progress",
+      "to": "validation",
+      "effects": [
+        {
+          "id": "in-progress--validation--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "in-progress--validation--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "in-progress--validation--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "execution-handoff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-progress--request",
+      "from": "in-progress",
+      "to": "request",
+      "effects": [
+        {
+          "id": "in-progress--request--recipient",
+          "pill": "assign-recipient",
+          "version": 1,
+          "params": {
+            "artifact": "workflow-request"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "in-progress--request--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "workflow-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-progress--human-decision",
+      "from": "in-progress",
+      "to": "human-decision",
+      "effects": [
+        {
+          "id": "in-progress--human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "in-progress--human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-progress--to-do",
+      "from": "in-progress",
+      "to": "to-do",
+      "effects": [
+        {
+          "id": "in-progress--to-do--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "in-progress--to-do--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "blocker-report"
+          }
+        }
+      ]
+    },
+    {
+      "id": "in-progress--cancelled",
+      "from": "in-progress",
+      "to": "cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "request--in-progress",
+      "from": "request",
+      "to": "in-progress",
+      "effects": [
+        {
+          "id": "request--in-progress--author",
+          "pill": "assign-author",
+          "version": 1,
+          "params": {
+            "artifact": "workflow-request"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "request--in-progress--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "request--in-progress--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "request-resume"
+          }
+        }
+      ]
+    },
+    {
+      "id": "request--human-decision",
+      "from": "request",
+      "to": "human-decision",
+      "effects": [
+        {
+          "id": "request--human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "request--human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "request--cancelled",
+      "from": "request",
+      "to": "cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "validation--done",
+      "from": "validation",
+      "to": "done",
+      "effects": [],
+      "guards": [
+        {
+          "id": "validation--done--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "validation--done--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "validation-approval"
+          }
+        }
+      ]
+    },
+    {
+      "id": "validation--in-progress",
+      "from": "validation",
+      "to": "in-progress",
+      "effects": [
+        {
+          "id": "validation--in-progress--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "validation--in-progress--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "validation--in-progress--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "correction-blueprint"
+          }
+        }
+      ]
+    },
+    {
+      "id": "validation--human-decision",
+      "from": "validation",
+      "to": "human-decision",
+      "effects": [
+        {
+          "id": "validation--human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "validation--human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "validation--to-do",
+      "from": "validation",
+      "to": "to-do",
+      "effects": [
+        {
+          "id": "validation--to-do--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "validation--to-do--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "blocker-report"
+          }
+        }
+      ]
+    },
+    {
+      "id": "validation--cancelled",
+      "from": "validation",
+      "to": "cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "human-decision--validation",
+      "from": "human-decision",
+      "to": "validation",
+      "effects": [
+        {
+          "id": "human-decision--validation--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "default"
+          }
+        },
+        {
+          "id": "human-decision--validation--blocked",
+          "pill": "set-blocked",
+          "version": 1,
+          "params": {
+            "value": "false"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "human-decision--validation--owner",
+          "pill": "owner-required",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "human-decision--validation--actor",
+          "pill": "actor-required",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        },
+        {
+          "id": "human-decision--validation--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-resolution"
+          }
+        }
+      ]
+    },
+    {
+      "id": "human-decision--cancelled",
+      "from": "human-decision",
+      "to": "cancelled",
+      "effects": [
+        {
+          "id": "human-decision--cancelled--blocked",
+          "pill": "set-blocked",
+          "version": 1,
+          "params": {
+            "value": "false"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "human-decision--cancelled--actor",
+          "pill": "actor-required",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        },
+        {
+          "id": "human-decision--cancelled--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-resolution"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-ready--story-in-progress",
+      "from": "story-ready",
+      "to": "story-in-progress",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "story-ready--story-human-decision",
+      "from": "story-ready",
+      "to": "story-human-decision",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-ready--story-human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-ready--story-cancelled",
+      "from": "story-ready",
+      "to": "story-cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "story-in-progress--story-validation",
+      "from": "story-in-progress",
+      "to": "story-validation",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-in-progress--story-validation--tasks",
+          "pill": "tasks-closed",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "story-in-progress--story-validation--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "story-readiness"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-in-progress--story-human-decision",
+      "from": "story-in-progress",
+      "to": "story-human-decision",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-in-progress--story-human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-in-progress--story-cancelled",
+      "from": "story-in-progress",
+      "to": "story-cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "story-validation--story-done",
+      "from": "story-validation",
+      "to": "story-done",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-validation--story-done--tasks",
+          "pill": "tasks-closed",
+          "version": 1,
+          "params": {}
+        },
+        {
+          "id": "story-validation--story-done--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "validation-approval"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-validation--story-in-progress",
+      "from": "story-validation",
+      "to": "story-in-progress",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-validation--story-in-progress--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "correction-blueprint"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-validation--story-human-decision",
+      "from": "story-validation",
+      "to": "story-human-decision",
+      "effects": [],
+      "guards": [
+        {
+          "id": "story-validation--story-human-decision--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-request"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-validation--story-cancelled",
+      "from": "story-validation",
+      "to": "story-cancelled",
+      "effects": [],
+      "guards": []
+    },
+    {
+      "id": "story-human-decision--story-validation",
+      "from": "story-human-decision",
+      "to": "story-validation",
+      "effects": [
+        {
+          "id": "story-human-decision--story-validation--blocked",
+          "pill": "set-blocked",
+          "version": 1,
+          "params": {
+            "value": "false"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "story-human-decision--story-validation--actor",
+          "pill": "actor-required",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        },
+        {
+          "id": "story-human-decision--story-validation--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-resolution"
+          }
+        }
+      ]
+    },
+    {
+      "id": "story-human-decision--story-cancelled",
+      "from": "story-human-decision",
+      "to": "story-cancelled",
+      "effects": [
+        {
+          "id": "story-human-decision--story-cancelled--blocked",
+          "pill": "set-blocked",
+          "version": 1,
+          "params": {
+            "value": "false"
+          }
+        }
+      ],
+      "guards": [
+        {
+          "id": "story-human-decision--story-cancelled--actor",
+          "pill": "actor-required",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        },
+        {
+          "id": "story-human-decision--story-cancelled--artifact",
+          "pill": "artifact-required",
+          "version": 1,
+          "params": {
+            "artifact": "human-decision-resolution"
+          }
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "maxActiveTasks": 1,
+    "taskSelection": "FIRST"
+  },
+  "artifacts": [
+    {
+      "id": "implementation-blueprint",
+      "name": "Implementation Blueprint",
+      "version": "1.3.0",
+      "startsRound": true,
+      "answers": []
+    },
+    {
+      "id": "execution-handoff",
+      "name": "Execution Handoff",
+      "version": "1.2.0",
+      "startsRound": false,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint"
+      ]
+    },
+    {
+      "id": "validation-approval",
+      "name": "Validation Approval",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint",
+        "execution-handoff"
+      ]
+    },
+    {
+      "id": "correction-blueprint",
+      "name": "Correction Blueprint",
+      "version": "1.2.0",
+      "startsRound": true,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint",
+        "execution-handoff"
+      ]
+    },
+    {
+      "id": "workflow-request",
+      "name": "Workflow Request",
+      "version": "1.1.0",
+      "startsRound": false,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint"
+      ]
+    },
+    {
+      "id": "request-resume",
+      "name": "Request Resume",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": [
+        "workflow-request"
+      ]
+    },
+    {
+      "id": "human-decision-request",
+      "name": "Human Decision Request",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint"
+      ]
+    },
+    {
+      "id": "human-decision-resolution",
+      "name": "Human Decision Resolution",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": [
+        "human-decision-request"
+      ]
+    },
+    {
+      "id": "story-readiness",
+      "name": "Story Readiness",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": []
+    },
+    {
+      "id": "blocker-report",
+      "name": "Blocker Report",
+      "version": "1.0.0",
+      "startsRound": false,
+      "answers": [
+        "implementation-blueprint",
+        "correction-blueprint",
+        "execution-handoff"
+      ]
+    }
+  ],
+  "cardContract": {
+    "id": "task-description",
+    "version": "1.0.0"
+  }
+}

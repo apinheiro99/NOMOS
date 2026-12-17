@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_CATALOG } from "./catalog.ts";
 
 // What an agent must write to make a move: the plan before the work, the evidence after it, the approval at the end. The model is data of the workflow;
 // the text goes to the Connector, in the same write that moves the item.
@@ -7,7 +8,7 @@ const unique = (list: readonly string[]) => new Set(list.map((x) => x.trim().toL
 const Name = z.string().trim().min(1, "Give it a name").max(60).regex(/^[^\n*]+$/, "A name has one line and no *");
 
 /** The sections every card is born with. A project keeps its own list in its workflow, and the template says what a new project starts with. */
-export const CARD_SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+export const CARD_SECTIONS = TEMPLATE_CATALOG.find((t) => t.type === "description" && t.id === "task-description" && t.version === "1.0.0")!.sections;
 export const CardSections = z.array(Name).min(1, "A card needs at least one section").refine(unique, "Two card sections have the same name");
 
 /** Canonical Markdown for card descriptions. Agents provide content; NOMOS owns the persisted section formatting. */

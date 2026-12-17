@@ -57,3 +57,7 @@ O receptor é `POST /taiga-webhook` (JSON, até 1 MiB) e grava em `NOMOS_WEBHOOK
 Na stack, o volume fica em `/var/lib/nomos/webhooks`. Logs registram metadata, nunca conteúdo.
 
 Prova com Taiga real: registrar o webhook do projeto, mover uma Task e confirmar novo `raw/` + `events/`. Captura sozinha não prova o loop de wake-up.
+
+## Templates
+
+Editar somente em `templates/`; `npm run build -w @nomos/shared` valida e regenera. Mudar um template não altera workflow nem preset já gravados.

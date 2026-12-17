@@ -1,3 +1,10 @@
+---
+type: description
+id: task-description
+name: Task description
+version: 1.0.0
+---
+
 ## Author instructions
 
 - Inspect the relevant code, configuration, tests and existing cards before defining the Task. Consult RAG and authoritative external sources when relevant; record material findings in Context.
