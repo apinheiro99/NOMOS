@@ -5,6 +5,7 @@ export type TemplateFiles = Record<string, string>;
 export type Requirement = "required" | "required_allow_none" | "optional";
 export type FileTemplate = { type: "artifact" | "description"; id: string; name: string; version: string; sections: string[]; requirements: Requirement[] };
 
+const METADATA = /^([A-Za-z_][\w-]*):[ \t]+(\S.*?)\s*$/;
 const HEADING = /^\*\*([^*]+)\*\*$/;
 const REQUIREMENT = /^<!-- NOMOS:REQUIREMENT: (required|required_allow_none|optional) -->$/;
 /** Messages written by GitGate: they are not contracts of sections. */
@@ -15,21 +16,36 @@ function parse(file: string, text: string): FileTemplate | null {
   const lines = text.replaceAll("\r\n", "\n").split("\n");
   const close = lines.indexOf("---", 1);
   if (lines[0] !== "---" || close < 0) fail("no frontmatter");
-  const meta = Object.fromEntries(lines.slice(1, close).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
+  const meta: Record<string, string> = Object.create(null);
+  for (const line of lines.slice(1, close)) {
+    const [, key, value] = METADATA.exec(line) ?? fail(`malformed metadata line "${line}"`);
+    if (key in meta) fail(`metadata ${key} is repeated`);
+    meta[key] = value;
+  }
   if (OPERATIONAL.includes(meta.type)) return null;
   if (meta.type !== "artifact" && meta.type !== "description") fail(`unknown type ${meta.type}`);
   for (const key of ["id", "name", "version"]) if (!meta[key]) fail(`no ${key}`);
-  const begin = lines.indexOf("<!-- NOMOS:CONTRACT:BEGIN -->"), end = lines.indexOf("<!-- NOMOS:CONTRACT:END -->");
-  if (begin < 0 || end < begin) fail("no contract markers");
+  if (lines.indexOf("---", close + 1) >= 0) fail("a second frontmatter delimiter");
+  const only = (marker: string) => {
+    const at = lines.flatMap((l, i) => (l.trim() === marker ? [i] : []));
+    return at.length === 1 && at[0] > close ? at[0] : fail(`expected one ${marker} after the frontmatter`);
+  };
+  const begin = only("<!-- NOMOS:CONTRACT:BEGIN -->"), end = only("<!-- NOMOS:CONTRACT:END -->");
+  if (end < begin) fail("the contract markers are out of order");
   const body = lines.slice(begin + 1, end);
   const starts = body.flatMap((l, i) => (HEADING.test(l) ? [i] : []));
   if (starts.length === 0 || body.slice(0, starts[0]).some((l) => l.trim())) fail("the contract does not start with a section");
-  const sections: string[] = [], requirements: Requirement[] = [];
+  const sections: string[] = [], requirements: Requirement[] = [], seen = new Set<string>();
   starts.forEach((start, n) => {
-    const name = HEADING.exec(body[start])![1];
+    const name = HEADING.exec(body[start])![1].trim();
+    if (!name) fail("a section has no name");
     const requirement = REQUIREMENT.exec(body[start + 1] ?? "")?.[1] ?? fail(`section ${name} has no requirement`);
-    if (!body.slice(start + 2, starts[n + 1]).some((l) => l.trim())) fail(`section ${name} has no guidance`);
-    if (sections.some((s) => s.toLowerCase() === name.toLowerCase())) fail(`section ${name} is repeated`);
+    const guidance = body.slice(start + 2, starts[n + 1]);
+    if (guidance.some((l) => l.includes("NOMOS:REQUIREMENT"))) fail(`section ${name} has more than one requirement`);
+    if (!guidance.some((l) => l.trim())) fail(`section ${name} has no guidance`);
+    const key = name.replace(/\s+/g, " ").toLowerCase();
+    if (seen.has(key)) fail(`section ${name} is repeated`);
+    seen.add(key);
     sections.push(name);
     requirements.push(requirement as Requirement);
   });

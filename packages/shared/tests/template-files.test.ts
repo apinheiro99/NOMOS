@@ -26,6 +26,17 @@ test("a bad or missing file fails and is named", () => {
     [file("artifact", "x", "**One**\nSay it.\n"), /no requirement/],
     [file("artifact", "x", "**One**\n<!-- NOMOS:REQUIREMENT: required -->\n"), /no guidance/],
     [file("artifact", "a"), /defined twice/],
+    [file("artifact", "x").replace("id: x", "id: x\nid: y"), /metadata id is repeated/],
+    [file("artifact", "x").replace("id: x", "id: x\nbroken"), /malformed metadata line/],
+    [file("artifact", "x").replace("name: N", "name:   "), /malformed metadata line/],
+    [`${file("artifact", "x")}---\n`, /second frontmatter delimiter/],
+    [file("artifact", "x") + "<!-- NOMOS:CONTRACT:BEGIN -->\n", /expected one <!-- NOMOS:CONTRACT:BEGIN/],
+    [file("artifact", "x") + "<!-- NOMOS:CONTRACT:END -->\n", /expected one <!-- NOMOS:CONTRACT:END/],
+    [file("artifact", "x").replace("type:", "<!-- NOMOS:CONTRACT:BEGIN -->\ntype:"), /malformed metadata line/],
+    [file("artifact", "x", "**One**\n<!-- NOMOS:REQUIREMENT: required -->\n<!-- NOMOS:REQUIREMENT: required -->\n"), /more than one requirement/],
+    [file("artifact", "x", section("   ")), /has no name/],
+    [file("artifact", "x", "**One**\n<!-- NOMOS:REQUIREMENT: required -->\n   \n"), /no guidance/],
+    [file("artifact", "x", section("One two") + section(" one  TWO ")), /repeated/],
   ];
   for (const [text, message] of bad) assert.throws(() => read({ "x.md": text }), message);
   assert.throws(() => readTemplates(seeds), /artifact a@1.0.0 is missing/);
