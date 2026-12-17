@@ -61,3 +61,7 @@ Prova com Taiga real: registrar o webhook do projeto, mover uma Task e confirmar
 ## Templates
 
 Editar somente em `templates/`; `npm run build -w @nomos/shared` valida e regenera. Mudar um template não altera workflow nem preset já gravados.
+
+## Descrição de cards
+
+Create de Task/Story exige descrição no contrato de `templates/`; update valida só quando envia `description`. Recusado: seção faltando, extra, repetida, fora de ordem, vazia ou título sem negrito (nada é reparado). Bulk create de Task/Story não existe: use o create unitário. Erros listam o que corrigir.

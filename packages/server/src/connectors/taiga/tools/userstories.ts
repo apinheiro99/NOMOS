@@ -2,6 +2,7 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { badDescription, bulkRefused, descriptionField } from "./description.js";
 import { listPage, pageArg } from "./pagination.js";
 
 export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
@@ -46,7 +47,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("User story subject"),
-      description: z.string().optional(),
+      description: descriptionField("story", "The card description, required."),
       assigned_to: z.number().optional(),
       assigned_users: z.array(z.number()).optional(),
       blocked_note: z.string().optional(),
@@ -65,6 +66,8 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
+      const invalid = badDescription("story", params.description);
+      if (invalid) return invalid;
       const data = await withUuid(client, "userstory", await client.post("/userstories", params));
       return {
         content: [
@@ -116,7 +119,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("User Story ID"),
       subject: z.string().optional(),
-      description: z.string().optional(),
+      description: descriptionField("story", "Send it only to change it; the new text is checked as a whole.").optional(),
       assigned_to: z.number().optional(),
       assigned_users: z.array(z.number()).optional(),
       status: z.number().optional(),
@@ -130,6 +133,10 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
       version: z.number().describe("Current version for conflict check"),
     },
     async ({ id, ...body }) => {
+      if (body.description !== undefined) {
+        const invalid = badDescription("story", body.description);
+        if (invalid) return invalid;
+      }
       const data = await client.patch(`/userstories/${id}`, body);
       return {
         content: [
@@ -239,7 +246,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
 
   server.tool(
     "taiga_userstories_bulk_create",
-    "Bulk create user stories.",
+    "Not available: Taiga bulk creation carries subjects only and every Story needs a description. Use taiga_userstories_create.",
     {
       project_id: z.number().describe("Project ID"),
       bulk_stories: z
@@ -247,14 +254,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
         .describe("Newline-separated user story subjects"),
       status_id: z.number().optional(),
     },
-    async (params) => {
-      const data = await withUuid(client, "userstory", await client.post("/userstories/bulk_create", params));
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(data) },
-        ],
-      };
-    },
+    async () => bulkRefused("story", "taiga_userstories_create"),
   );
 
   server.tool(

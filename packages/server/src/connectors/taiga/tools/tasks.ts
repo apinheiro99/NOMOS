@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { formatCardDescription } from "@nomos/shared";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
+import { badDescription, bulkRefused, descriptionField } from "./description.js";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
 export function registerTaskTools(server: McpServer, client: TaigaClient) {
@@ -45,7 +45,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("Task subject"),
-      description: z.string().optional(),
+      description: descriptionField("task", "The card description, required."),
       assigned_to: z.number().optional(),
       blocked_note: z.string().optional(),
       is_blocked: z.boolean().optional(),
@@ -58,6 +58,8 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
+      const invalid = badDescription("task", params.description);
+      if (invalid) return invalid;
       // Taiga ignores a milestone that differs from the parent story's (live probe, Issue #67): refuse instead of lying.
       if (params.user_story !== undefined && params.milestone !== undefined) {
         const story = (await client.get(`/userstories/${params.user_story}`)) as { milestone?: number | null };
@@ -68,10 +70,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
           };
         }
       }
-      const body = { ...params };
-      if (body.description !== undefined) {
-        body.description = formatCardDescription(await canonicalizeText(body.description, projectResolver(client, body.project), projectTypeResolver(client, body.project)));
-      }
+      const body = { ...params, description: await canonicalizeText(params.description, projectResolver(client, params.project), projectTypeResolver(client, params.project)) };
       const data = await withUuid(client, "task", await client.post("/tasks", body));
       return {
         content: [
@@ -121,7 +120,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("Task ID"),
       subject: z.string().optional(),
-      description: z.string().optional(),
+      description: descriptionField("task", "Send it only to change it; the new text is checked as a whole.").optional(),
       assigned_to: z.number().optional(),
       status: z.number().optional(),
       milestone: z.number().optional().describe("Sprint ID, standalone tasks only. A task linked to a user story inherits the story's Sprint: a different value is rejected"),
@@ -135,6 +134,10 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       version: z.number().describe("Current version for conflict check"),
     },
     async ({ id, ...body }) => {
+      if (body.description !== undefined) {
+        const invalid = badDescription("task", body.description);
+        if (invalid) return invalid;
+      }
       // Same contract as create (Issue #67, #190): Taiga silently ignores a milestone that differs from the linked story's.
       if (body.milestone !== undefined) {
         const storyId = body.user_story ?? ((await client.get(`/tasks/${id}`)) as { user_story?: number | null }).user_story;
@@ -150,7 +153,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       }
       if (body.description !== undefined) {
         const current = (await client.get(`/tasks/${id}`)) as { project: number };
-        body.description = formatCardDescription(await canonicalizeText(body.description, projectResolver(client, current.project), projectTypeResolver(client, current.project)));
+        body.description = await canonicalizeText(body.description, projectResolver(client, current.project), projectTypeResolver(client, current.project));
       }
       const data = await client.patch(`/tasks/${id}`, body);
       return {
@@ -201,7 +204,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
 
   server.tool(
     "taiga_tasks_bulk_create",
-    "Bulk create tasks.",
+    "Not available: Taiga bulk creation carries subjects only and every Task needs a description. Use taiga_tasks_create.",
     {
       project_id: z.number().describe("Project ID"),
       bulk_tasks: z.string().describe("Newline-separated task subjects"),
@@ -209,14 +212,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       sprint_id: z.number().optional().describe("Sprint/Milestone ID"),
       status_id: z.number().optional(),
     },
-    async (params) => {
-      const data = await withUuid(client, "task", await client.post("/tasks/bulk_create", params));
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(data) },
-        ],
-      };
-    },
+    async () => bulkRefused("task", "taiga_tasks_create"),
   );
 
   server.tool(

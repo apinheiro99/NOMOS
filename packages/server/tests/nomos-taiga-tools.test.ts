@@ -190,7 +190,7 @@ test("storyless task creation is native Taiga CRUD and still receives UUIDv7 ide
     },
   };
   const client = await connected(fake);
-  const result = await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "Standalone" } });
+  const result = await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "Standalone", description: FULL() } });
   assert.ok(calls.some(([method, path]) => method === "POST" && path === "/tasks"));
   const body = JSON.parse(result.content[0].text);
   assert.equal(body.identity, "complete");
@@ -229,7 +229,12 @@ test("a list that fits one page answers the plain rows, a cut one says has_more 
   await client.close();
 });
 
-test("task descriptions are canonically formatted and Task refs resolved before Taiga persistence", async () => {
+const TASK = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"];
+const FULL = (purpose = "Text.", sections = TASK) => sections.map((s, i) => `**${s}**\n${i === 0 ? purpose : "Text."}`).join("\n\n");
+const writes = (fake) => fake.calls.filter(([method]) => method !== "GET");
+
+test("task descriptions keep their Task refs resolved before Taiga persistence", async () => {
   const calls = [];
   let createdAttrs = {};
   const existingUuid = "0190aaaa-0000-7000-8000-000000000874";
@@ -255,8 +260,75 @@ test("task descriptions are canonically formatted and Task refs resolved before 
     },
   };
   const client = await connected(fake);
-  await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "New", description: "Purpose\nDo it after Task #874.\n\nTDD Strategy\nContract test first." } });
+  await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "New", description: FULL("Do it after Task #874.") } });
   const create = calls.find(([method, path]) => method === "POST" && path === "/tasks");
-  assert.equal(create[2].description, `**Purpose**\nDo it after Task ${existingUuid} (#874).\n\n**TDD Strategy**\nContract test first.`);
+  assert.equal(create[2].description, FULL(`Do it after Task ${existingUuid} (#874).`));
+  await client.close();
+});
+
+test("a Task or Story description that breaks its contract is refused before any write, and a valid one is written once", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  const call = async (name, args) => client.callTool({ name, arguments: args });
+  const text = (r) => r.content[0].text;
+  const none = FULL().replace("**Purpose**\nText.", "**Purpose**\nNone.");
+  const bad = [
+    ["taiga_tasks_create", { project: 49, subject: "A" }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: "" }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL("x", STORY) }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("**Context**", "Context") }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("Text.\n\n**Context**", "\n\n**Context**") }],
+    ["taiga_tasks_update", { id: 5, version: 1, description: FULL("x", TASK.slice(1)) }],
+    ["taiga_userstories_create", { project: 49, subject: "S", description: FULL() }],
+    ["taiga_userstories_create", { project: 49, subject: "S" }],
+    ["taiga_userstories_update", { id: 5, version: 1, description: FULL("x", [...STORY].reverse()) }],
+  ];
+  for (const [name, args] of bad) {
+    const reply = await call(name, args);
+    // A missing argument is refused by the schema, a wrong one by the contract: either way nothing reaches Taiga.
+    assert.equal(reply.isError, true, `${name} ${JSON.stringify(args).slice(0, 60)}`);
+  }
+  assert.deepEqual(fake.calls, []);
+  const refused = await call("taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("**Context**", "**Context**\n\n**Context**") });
+  assert.match(text(refused), /twice: Context/);
+  assert.deepEqual(writes(fake), []);
+
+  const ok = await call("taiga_tasks_create", { project: 49, subject: "A", description: none });
+  assert.notEqual(ok.isError, true);
+  assert.deepEqual(writes(fake).filter(([, path]) => path === "/tasks").length, 1);
+  await call("taiga_userstories_create", { project: 49, subject: "S", description: FULL("Why.", STORY) });
+  assert.equal(writes(fake).filter(([, path]) => path === "/userstories").length, 1);
+  await client.close();
+});
+
+test("an update that does not touch the description is not checked, and a valid new description is written", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  await client.callTool({ name: "taiga_tasks_update", arguments: { id: 5, version: 1, subject: "Renamed" } });
+  await client.callTool({ name: "taiga_userstories_update", arguments: { id: 6, version: 1, subject: "Renamed" } });
+  assert.deepEqual(writes(fake).map(([m, p, b]) => [m, p, Object.keys(b)]), [["PATCH", "/tasks/5", ["subject", "version"]], ["PATCH", "/userstories/6", ["subject", "version"]]]);
+  await client.callTool({ name: "taiga_userstories_update", arguments: { id: 6, version: 1, description: FULL("Why.", STORY) } });
+  assert.equal(writes(fake).length, 3);
+  await client.close();
+});
+
+test("bulk creation of Tasks and Stories is refused with no write and points to the single create", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake);
+  const tasks = await client.callTool({ name: "taiga_tasks_bulk_create", arguments: { project_id: 49, bulk_tasks: "A\nB" } });
+  const stories = await client.callTool({ name: "taiga_userstories_bulk_create", arguments: { project_id: 49, bulk_stories: "A\nB" } });
+  assert.deepEqual([tasks.isError, stories.isError], [true, true]);
+  assert.match(tasks.content[0].text, /taiga_tasks_create/);
+  assert.match(stories.content[0].text, /taiga_userstories_create/);
+  assert.deepEqual(fake.calls, []);
+  await client.close();
+});
+
+test("the tool descriptions name the contract of each kind", async () => {
+  const client = await connected(fakeClient());
+  const { tools } = await client.listTools();
+  const field = (name) => JSON.stringify(tools.find((t) => t.name === name).inputSchema.properties.description);
+  assert.match(field("taiga_tasks_create"), /Purpose.*TDD Strategy.*Execution Notes/);
+  assert.match(field("taiga_userstories_update"), /Goal.*Acceptance Criteria/);
   await client.close();
 });

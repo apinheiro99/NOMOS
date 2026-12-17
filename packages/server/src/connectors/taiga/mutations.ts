@@ -13,7 +13,8 @@ export const TAIGA_READS: ReadonlySet<string> = new Set(names({
   ...Object.fromEntries(["userstory", "task", "issue"].map((kind) => [`taiga_${kind}`, "history"])),
   taiga_uuid: "resolve", taiga_projects: "list get get_by_slug stats member_stats issues_stats fans watchers",
   taiga_epics: "list get get_by_ref filters_data related_userstories_list voters watchers attachments_list attachment_get",
-  ...Object.fromEntries(["userstories", "tasks", "issues"].map((kind) => [`taiga_${kind}`, "list get get_by_ref filters_data voters watchers attachments_list attachment_get"])),
+  // Bulk creation of Tasks and Stories is refused (Taiga carries subjects only, a card needs its description), so it writes nothing.
+  ...Object.fromEntries(["userstories", "tasks", "issues"].map((kind) => [`taiga_${kind}`, `list get get_by_ref filters_data voters watchers attachments_list attachment_get${kind === "issues" ? "" : " bulk_create"}`])),
 }));
 
 const nothing: Declaration = async () => null;
@@ -28,7 +29,7 @@ const UNGOVERNED: Record<string, string> = {
   ...Object.fromEntries(["epic", "userstory", "task", "issue"].map((kind) => [`taiga_${kind}_custom_attributes`, "create update delete values_update"])),
   ...Object.fromEntries(["userstory", "task", "issue", "wiki"].map((kind) => [`taiga_${kind}_comment`, "create delete"])),
   taiga_epics: `create update delete bulk_create related_userstories_update_order related_userstories_add related_userstories_remove related_userstories_bulk_create ${VOTE} ${FOLLOW}`,
-  taiga_userstories: `create delete bulk_create bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
+  taiga_userstories: `create delete bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
   taiga_issues: `create update delete promote_to_userstory bulk_create ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
   // UUIDs are custom attributes: they move nothing.
   taiga_uuid: "initialize_project backfill",
@@ -54,7 +55,6 @@ export function taigaMutations(client: TaigaClient): Record<string, Declaration>
     ...Object.fromEntries(names(UNGOVERNED).map((tool) => [tool, nothing])),
     taiga_userstories_update: updates("userstories", { status: "story.status", is_closed: "story.status", is_blocked: "story.blocked", blocked_note: "story.blocked" }),
     taiga_tasks_create: creates("project", "status"),
-    taiga_tasks_bulk_create: creates("project_id", "status_id"),
     taiga_tasks_update: updates("tasks", { status: "task.status", is_closed: "task.status", assigned_to: "task.owner", is_blocked: "task.blocked", blocked_note: "task.blocked", user_story: "task.parent" }),
     // Taiga moves the Tasks of a deleted status to another one, or leaves them without any.
     taiga_task_statuses_delete: async ({ id }) => ({ project: await projectOf(`/task-statuses/${id}`), properties: ["task.status"] }),

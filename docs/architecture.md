@@ -1494,6 +1494,10 @@ Regras:
 
 ---
 
+### Descrições de Task e Story
+
+Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra o contrato canônico de `templates/` (`task-description`, `story-description`) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
+
 ## 15. Segurança e boundaries
 
 ### 15.1 Enforcement boundary

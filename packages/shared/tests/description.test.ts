@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { descriptionContract, descriptionProblem } from "../src/index.ts";
+
+const TASK = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"];
+const make = (sections: string[], body = (s: string) => `Text of ${s}.`, sep = "\n\n") => sections.map((s) => `**${s}**\n${body(s)}`).join(sep);
+
+test("each kind has its own canonical contract", () => {
+  assert.deepEqual(descriptionContract("task"), TASK);
+  assert.deepEqual(descriptionContract("story"), STORY);
+});
+
+test("a compact description in the contract order passes, with None, LF or CRLF", () => {
+  assert.equal(descriptionProblem("task", make(TASK)), null);
+  assert.equal(descriptionProblem("story", make(STORY)), null);
+  assert.equal(descriptionProblem("story", make(STORY, (s) => (s === "Dependencies" ? "None." : "Text"))), null);
+  assert.equal(descriptionProblem("task", make(TASK).replaceAll("\n", "\r\n")), null);
+  assert.equal(descriptionProblem("task", make(TASK, (s) => `Line with **bold** text and a **Scope** word.\n- ${s}`)), null);
+});
+
+test("kinds are isolated: a Story description is not a Task description and the other way round", () => {
+  assert.match(descriptionProblem("task", make(STORY))!, /Purpose/);
+  assert.match(descriptionProblem("story", make(TASK))!, /Goal/);
+});
+
+test("missing, extra, duplicate, out-of-order and blank sections are named", () => {
+  assert.match(descriptionProblem("task", make(TASK.filter((s) => s !== "Context")))!, /missing: Context/);
+  assert.match(descriptionProblem("task", make([...TASK, "Extra"]))!, /not in the contract: Extra/);
+  assert.match(descriptionProblem("task", make([...TASK.slice(0, 2), "Context", ...TASK.slice(2)]))!, /twice: Context/);
+  assert.match(descriptionProblem("task", make([TASK[1], TASK[0], ...TASK.slice(2)]))!, /order/);
+  assert.match(descriptionProblem("task", make(TASK, (s) => (s === "Do not" ? "  " : "x")))!, /empty: Do not/);
+  assert.match(descriptionProblem("task", `Free text first\n\n${make(TASK)}`)!, /before the first section/);
+});
+
+test("an empty description, bare headings and wrong-case headings are not repaired", () => {
+  assert.match(descriptionProblem("task", "")!, /required/);
+  assert.match(descriptionProblem("task", "   \n")!, /required/);
+  assert.match(descriptionProblem("task", make(TASK).replaceAll("**", ""))!, /Purpose/);
+  assert.match(descriptionProblem("task", make(TASK).replace("**Purpose**", "**purpose**"))!, /not in the contract: purpose/);
+});
+
+test("headings inside fenced code are ignored, and an unclosed fence runs to the end", () => {
+  const fenced = (fence: string) => make(TASK, (s) => (s === "Context" ? `${fence}\n**Extra**\n**Purpose**\n${fence}\nafter` : "x"));
+  assert.equal(descriptionProblem("task", fenced("```")), null);
+  assert.equal(descriptionProblem("task", fenced("~~~")), null);
+  const open = make(TASK, (s) => (s === "Execution Notes" ? "```\n**Extra**" : "x"));
+  assert.equal(descriptionProblem("task", open), null);
+  const hidden = make(TASK.slice(0, 5)) + "\n```\n" + make(TASK.slice(5));
+  assert.match(descriptionProblem("task", hidden)!, /missing: TDD Strategy/);
+});

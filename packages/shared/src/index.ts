@@ -3,6 +3,7 @@ export * from "./activation.ts";
 export * from "./artifacts.ts";
 export { ARTIFACT_TEMPLATES, TEMPLATE_CATALOG } from "./catalog.ts";
 export * from "./changes.ts";
+export * from "./description.ts";
 export * from "./executions.ts";
 export * from "./notification.ts";
 export * from "./audit.ts";

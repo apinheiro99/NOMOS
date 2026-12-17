@@ -21,6 +21,9 @@ test("every tool is declared: the ones that write say what they change, the othe
   assert.deepEqual([...connector.reads].sort(), [...tools.keys()].filter((name) => !connector.mutates[name]).sort());
 });
 
+const SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const description = SECTIONS.map((s) => `**${s}**\nText.`).join("\n\n");
+
 test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const { tables, state, client: taiga } = memoryTaiga();
@@ -58,14 +61,16 @@ test("a direct call never changes the status that a workflow governs", needsData
   await passes("taiga_tasks_update", { id: 1001, version: 1, subject: "Other" });
   await passes("taiga_tasks_update", { id: 1002, version: 1, status: 5 });
 
-  await passes("taiga_tasks_create", { project, subject: "New", status: status("To Do") });
-  await denied("taiga_tasks_create", { project, subject: "New", status: status("Done") }, /starts every Task in To Do/);
+  await passes("taiga_tasks_create", { project, subject: "New", description, status: status("To Do") });
+  await denied("taiga_tasks_create", { project, subject: "New", description, status: status("Done") }, /starts every Task in To Do/);
   tables.projects[0].default_task_status = status("Done");
-  await denied("taiga_tasks_create", { project, subject: "New" }, /starts every Task in To Do/);
-  await denied("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" }, /starts every Task in To Do/);
+  await denied("taiga_tasks_create", { project, subject: "New", description }, /starts every Task in To Do/);
   tables.projects[0].default_task_status = status("To Do");
-  await passes("taiga_tasks_create", { project, subject: "New" });
-  await passes("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" });
+  await passes("taiga_tasks_create", { project, subject: "New", description });
+  const bulk = await call("taiga_tasks_bulk_create", { project_id: project, bulk_tasks: "A\nB" });
+  assert.equal(bulk.wrote, false);
+  assert.equal(bulk.refused, true);
+  assert.match(bulk.text, /taiga_tasks_create/);
   await denied("taiga_task_statuses_delete", { id: status("Done") }, /governs the status/);
 
   // Owner, blocked and the Story are properties of the workflow too.
@@ -84,7 +89,7 @@ test("a direct call never changes the status that a workflow governs", needsData
   await second.close();
 
   const events = (await use.audit.list(id, { result: "deny" })).items;
-  assert.equal(events.length, 10);
+  assert.equal(events.length, 9);
   assert.deepEqual([events.at(-1)!.actor, events.at(-1)!.summary, events.at(-1)!.workflowVersion], ["MCP", "Direct call refused: taiga_tasks_update", 1]);
   await client.close();
 }));

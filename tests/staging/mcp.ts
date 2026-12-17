@@ -4,6 +4,9 @@ import test, { after } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+/** The sections of a Task description, each with a line of text: a Task cannot be created without them. */
+const TASK_DESCRIPTION = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((name) => `**${name}**\nE2E.`).join("\n\n");
+
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
 type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null> };
@@ -117,7 +120,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
 
   await t.test("Claude creates a Task in Taiga and moves it to In Progress, and Taiga records the move in the name of Claude", async () => {
     const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
-    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, assigned_to: me.id });
+    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, description: TASK_DESCRIPTION, assigned_to: me.id });
     const move = (key: string, artifact?: unknown) => ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-${key}`, artifact });
     // To Do → In Progress asks for an Implementation Blueprint.
     assert.equal((await move("no-artifact")).decision, "DENY");

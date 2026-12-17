@@ -40,12 +40,3 @@ test("the pill Artifact Required asks for its model, and points only to one that
   const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
   assert.ok(validateWorkflow(broken, context).some((i) => i.code === "artifact-unknown"));
 });
-
-test("card descriptions render canonical section headings instead of trusting agent markdown", async () => {
-  const { formatCardDescription } = await import("../src/index.ts");
-  assert.equal(
-    formatCardDescription("Purpose\nOne\n\n**Context**\nTwo\n\nWhat to do\nThree"),
-    "**Purpose**\nOne\n\n**Context**\nTwo\n\n**What to do**\nThree",
-  );
-  assert.equal(formatCardDescription("Plain free text\nPurpose in a sentence"), "Plain free text\nPurpose in a sentence");
-});
