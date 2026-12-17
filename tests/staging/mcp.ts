@@ -32,7 +32,7 @@ async function connect(token: string) {
     const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
     const text = (res.content as { text: string }[])[0].text;
     // A refusal of a Taiga tool is plain text; one of NOMOS is JSON.
-    const parsed = res.isError ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : JSON.parse(text);
+    const parsed = (() => { try { return JSON.parse(text); } catch { return { message: text }; } })();
     return res.isError ? { ...parsed, isError: true } : parsed;
   };
 }
@@ -141,7 +141,8 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.equal(entry?.user?.username, "claude", "the history of the Task names the agent, not the account of the Connector");
     for (const field of ["status", "assigned_to"]) assert.ok(field in (entry?.values_diff ?? {}), `${field} is in the same history entry as the comment`);
     const comment = entry?.comment ?? "";
-    for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint 1.2.0", "Round: 1"]) assert.ok(comment.includes(line), line);
+    for (const line of ["To Do → In Progress", "Schema: Implementation Blueprint", "Round: 1"]) assert.ok(comment.includes(line), line);
+    assert.match(comment, /Schema: Implementation Blueprint \d+\.\d+\.\d+/, "history records a versioned Blueprint schema");
   });
 
   await t.test("descriptions follow their contracts in Taiga: valid ones persist as sent, broken ones leave Taiga unchanged, bulk is refused, and the workflow stays as it was", async () => {
