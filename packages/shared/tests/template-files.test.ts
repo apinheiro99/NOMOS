@@ -21,7 +21,7 @@ test("a bad or missing file fails and is named", () => {
   const bad: [string, RegExp][] = [
     ["no frontmatter here", /x\.md: no frontmatter/],
     [file("other", "x"), /unknown type/],
-    [file("artifact", "x").replace("<!-- NOMOS:CONTRACT:END -->", ""), /no contract markers/],
+    [file("artifact", "x").replace("<!-- NOMOS:CONTRACT:END -->", ""), /expected one <!-- NOMOS:CONTRACT:END/],
     [file("artifact", "x", section("One") + section("one")), /repeated/],
     [file("artifact", "x", "**One**\nSay it.\n"), /no requirement/],
     [file("artifact", "x", "**One**\n<!-- NOMOS:REQUIREMENT: required -->\n"), /no guidance/],
