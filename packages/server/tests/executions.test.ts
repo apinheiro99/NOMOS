@@ -739,7 +739,7 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
   // The agent needs no more than the pointer: the MCP tool answers from (project, item).
   const call = await mcpCaller(use, "Claude");
   assert.equal((await call("nomos_get_task_context", { project_id: id, item: 1 })).executionPacket.round, 2);
-  assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Purpose");
+  assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Execution Type");
 }));
 
 test("Request: the recipient is chosen by the requester, the card returns to whoever asked, in both directions", needsDatabase, () => withDatabase(async (pool) => {
