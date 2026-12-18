@@ -267,7 +267,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(status, statusOf("In Progress"));
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
-  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.3.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.4.2\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(comment.endsWith("**Own note**\nextra"));
 
   // The text is only in the Connector.
@@ -717,15 +717,15 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
 test("a Task is hydrated from the card, the live state and the latest Execution Packet, and a correction replaces the packet without touching the earlier one", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, move, send } = await governed(pool);
   assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_WORKFLOW.cardSections);
-  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 10);
+  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 11);
   assert.ok(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
   tables.tasks[0].description = "**Purpose**\nStable card text";
   assert.equal((await use.executions.context(id, { item: 1 })).executionPacket, null);
   const first = await move(1, "In Progress");
   const context = await use.executions.context(id, { item: 1 });
-  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 10]);
+  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 11]);
   assert.equal(context.executionPacket?.artifact, first.artifact?.id);
-  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.3\.0/);
+  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.4\.2/);
   assert.match(context.executionPacket!.text, /\*\*Execution context\*\*\ntext of Execution context/);
   // A move that is not a round start does not replace the packet; a correction does, as a new artifact.
   await move(1, "Validation");
