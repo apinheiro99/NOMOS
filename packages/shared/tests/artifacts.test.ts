@@ -6,14 +6,26 @@ const model = (id: string, patch: Partial<ArtifactModel> = {}): ArtifactModel =>
 const input = (sections: Record<string, string>) => ({ model: "m", effort: "High", sections });
 const move = (written: WrittenArtifact[] = [], id = "id1") => ({ id, from: "To Do", to: "Done", author: "Claude", written });
 
-test("an artifact misses a section only when it is absent or blank; one more section is accepted and written last", () => {
+test("an artifact misses a section only when it is absent or blank", () => {
   const m = model("a");
   assert.match(artifactProblem(m, null)!, /needs the artifact A 1.0.0.*One, Two/);
+  assert.match(artifactProblem(m, input({ One: "x" }))!, /misses: Two/);
   assert.match(artifactProblem(m, input({ One: "x", Two: "  " }))!, /misses: Two/);
-  assert.equal(artifactProblem(m, input({ One: "x", Two: "y", Extra: "z" })), null);
-  const { text } = writeArtifact(m, input({ Extra: "z", Two: "y", One: "x", Blank: " " }), move());
-  assert.deepEqual(text.split("\n\n").slice(1), ["**One**\nx", "**Two**\ny", "**Extra**\nz"]);
+  assert.equal(artifactProblem(m, input({ One: "x", Two: "y" })), null);
   assert.equal(ArtifactInput.safeParse(input({ "bad*": "x" })).success, false);
+});
+
+test("rejects extra handcrafted section, blank or not, in any artifact model", () => {
+  const m = model("a");
+  assert.match(artifactProblem(m, input({ One: "x", Two: "y", Extra: "z" }))!, /does not have: Extra\./);
+  assert.match(artifactProblem(m, input({ One: "x", Two: "y", Extra: " " }))!, /does not have: Extra\./);
+  const other = model("b", { sections: ["Branch", "Commits"] });
+  assert.match(artifactProblem(other, input({ Branch: "x", Commits: "y", One: "z" }))!, /does not have: One\./);
+});
+
+test("the writer keeps the order of the model and writes only its sections", () => {
+  const { text } = writeArtifact(model("a"), input({ Extra: "z", Two: "y", One: "x" }), move());
+  assert.deepEqual(text.split("\n\n").slice(1), ["**One**\nx", "**Two**\ny"]);
 });
 
 test("the text carries the move, the author and the round; the next ones answer the last of the open round", () => {
@@ -34,6 +46,7 @@ test("the pill Artifact Required asks for its model, and points only to one that
   assert.equal(ask().decision, "ALLOW");
   const blueprint = DEFAULT_WORKFLOW.artifacts[0];
   assert.equal(ask(input(Object.fromEntries(blueprint.sections.map((s) => [s, "x"])))).decision, "ALLOW");
+  assert.match(ask(input({ ...Object.fromEntries(blueprint.sections.map((s) => [s, "x"])), Extra: "z" })).reason, /does not have: Extra/);
   assert.match(ask(input({ Objective: "x" })).reason, /misses: Execution Type, Verified baseline/);
   assert.equal(simulate(document, directory, { stateId: "to-do", toId: "cancelled", ownerId: null, actorId: "claude", itemType: "task", artifact: input({}) }).decision, "DENY");
   const broken = { ...document, artifacts: [] };

@@ -258,7 +258,12 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.match(short.reason, /misses: Objective, Stop condition/);
   assert.deepEqual([state.writes, stateOf(1), await open()], [0, "To Do", []]);
 
-  const moved = await send(1, "In Progress", "full", { ...BLUEPRINT, sections: { ...BLUEPRINT.sections, "Own note": "extra" } });
+  const extra = await send(1, "In Progress", "extra", { ...BLUEPRINT, sections: { ...BLUEPRINT.sections, "Own note": "extra" } });
+  assert.deepEqual([extra.decision, extra.artifact], ["DENY", undefined]);
+  assert.match(extra.reason, /does not have: Own note/);
+  assert.deepEqual([state.writes, patches.length, stateOf(1), await open()], [0, 0, "To Do", []]);
+
+  const moved = await send(1, "In Progress", "full", BLUEPRINT);
   assert.deepEqual([moved.decision, moved.artifact?.modelId, moved.artifact?.round, moved.artifact?.id.length], ["ALLOW", model.id, 1, 36]);
   assert.deepEqual(await send(1, "In Progress", "full"), moved);
   assert.equal(state.writes, 1);
@@ -268,7 +273,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
   assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.4.2\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
-  assert.ok(comment.endsWith("**Own note**\nextra"));
+  assert.ok(!comment.includes("Own note"));
 
   // The text is only in the Connector.
   const stored = JSON.stringify((await pool.query("SELECT answer, artifact FROM transition_executions")).rows) + JSON.stringify(await use.audit.list(id, {}));
