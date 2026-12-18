@@ -1,10 +1,11 @@
 import { TEMPLATE_CATALOG } from "./catalog.ts";
+import { ExecutionType } from "./project.ts";
 
 // The contract of a card description, one per kind, taken from the canonical files in templates/. A description is accepted as written or refused:
 // nothing is repaired, so what reaches the Connector is exactly what the author meant.
 
 export type DescriptionKind = "task" | "story";
-const CONTRACT = { task: ["task-description", "1.0.0"], story: ["story-description", "1.0.0"] } as const;
+const CONTRACT = { task: ["task-description", "1.1.0"], story: ["story-description", "1.0.0"] } as const;
 const HEADING = /^\*\*[^*]+\*\*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
@@ -29,6 +30,15 @@ function sectionsOf(text: string) {
   return { before, found };
 }
 
+const EXECUTION_TYPE = "Execution Type";
+
+/** The one Execution Type a Task description declares, or null when it declares none or anything but exactly one valid value. */
+export function executionTypeOf(text: string): ExecutionType | null {
+  const body = sectionsOf(text).found.find((s) => s.name === EXECUTION_TYPE)?.body.map((l) => l.trim()).filter(Boolean) ?? [];
+  const parsed = body.length === 1 ? ExecutionType.safeParse(body[0]) : null;
+  return parsed?.success ? parsed.data : null;
+}
+
 /** Null when the description follows the contract of its kind, otherwise what is wrong with it. */
 export function descriptionProblem(kind: DescriptionKind, text: string): string | null {
   const expected = descriptionContract(kind);
@@ -42,6 +52,7 @@ export function descriptionProblem(kind: DescriptionKind, text: string): string 
     ...names.filter((n) => !expected.includes(n)).map((n) => `not in the contract: ${n}`),
     ...expected.filter((n) => !names.includes(n)).map((n) => `missing: ${n}`),
     ...found.filter((s) => expected.includes(s.name) && !s.body.some((l) => l.trim())).map((s) => `empty: ${s.name}`),
+    kind === "task" && names.includes(EXECUTION_TYPE) && executionTypeOf(text) === null && `${EXECUTION_TYPE} must be exactly one of ${ExecutionType.options.join(", ")}`,
   ].filter(Boolean) as string[];
   if (issues.length === 0 && names.join("\n") !== expected.join("\n")) issues.push("sections are out of order");
   return issues.length === 0 ? null : `${where} Found: ${issues.join("; ")}.`;

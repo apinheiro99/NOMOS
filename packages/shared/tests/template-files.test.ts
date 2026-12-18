@@ -47,7 +47,7 @@ test("a bad or missing file fails and is named", () => {
 });
 
 test("the shipped catalog is complete and the default workflow is built from it", () => {
-  assert.equal(TEMPLATE_CATALOG.filter((t) => t.type === "description").length, 2);
+  assert.equal(TEMPLATE_CATALOG.filter((t) => t.type === "description").length, 3); // task-description 1.0.0 stays: a version never changes
   for (const a of DEFAULT_WORKFLOW.artifacts) assert.deepEqual(a.sections, ARTIFACT_TEMPLATES.find((t) => t.id === a.id && t.version === a.version)?.sections);
 });
 

@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 /** The sections of a Task description, each with a line of text: a Task cannot be created without them. */
-const TASK_DESCRIPTION = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((name) => `**${name}**\nE2E.`).join("\n\n");
+const TASK_DESCRIPTION = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((name) => `**${name}**\n${name === "Execution Type" ? "Implementation" : "E2E."}`).join("\n\n");
 
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };

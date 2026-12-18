@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, type ArtifactInput } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, ExecutionType, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -803,8 +803,8 @@ test("the inbox failing never undoes the move", needsDatabase, () => withDatabas
 
 /** The template maps every actor to one Connector account; the Connector assigns work per account, so a test that routes by actor gives each agent its own. */
 async function ownAccounts(use: Awaited<ReturnType<typeof governed>>["use"], id: string, tables: Awaited<ReturnType<typeof governed>>["tables"]) {
-  const { revision, actors, defaults } = await use.actors.get(id);
-  await use.actors.save(id, { actors: actors.map((a) => (a.id === "claude" || a.id === "gpt" ? { ...a, account: a.id } : a)), defaults }, revision, "test");
+  const { revision, actors, defaults, executionDefaults } = await use.actors.get(id);
+  await use.actors.save(id, { actors: actors.map((a) => (a.id === "claude" || a.id === "gpt" ? { ...a, account: a.id } : a)), defaults, executionDefaults }, revision, "test");
   tables.users.push({ id: 8, username: "claude", project: tables.projects[0].id }, { id: 9, username: "gpt", project: tables.projects[0].id });
 }
 
@@ -869,3 +869,32 @@ test("the work assigned to an actor is found again from the Connector even when 
   assert.deepEqual((await use.executions.assigned(id, claude.id)).map((n) => n.itemRef), [1]);
   void status;
 }));
+
+/** What a Task card says: its sections and, for a card of the new contract, its Execution Type. */
+const card = (type?: string) => ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((s) => `**${s}**\nx`).join("\n\n").replace(/^/, type ? `**Execution Type**\n${type}\n\n` : "");
+
+test("the project default actor of a Task follows the Execution Type of its card, and a card without one follows the Task default", needsDatabase, async () => {
+  /** Who #1 is handed to when it starts, after the project was set up by `setup`. */
+  const startedBy = async (description: string | undefined, setup: (use: Awaited<ReturnType<typeof governed>>["use"], id: string) => Promise<void> = async () => {}) => {
+    let got: string[] = [];
+    await withDatabase(async (pool) => {
+    const { id, use, tables } = await governed(pool);
+    await ownAccounts(use, id, tables);
+    await setup(use, id);
+    tables.tasks[0].description = description;
+    await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "start");
+    got = [tables.users.find((u) => u.id === Number(tables.tasks[0].assigned_to))?.username as string];
+    });
+    return got;
+  };
+  const expected = { Implementation: "claude", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" };
+  for (const type of ExecutionType.options) assert.deepEqual(await startedBy(card(type)), [expected[type]], type);
+  const change = (patch: object, defaults?: object) => async (use: Awaited<ReturnType<typeof governed>>["use"], id: string) => {
+    const now = await use.actors.get(id);
+    await use.actors.save(id, { ...now, defaults: { ...now.defaults, ...defaults }, executionDefaults: { ...now.executionDefaults, ...patch } }, now.revision, "test");
+  };
+  assert.deepEqual(await startedBy(card("Operation"), change({ Operation: "claude" })), ["claude"], "a changed mapping is honoured");
+  assert.deepEqual(await startedBy(card(), change({}, { task: "gpt" })), ["gpt"], "an old card takes the Task default");
+  assert.deepEqual(await startedBy(card("Implementation"), change({}, { task: "gpt" })), ["claude"], "the type wins over the Task default");
+  assert.deepEqual(await startedBy(card("Implementation"), change({ Implementation: null }, { task: "gpt" })), ["gpt"], "a type with nobody takes the Task default");
+});

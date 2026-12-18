@@ -47,7 +47,7 @@ const directory: ActorDirectory = {
     { id: "x", name: "X", kind: "agent", account: "x", permissions: ["read", "execute"] },
     { id: "r", name: "Reader", kind: "person", account: "r", permissions: ["read"] },
   ],
-  defaults: { story: null, task: "x", issue: null },
+  defaults: { story: null, task: "x", issue: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null },
 };
 const ask = { stateId: "a", toId: "b", actorId: "x", itemType: "task", ownerId: "x" } as const;
 

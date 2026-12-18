@@ -34,7 +34,7 @@ test("the pill Artifact Required asks for its model, and points only to one that
   assert.equal(ask().decision, "ALLOW");
   const blueprint = DEFAULT_WORKFLOW.artifacts[0];
   assert.equal(ask(input(Object.fromEntries(blueprint.sections.map((s) => [s, "x"])))).decision, "ALLOW");
-  assert.match(ask(input({ Objective: "x" })).reason, /misses: Verified baseline/);
+  assert.match(ask(input({ Objective: "x" })).reason, /misses: Execution Type, Verified baseline/);
   assert.equal(simulate(document, directory, { stateId: "to-do", toId: "cancelled", ownerId: null, actorId: "claude", itemType: "task", artifact: input({}) }).decision, "DENY");
   const broken = { ...document, artifacts: [] };
   const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };

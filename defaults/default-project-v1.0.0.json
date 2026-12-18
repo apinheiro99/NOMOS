@@ -171,5 +171,11 @@
       ]
     }
   ],
-  "defaultActor": "claude"
+  "defaultActor": "claude",
+  "executionDefaults": {
+    "Implementation": "claude",
+    "Investigation": "gpt",
+    "Documentation": "gpt",
+    "Operation": "gpt"
+  }
 }

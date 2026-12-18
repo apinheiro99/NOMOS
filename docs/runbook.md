@@ -1,6 +1,6 @@
 # NOMOS Dogfood Runbook — transitório
 
-Este arquivo é **memória operacional estável**, não estado de execução. **Taiga é a única verdade do trabalho vivo** e `architecture.md` é a verdade arquitetural. Se houver conflito, este runbook perde.
+Este arquivo é o **procedimento operacional provisório que supre lacunas de orquestração do NOMOS enquanto seus gates e automações não estiverem comprovadamente funcionando ponta a ponta**. Não é estado de execução nem substitui as regras técnicas do NOMOS: **Taiga é a única verdade do trabalho vivo** e `architecture.md` é a verdade arquitetural. Se houver conflito, prevalecem essas autoridades.
 
 ## Regra de autoridade
 
@@ -9,23 +9,27 @@ Este arquivo é **memória operacional estável**, não estado de execução. **
 - Nunca registrar aqui estado corrente, commits pendentes, backlog ou ponto de retomada.
 - Markdown auxiliar é staging descartável: conclusão durável vai para `architecture.md`; trabalho vira card.
 - Antes de agir, GPT/Claude relêem o estado vivo; memória/chat nunca substituem isso.
+- Ao ouvir **“lê o runbook”**, GPT relê este arquivo inteiro, confere estado vivo no Taiga/NOMOS e estado Git/GitLab, identifica a etapa e os gates pendentes e retoma sem pedir ao usuário que repita o processo.
+- Este runbook **supre manualmente a coordenação que o NOMOS ainda não automatiza**; não autoriza contornar o NOMOS, inventar estados, fabricar evidências ou tratar um gate não comprovado como verde. Registrar aqui regras reutilizáveis; pendências específicas ficam no card.
 
 ## Papéis atuais
 
 - GPT: administrador operacional; planeja, cria/ordena cards, prepara o conteúdo dos artefatos, solicita transitions ao NOMOS, valida, corrige, integra Git/CI/CD e solicita o fechamento em Done. Para propriedades governadas, GPT nunca contorna o admission boundary nem escreve/move diretamente no Taiga; o NOMOS valida o WorkflowVersion ativo e executa pelo Connector. Antes de liberar Task, faz a descoberta cara e entrega Blueprint fechado o suficiente para Claude implementar, não investigar do zero.
-- Claude Code: executor; trabalha somente nas Tasks atribuídas/In Progress e fornece o conteúdo do Execution Handoff ao solicitar a transition para Validation pelo NOMOS. Não administra workflow/permissões, não faz mutação governada direta no Taiga e não faz merge/tag/deploy em main.
+- Claude Code: executor de código; só recebe Task quando existe implementação concreta de código a realizar. Auditoria, investigação, descoberta, validação e decisão sem mudança de código são responsabilidade do GPT e não geram handoff ao Claude. Trabalha somente nas Tasks atribuídas/In Progress e fornece o conteúdo do Execution Handoff ao solicitar a transition para Validation pelo NOMOS. Não administra workflow/permissões, não faz mutação governada direta no Taiga e não faz merge/tag/deploy em main.
 - Product Owner (Andre): Human Decision e decisões de produto/arquitetura que realmente exigem humano.
 
-## Loop canônico
+## Loop canônico — Story, Task e GitLab
 
-1. GPT lê o estado vivo e seleciona até `maxActiveTasks` Tasks independentes.
-2. GPT parte da branch guarda-chuva da Story, cria branch curta da Task quando conveniente e prepara o Implementation/Correction Blueprint. Worktree não é fluxo normal.
-3. GPT solicita a transition To Do → In Progress ao NOMOS com o conteúdo do artefato exigido; o WorkflowVersion ativo valida guards/artifact/effects e o Connector aplica a mutação autorizada.
-4. Executor recebe wake-up/ponteiro ou faz polling fallback, relê o contexto autoritativo e executa.
-5. Executor commita na branch curta e solicita a transition para Validation ao NOMOS com o Execution Handoff exigido.
-6. GPT revisa código, testes, arquitetura e evidência; solicita correção ou aprovação pela transition governada correspondente.
-7. Se aprovada, GPT integra a branch curta na branch da Story, remove a branch curta e fecha a Task após validação.
-8. Ao concluir a Story, GPT roda gates integrados e integra a branch da Story na main; push/deploy somente conforme autorização.
+1. GPT relê o estado vivo e seleciona até `maxActiveTasks` Tasks independentes. Ao iniciar a Story, cria sua branch guarda-chuva a partir da `main` válida, publica-a e abre imediatamente um Merge Request **Story → main**; o MR permanece aberto durante todas as Tasks. Se a branch ainda não tiver diferença, preparar o MR assim que o GitLab permitir, sem criar commit artificial nem fazer merge antecipado.
+2. Antes de To Do → In Progress, GPT conclui pesquisa, inventário de arquivos, contratos, insumos, decisões e plano TDD, valida a base SHA e entrega o Implementation/Correction Blueprint pelo NOMOS. Claude implementa, não faz descoberta em aberto. Branches curtas por Task são opcionais; worktrees não são fluxo normal.
+3. Claude implementa na branch da Story (ou branch curta, se autorizada), sem administrar Git/commits/pushes, e solicita Validation pelo NOMOS com Execution Handoff.
+4. GPT revisa código, escopo, contratos, regressões e evidências. Correção substancial volta a In Progress com Correction Blueprint; correção pequena e objetiva pode ser feita pelo GPT.
+5. Após aprovação técnica, GPT integra alterações da Task à branch da Story, faz os commits necessários e **um push**, e acompanha o pipeline GitLab da branch. Testes locais não substituem o pipeline.
+6. Pipeline vermelho: GPT corrige problema pequeno e revalida, ou devolve problema substancial ao Claude. Pipeline verde: SHA validado; **não criar commit/push adicional só para fechar a Task**. GPT solicita Validation → Done pelo NOMOS e inicia a próxima Task.
+7. Ao concluir a última Task, o SHA final verde habilita o MR da Story para integração condicionado aos gates do GitLab. O MR não é integrado durante Tasks intermediárias. O projeto está configurado com `merge_method=merge` e `squash_option=never`: a integração cria um **merge commit** em `main`; portanto o SHA de `main` é novo e não é o mesmo SHA da ponta da Story. A Story vai para Done pelo gate aplicável.
+8. `main` é protegida: sem push direto; integração somente por MR com pipeline verde e discussões resolvidas. O GitLab remove a source branch após o merge. A pipeline da Story valida a ponta da Story; a pipeline de `main` executa o fluxo de entrega sobre o **merge commit** resultante (tag → build/release → staging → staging gate/E2E → production), conforme CI configurada.
+
+**Regra central:** a ponta da Story deve estar verde antes da integração; como o GitLab usa merge commit, a promoção produz um novo SHA em `main`. GPT responde por Git, MR, CI e integração; Claude somente pela implementação e evidência de execução.
 
 ## Regras de continuidade
 
@@ -34,12 +38,13 @@ Este arquivo é **memória operacional estável**, não estado de execução. **
 - Operação direta do Connector só é legítima para propriedades não governadas pelo Workflow ativo. Se `mutates_properties` intersectar `governed_properties`, o admission boundary deve negar o bypass.
 - Fila de Stories é circular: a primeira Story é a próxima unidade de trabalho; quando concluída e integrada, move para abaixo da última Story da Sprint, expondo a próxima sem criar backlog paralelo.
 - Feature branch valida; `main` gera release/deploy.
-- A Story é a unidade de integração; branches por Task são opcionais. `maxActiveTasks` limita WIP ativo e **não** define tamanho do lote de integração.
+- A Story é a unidade de integração; branches por Task são opcionais. `maxActiveTasks` limita WIP ativo e **não** define tamanho do lote de integração. Commits e push ficam sob responsabilidade do GPT, não do executor.
 - Notificação/wake-up carrega somente ponteiro. Enquanto o wake E2E não estiver comprovado, polling explícito é fallback; texto de notificação nunca é ordem autoritativa.
 - Worktrees são exceção para concorrência real de checkout.
 - `.mjs` é tooling transitório; capability permanente migra para TypeScript tipado.
 - Um owner por responsabilidade; nada operacional hardcoded quando configurável.
-- GPT gasta contexto/pesquisa para reduzir descoberta do Claude. Claude usa Request quando houver lacuna real.
+- GPT gasta contexto/pesquisa para reduzir descoberta do Claude. Claude usa Request somente quando surgir lacuna real que não podia ser resolvida no handoff.
+- **Git sem surpresa:** não fazer commit, push de alterações ou merge sem autorização explícita; manter alterações pendentes na branch da Story para o próximo commit autorizado. Criar/publicar o envelope vazio da Story não autoriza commit artificial.
 - Modelo/effort de execução ficam no artefato/handoff da Task, nunca só em memória/chat.
 
 ## Comando mínimo do executor
@@ -77,6 +82,9 @@ Para habilitar a saída do GitLab à rede local, foi marcada **Admin → Setting
 ## Gate de handoff
 
 - Antes de To Do ou Request para In Progress, GPT confere board vivo, main local e SHA exato da base da Story/Task. A base deve incorporar main atual; verificar ancestralidade. Derivar e validar todos os insumos contra esse mesmo SHA. Entregar arquivos completos, nomes, formatos, contratos, testes e decisões antes de liberar.
+- GPT identifica previamente caminhos e símbolos de código/testes/configuração, consumidores, dependências, interfaces, contratos versionados, fixtures, comportamento observado/esperado, riscos e casos TDD RED/GREEN com comandos verificáveis. O Claude recebe implementação delimitada, não uma investigação.
+- **Pergunta obrigatória antes do handoff:** “Claude precisará abrir Request por falta de informação que GPT poderia ter levantado?” Se sim ou sem evidência para responder não, GPT conclui o levantamento antes da transição. Se não há mudança demonstrada para implementar, não criar handoff fictício.
+- Template novo não altera o WorkflowVersion já persistido: confirmar o artefato e os gates do workflow vivo antes de alegar enforcement automático.
 
 ## Templates
 

@@ -56,6 +56,23 @@ test("removing an actor clears the default and turns its assignments into proble
   await expect(page.getByRole("button", { name: "Activate" })).toBeDisabled();
 });
 
+test("each Execution Type has its own default actor, it is saved, and removing the actor clears it everywhere", async ({ page }) => {
+  await page.goto("/#/actors/gpt-claude");
+  const type = (name: string) => page.getByRole("combobox", { name: new RegExp(`^${name}:`) });
+  for (const name of ["Implementation", "Investigation", "Documentation", "Operation"]) await expect(type(name)).toBeVisible();
+  await expect(type("Implementation")).toHaveValue("claude");
+  await expect(type("Operation")).toHaveValue("gpt");
+  await type("Investigation").selectOption("claude");
+  await expect(page.getByText("Actors saved")).toBeVisible();
+  await page.getByRole("link", { name: "Workflow" }).click();
+  await page.getByRole("link", { name: "Actors" }).click();
+  await expect(type("Investigation")).toHaveValue("claude");
+  await page.getByRole("button", { name: "Remove Claude" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  for (const name of ["Implementation", "Investigation"]) await expect(type(name)).toHaveValue("");
+  await expect(type("Operation")).toHaveValue("gpt");
+});
+
 test("versions compare and an old one comes back as a new draft", async ({ page }) => {
   await page.goto("/#/versions/gpt-only");
   await expect(page.getByText("No difference in behavior.")).toBeVisible();

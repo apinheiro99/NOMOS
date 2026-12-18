@@ -21,8 +21,8 @@ test("every tool is declared: the ones that write say what they change, the othe
   assert.deepEqual([...connector.reads].sort(), [...tools.keys()].filter((name) => !connector.mutates[name]).sort());
 });
 
-const SECTIONS = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
-const description = SECTIONS.map((s) => `**${s}**\nText.`).join("\n\n");
+const SECTIONS = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const description = SECTIONS.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : "Text."}`).join("\n\n");
 
 test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);

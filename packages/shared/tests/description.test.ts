@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { descriptionContract, descriptionProblem } from "../src/index.ts";
 
-const TASK = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const TASK = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
 const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"];
-const make = (sections: string[], body = (s: string) => `Text of ${s}.`, sep = "\n\n") => sections.map((s) => `**${s}**\n${body(s)}`).join(sep);
+const make = (sections: string[], body = (s: string) => `Text of ${s}.`, sep = "\n\n") => sections.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : body(s)}`).join(sep);
 
 test("each kind has its own canonical contract", () => {
   assert.deepEqual(descriptionContract("task"), TASK);
