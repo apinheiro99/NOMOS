@@ -81,7 +81,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_activate_workflow", "Put a workflow draft in force. The version can never change after that.",
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") }, (a) => answer(async () => activations.activate(a.project_id, a.version, a.revision, a.idempotency_key, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_list_actors", "List the people and agents of a project and what each one may do.", { project_id }, (a) => answer(() => actors.get(a.project_id)));
-  server.tool("nomos_save_actors", "Replace the list of people and agents of a project, with their permissions and the default actor of each item type. Read it with nomos_list_actors, change what you need and send everything back. It fails if the list changed after the revision you read.",
-    { project_id, actor: acting, revision: version.describe("Revision you read"), actors: ActorDirectory.shape.actors, defaults: ActorDirectory.shape.defaults },
-    (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults }, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_save_actors", "Replace the list of people and agents of a project, with their permissions, the default actor of each item type and the default actor of each Task Execution Type. Read it with nomos_list_actors, change what you need and send everything back. It fails if the list changed after the revision you read.",
+    { project_id, actor: acting, revision: version.describe("Revision you read"), actors: ActorDirectory.shape.actors, defaults: ActorDirectory.shape.defaults, executionDefaults: ActorDirectory.shape.executionDefaults },
+    (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults, executionDefaults: a.executionDefaults }, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PROJECT_SEED, WORKFLOW_SEED } from "./catalog.ts";
-import { Actor, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
+import { Actor, ExecutionType, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
 import { WorkflowDocument, type WorkflowState } from "./workflow.ts";
 
 // What a new project is born with, apart from its workflow: provisioning facts only. States, transitions, artifacts and card sections belong to the
@@ -22,8 +22,11 @@ export const ProjectTemplate = z.object({
   /** With an account, the actor also becomes a member of the Connector project. Without one, it acts through the account that creates the project. */
   actors: z.array(Actor.extend({ account: Actor.shape.account.nullable() })),
   defaultActor: z.string().nullable(),
+  /** The actor of each Execution Type a new project starts with. A type left out starts with the default actor. */
+  executionDefaults: z.partialRecord(ExecutionType, z.string().nullable()).optional(),
 })
-  .refine((t) => t.defaultActor === null || t.actors.some((a) => a.id === t.defaultActor), { path: ["defaultActor"], message: "The default actor is not in the list" });
+  .refine((t) => t.defaultActor === null || t.actors.some((a) => a.id === t.defaultActor), { path: ["defaultActor"], message: "The default actor is not in the list" })
+  .refine((t) => Object.values(t.executionDefaults ?? {}).every((id) => id == null || t.actors.some((a) => a.id === id)), { path: ["executionDefaults"], message: "An Execution Type default actor is not in the list" });
 export type ProjectTemplate = z.infer<typeof ProjectTemplate>;
 
 export const StoredTemplate = z.object({ revision: z.number().int().positive(), template: ProjectTemplate });
@@ -40,6 +43,7 @@ export function bindStates(document: WorkflowDocument, statuses: readonly Connec
   return { ...structuredClone(document), states: document.states.map((s) => ({ ...s, connectorStatus: find(s) })) };
 }
 
-export const templateDirectory = ({ actors, defaultActor }: ProjectTemplate, account: string): ActorDirectory => ({
+export const templateDirectory = ({ actors, defaultActor, executionDefaults = {} }: ProjectTemplate, account: string): ActorDirectory => ({
   revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account })), defaults: Object.fromEntries(ItemType.options.map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
+  executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, executionDefaults[t] === undefined ? defaultActor : executionDefaults[t]])) as ActorDirectory["executionDefaults"],
 });

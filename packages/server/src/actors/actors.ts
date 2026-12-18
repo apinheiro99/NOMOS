@@ -35,7 +35,7 @@ export const createActors = (pool: pg.Pool) => ({
     const directory = parseInput(ActorDirectory.omit({ revision: true }), input, "actor-directory");
     const ids = new Set(directory.actors.map((a) => a.id));
     if (ids.size !== directory.actors.length) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "Two actors have the same id.");
-    if (Object.values(directory.defaults).some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");
+    if ([...Object.values(directory.defaults), ...Object.values(directory.executionDefaults)].some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");
     const client = await pool.connect();
     try {
       await withTransaction(client, async () => {

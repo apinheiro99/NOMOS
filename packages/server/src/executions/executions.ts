@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type Notification, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -54,11 +54,17 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     if (!state) throw new Problem(409, "unknown-state", "The item is outside the workflow", `${type === "story" ? "Story" : "Task"} #${item.ref} is in a status that no State of the active workflow maps to. Move it in the Connector, or map the status.`);
     return state;
   };
-  const judge = (document: WorkflowDocument, directory: ActorDirectory, type: GovernedItem, item: Live, tasks: ConnectorTask[], from: WorkflowState, to: WorkflowState, actor: Actor, artifact?: ArtifactInput | null) =>
+  const judge = (document: WorkflowDocument, directory: ActorDirectory, type: GovernedItem, item: Live, tasks: ConnectorTask[], from: WorkflowState, to: WorkflowState, actor: Actor, artifact?: ArtifactInput | null, executionType?: ExecutionType | null) =>
     simulate(document, directory, {
-      stateId: from.id, toId: to.id, actorId: actor.id, itemType: type, ownerId: item.owner === null ? null : directory.actors.find((a) => a.account === item.owner)?.id ?? item.owner, artifact,
+      stateId: from.id, toId: to.id, actorId: actor.id, itemType: type, executionType, ownerId: item.owner === null ? null : directory.actors.find((a) => a.account === item.owner)?.id ?? item.owner, artifact,
       ...(type === "story" && { openTasks: openTasksOf(document, tasks, item as ConnectorStory) }),
     });
+
+  /** The Execution Type of a Task, read from its card, only when this move asks for the project default actor. Null for a Story, for a move that names its actor, and for a card without one. */
+  async function executionTypeFor(project: Pick<Loaded["project"], "connectorProject">, document: WorkflowDocument, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState): Promise<ExecutionType | null> {
+    const asks = type === "task" && (t => t && [...t.guards, ...t.effects].some((u) => (u.pill === "assign-actor" || u.pill === "actor-required") && u.params.actor === DEFAULT_ACTOR))(transitionOf(document, from, to));
+    return asks ? executionTypeOf((await projects.taskContext(project.connectorProject, item as ConnectorTask)).description) : null;
+  }
 
   /** Null when the Task may start. A Task starts only under a Story that has started: its State is active. Without Story States in the workflow, or without a Story, nothing is asked. */
   function startRefusal(document: WorkflowDocument, stories: ConnectorStory[], type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState): string | null {
@@ -116,12 +122,12 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
   /** What one move needs after it was decided: the same for a person's request and for the promotion NOMOS makes by itself. */
   type Move = {
     id: string; ctx: Pick<Loaded, "project" | "document" | "number" | "directory">; type: GovernedItem; item: Live; from: WorkflowState; to: WorkflowState;
-    /** Name in the journal and author of the artifact. */ author: string; key: string; reason: string; passed: ExecutionAnswer["steps"];
+    /** Name in the journal and author of the artifact. */ author: string; key: string; reason: string; passed: ExecutionAnswer["steps"]; executionType?: ExecutionType | null;
     /** Written as a comment of the item. The model and effort are the author's claim: a system artifact has none. */ artifact?: Pick<ArtifactInput, "sections"> & Partial<ArtifactInput>; agent?: string;
   };
 
   /** Writes the move in the Connector and settles it in the journal. Nothing before this point wrote anything. */
-  async function perform(client: pg.PoolClient, { id, ctx: { project, document, number, directory }, type, item, from, to, author, key, reason, passed, artifact, agent }: Move): Promise<ExecutionAnswer> {
+  async function perform(client: pg.PoolClient, { id, ctx: { project, document, number, directory }, type, item, from, to, author, key, reason, passed, executionType, artifact, agent }: Move): Promise<ExecutionAnswer> {
     const item_ref = item.ref;
     const answer = (decision: ExecutionAnswer["decision"], why: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
       ({ decision, reason: why, item: item_ref, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
@@ -133,7 +139,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
     const returned = last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor));
     const assignee = transition.effects.flatMap((e) => e.pill === "assign-actor"
-      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? directory.defaults[type] : e.params.actor))!]
+      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : e.params.actor))!]
       : e.pill === "assign-recipient" ? [recipient!]
       : e.pill === "assign-author" ? [returned!]
       : []).at(-1);
@@ -305,12 +311,12 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const found = find(live, type, item), from = stateOf(document, type, found), who = pick(directory.actors, actor, "actor");
       return {
         item, subject: found.subject, state: from.name, owner: found.owner, workflowVersion: number,
-        transitions: destinationsOf(document, from.id).map((to) => {
-          const { decision, reason } = judge(document, directory, type, found, tasks, from, to, who);
+        transitions: await Promise.all(destinationsOf(document, from.id).map(async (to) => {
+          const { decision, reason } = judge(document, directory, type, found, tasks, from, to, who, undefined, await executionTypeFor(live.project, document, type, found, from, to));
           const full = decision === "ALLOW" ? overLimit(document, tasks, [], from, to) ?? startRefusal(document, stories, type, found, from, to) : null;
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
           return { to: to.name, ...(full ? { decision: "DENY", reason: full } : { decision, reason }), ...(model && { artifact: { name: model.name, version: model.version, sections: model.sections } }) };
-        }),
+        })),
       };
     },
 
@@ -354,7 +360,8 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const found = find(live, type, item), from = stateOf(document, type, found);
           const to = pick(statesOf(document, type), wanted, "state"), who = pick(directory.actors, actor, "actor");
           const history = (await client.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item, type])).rows;
-          const verdict = judge(document, directory, type, found, tasks, from, to, who, artifact ?? null);
+          const executionType = await executionTypeFor(live.project, document, type, found, from, to);
+          const verdict = judge(document, directory, type, found, tasks, from, to, who, artifact ?? null, executionType);
           const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
             ({ decision, reason, item, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
           const passed = verdict.steps.filter((s) => s.outcome !== "planned") as ExecutionAnswer["steps"];
@@ -376,7 +383,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
             return refusal;
           }
 
-          const done = await perform(client, { id, ctx: live, type, item: found, from, to, author: who.name, key, reason: verdict.reason, passed, artifact, agent });
+          const done = await perform(client, { id, ctx: live, type, item: found, from, to, author: who.name, key, reason: verdict.reason, passed, executionType, artifact, agent });
           if (done.decision !== "ALLOW" || type !== "task") return done;
           // The Task is already moved and journaled: a Story that cannot be promoted now must not turn that into a failure.
           // A Story that cannot be promoted now stays owed: the next move or settlement finds it by sweep.

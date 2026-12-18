@@ -115,6 +115,7 @@ const directory = (agents: string[]): ActorDirectory => ({
     { id: "auditor", name: "Auditor", kind: "person", account: "auditor", permissions: ["read"] },
   ],
   defaults: { story: "owner", task: "gpt", issue: "gpt" },
+  executionDefaults: { Implementation: agents.includes("Claude") ? "claude" : "gpt", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" },
 });
 
 const project = (id: string, name: string, activeVersion: number | null): Project => ({

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, type ArtifactInput } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, ExecutionType, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -267,7 +267,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(status, statusOf("In Progress"));
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
-  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.3.0\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.4.2\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(comment.endsWith("**Own note**\nextra"));
 
   // The text is only in the Connector.
@@ -717,15 +717,15 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
 test("a Task is hydrated from the card, the live state and the latest Execution Packet, and a correction replaces the packet without touching the earlier one", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, move, send } = await governed(pool);
   assert.deepEqual((await use.executions.contract(id)).sections, DEFAULT_WORKFLOW.cardSections);
-  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 10);
+  assert.equal(DEFAULT_WORKFLOW.cardSections.length, 11);
   assert.ok(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.sections.includes("Execution context"));
   tables.tasks[0].description = "**Purpose**\nStable card text";
   assert.equal((await use.executions.context(id, { item: 1 })).executionPacket, null);
   const first = await move(1, "In Progress");
   const context = await use.executions.context(id, { item: 1 });
-  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 10]);
+  assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 11]);
   assert.equal(context.executionPacket?.artifact, first.artifact?.id);
-  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.3\.0/);
+  assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.4\.2/);
   assert.match(context.executionPacket!.text, /\*\*Execution context\*\*\ntext of Execution context/);
   // A move that is not a round start does not replace the packet; a correction does, as a new artifact.
   await move(1, "Validation");
@@ -739,7 +739,7 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
   // The agent needs no more than the pointer: the MCP tool answers from (project, item).
   const call = await mcpCaller(use, "Claude");
   assert.equal((await call("nomos_get_task_context", { project_id: id, item: 1 })).executionPacket.round, 2);
-  assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Purpose");
+  assert.equal((await call("nomos_get_card_contract", { project_id: id })).sections[0], "Execution Type");
 }));
 
 test("Request: the recipient is chosen by the requester, the card returns to whoever asked, in both directions", needsDatabase, () => withDatabase(async (pool) => {
@@ -803,8 +803,8 @@ test("the inbox failing never undoes the move", needsDatabase, () => withDatabas
 
 /** The template maps every actor to one Connector account; the Connector assigns work per account, so a test that routes by actor gives each agent its own. */
 async function ownAccounts(use: Awaited<ReturnType<typeof governed>>["use"], id: string, tables: Awaited<ReturnType<typeof governed>>["tables"]) {
-  const { revision, actors, defaults } = await use.actors.get(id);
-  await use.actors.save(id, { actors: actors.map((a) => (a.id === "claude" || a.id === "gpt" ? { ...a, account: a.id } : a)), defaults }, revision, "test");
+  const { revision, actors, defaults, executionDefaults } = await use.actors.get(id);
+  await use.actors.save(id, { actors: actors.map((a) => (a.id === "claude" || a.id === "gpt" ? { ...a, account: a.id } : a)), defaults, executionDefaults }, revision, "test");
   tables.users.push({ id: 8, username: "claude", project: tables.projects[0].id }, { id: 9, username: "gpt", project: tables.projects[0].id });
 }
 
@@ -869,3 +869,32 @@ test("the work assigned to an actor is found again from the Connector even when 
   assert.deepEqual((await use.executions.assigned(id, claude.id)).map((n) => n.itemRef), [1]);
   void status;
 }));
+
+/** What a Task card says: its sections and, for a card of the new contract, its Execution Type. */
+const card = (type?: string) => ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((s) => `**${s}**\nx`).join("\n\n").replace(/^/, type ? `**Execution Type**\n${type}\n\n` : "");
+
+test("the project default actor of a Task follows the Execution Type of its card, and a card without one follows the Task default", needsDatabase, async () => {
+  /** Who #1 is handed to when it starts, after the project was set up by `setup`. */
+  const startedBy = async (description: string | undefined, setup: (use: Awaited<ReturnType<typeof governed>>["use"], id: string) => Promise<void> = async () => {}) => {
+    let got: string[] = [];
+    await withDatabase(async (pool) => {
+    const { id, use, tables } = await governed(pool);
+    await ownAccounts(use, id, tables);
+    await setup(use, id);
+    tables.tasks[0].description = description;
+    await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "start");
+    got = [tables.users.find((u) => u.id === Number(tables.tasks[0].assigned_to))?.username as string];
+    });
+    return got;
+  };
+  const expected = { Implementation: "claude", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" };
+  for (const type of ExecutionType.options) assert.deepEqual(await startedBy(card(type)), [expected[type]], type);
+  const change = (patch: object, defaults?: object) => async (use: Awaited<ReturnType<typeof governed>>["use"], id: string) => {
+    const now = await use.actors.get(id);
+    await use.actors.save(id, { ...now, defaults: { ...now.defaults, ...defaults }, executionDefaults: { ...now.executionDefaults, ...patch } }, now.revision, "test");
+  };
+  assert.deepEqual(await startedBy(card("Operation"), change({ Operation: "claude" })), ["claude"], "a changed mapping is honoured");
+  assert.deepEqual(await startedBy(card(), change({}, { task: "gpt" })), ["gpt"], "an old card takes the Task default");
+  assert.deepEqual(await startedBy(card("Implementation"), change({}, { task: "gpt" })), ["claude"], "the type wins over the Task default");
+  assert.deepEqual(await startedBy(card("Implementation"), change({ Implementation: null }, { task: "gpt" })), ["gpt"], "a type with nobody takes the Task default");
+});

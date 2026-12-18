@@ -99,3 +99,12 @@ test("actor × transition: with Actor Required only the named actor takes each e
     assert.deepEqual(allowed, [only[id] ?? "owner"], id);
   }
 });
+
+test("a new project starts with the Execution Type actors of the template, and a type left out starts with the default actor", () => {
+  assert.deepEqual(templateDirectory(DEFAULT_TEMPLATE, "owner").executionDefaults, { Implementation: "claude", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" });
+  const older: Partial<ProjectTemplate> = { ...DEFAULT_TEMPLATE };
+  delete older.executionDefaults;
+  assert.deepEqual(Object.values(templateDirectory(ProjectTemplate.parse(older), "owner").executionDefaults), ["claude", "claude", "claude", "claude"]);
+  assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Operation: "ghost" } }).success, false);
+  assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Validation: "gpt" } }).success, false);
+});

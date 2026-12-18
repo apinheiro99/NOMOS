@@ -1755,7 +1755,7 @@ NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico
 | estado/ordem atual de Task/Story/Sprint e configuração viva materializada no projeto do Connector | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
 | definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, Card Contract, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
 | binding Workflow State → status/atributo real do Connector para um projeto | `ConnectorBindingVersion` no NOMOS server/PostgreSQL | Workflow State como `status_id`, preset, client cache |
-| atores/permissões/default actor do projeto | diretório de atores do projeto no NOMOS server/PostgreSQL | WorkflowDocument, client, Connector como policy |
+| atores/permissões/default actor do projeto (por tipo de item e, para Task, por Execution Type: Implementation, Investigation, Documentation, Operation) | diretório de atores do projeto no NOMOS server/PostgreSQL (`defaults`, `executionDefaults`) | WorkflowDocument, client, Connector como policy; a Task declara o tipo na seção `Execution Type` do card (`task-description` 1.1.0) |
 | defaults de nascimento não governados por Workflow (módulos, Epic/Issue attrs etc.) | Project Provisioning Preset versionado no NOMOS | WorkflowDocument, Connector live state |
 | identidade Git, branches, commits, refs | repositório Git | PostgreSQL NOMOS, client cache |
 | catálogo/versionamento de código das Pills/capabilities | código/release NOMOS | config de projeto |

@@ -5,11 +5,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 /** The sections of a Task description, each with a line of text: a Task cannot be created without them. */
-const TASK_DESCRIPTION = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((name) => `**${name}**\nE2E.`).join("\n\n");
+const TASK_DESCRIPTION = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"].map((name) => `**${name}**\n${name === "Execution Type" ? "Implementation" : "E2E."}`).join("\n\n");
 
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
-type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null> };
+type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null>; executionDefaults: Record<string, string | null> };
 type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; connectorStatus: string | null }[] } };
 type Task = { id: number; ref: number; version: number; status: number };
 const clients: Client[] = [], created: { id: string }[] = [];
@@ -96,7 +96,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
   await t.test("Claude saves the actors with one more person and reads them back", async () => {
     const dir = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
     const actors = [...dir.actors, { id: "e2e", name: "E2E reviewer", kind: "person", account: "e2e", permissions: ["read"] }];
-    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: dir.revision, actors, defaults: dir.defaults });
+    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: dir.revision, actors, defaults: dir.defaults, executionDefaults: dir.executionDefaults });
     const back = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
     assert.deepEqual([back.revision, back.actors.map((a) => a.name)], [dir.revision + 1, actors.map((a) => a.name)]);
   });
@@ -104,7 +104,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
   await t.test("GPT, without the administrator permission, is refused and the actors do not change", async () => {
     const before = await ok<Directory>(gpt, "nomos_list_actors", { project_id: project.id });
     await refused(gpt, "nomos_activate_workflow", { project_id: project.id, version: 2, revision: 1, idempotency_key: `e2e-${number}-gpt` }, "permission-denied");
-    await refused(gpt, "nomos_save_actors", { project_id: project.id, revision: before.revision, actors: before.actors, defaults: before.defaults }, "permission-denied");
+    await refused(gpt, "nomos_save_actors", { project_id: project.id, revision: before.revision, actors: before.actors, defaults: before.defaults, executionDefaults: before.executionDefaults }, "permission-denied");
     assert.equal((await ok<Directory>(gpt, "nomos_list_actors", { project_id: project.id })).revision, before.revision);
   });
 
@@ -199,6 +199,54 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
       }
     }
     assert.deepEqual(await flow(), workflow);
+  });
+
+  await t.test("each Execution Type starts its Task with the actor the project configured for it, a bad classification never reaches Taiga, and removing an actor leaves no default pointing at it", async () => {
+    const TYPES = ["Implementation", "Investigation", "Documentation", "Operation"] as const;
+    // No limit of active Tasks here: four Tasks start, and the limit is not what is being proved.
+    const draft = await ok<Version>(claudeCall, "nomos_get_workflow", { project_id: project.id, version: 4 });
+    const open = await ok<Version>(claudeCall, "nomos_save_draft", { project_id: project.id, version: 4, revision: draft.revision, document: { ...draft.document, settings: { ...draft.document.settings, maxActiveTasks: null } } });
+    await ok(claudeCall, "nomos_activate_workflow", { project_id: project.id, version: 4, revision: open.revision, idempotency_key: `e2e-${number}-v4` });
+
+    // The mapping is the opposite of the seed, so a route that read a name or a fixed actor would be caught.
+    const dir = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    const [first, second] = [dir.actors.find((a) => a.id === "gpt")!, dir.actors.find((a) => a.id === "claude")!];
+    const wanted: Record<string, Actor> = { Implementation: first, Investigation: second, Documentation: first, Operation: second };
+    const executionDefaults = Object.fromEntries(TYPES.map((type) => [type, wanted[type].id]));
+    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: dir.revision, actors: dir.actors, defaults: dir.defaults, executionDefaults });
+    const saved = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    assert.deepEqual(saved.executionDefaults, executionDefaults);
+    assert.deepEqual(saved.defaults, dir.defaults, "the defaults of Story and Issue did not change");
+
+    const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
+    for (const type of TYPES) {
+      const card = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${type}`, description: TASK_DESCRIPTION.replace("**Execution Type**\nImplementation", `**Execution Type**\n${type}`), assigned_to: me.id });
+      const asked = (await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(claudeCall, "nomos_get_transitions", { project_id: project.id, item: card.ref, actor: "Claude" })).transitions.find((x) => x.to === "In Progress")!.artifact!;
+      const moved = await ok<{ decision: string; steps: { name: string; detail: string }[] }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: card.ref, to: "In Progress", idempotency_key: `e2e-${number}-type-${type}`, artifact: { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) } });
+      assert.equal(moved.decision, "ALLOW", type);
+      assert.equal(moved.steps.find((s) => s.name === "Assign Actor")?.detail, `Assigned to ${wanted[type].name}.`, type);
+    }
+
+    // A classification that is missing, outside the four, or twice never creates the Task.
+    const before = (await ok<unknown[] | { results: unknown[] }>(claudeCall, "taiga_tasks_list", { project: taiga }));
+    for (const description of [
+      TASK_DESCRIPTION.replace("**Execution Type**\nImplementation\n\n", ""),
+      TASK_DESCRIPTION.replace("Implementation", "Validation"),
+      TASK_DESCRIPTION.replace("Implementation", "Implementation or Operation"),
+      `${TASK_DESCRIPTION}\n\n**Execution Type**\nOperation`,
+    ]) assert.equal((await claudeCall("taiga_tasks_create", { project: taiga, subject: `E2E ${number} bad type`, description })).isError, true);
+    assert.deepEqual(await ok<unknown[] | { results: unknown[] }>(claudeCall, "taiga_tasks_list", { project: taiga }), before);
+
+    // An actor that an Execution Type still points at cannot be removed; once the mapping is cleared it can.
+    const now = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    const target = now.actors.find((a) => a.id === "e2e")!;
+    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: now.revision, actors: now.actors, defaults: now.defaults, executionDefaults: { ...now.executionDefaults, Operation: target.id } });
+    const pointed = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    const without = pointed.actors.filter((a) => a.id !== target.id);
+    await refused(claudeCall, "nomos_save_actors", { project_id: project.id, revision: pointed.revision, actors: without, defaults: pointed.defaults, executionDefaults: pointed.executionDefaults }, "invalid-actor-directory");
+    await ok(claudeCall, "nomos_save_actors", { project_id: project.id, revision: pointed.revision, actors: without, defaults: pointed.defaults, executionDefaults: { ...pointed.executionDefaults, Operation: null } });
+    const cleaned = await ok<Directory>(claudeCall, "nomos_list_actors", { project_id: project.id });
+    assert.ok(!cleaned.actors.some((a) => a.id === target.id) && !Object.values(cleaned.executionDefaults).includes(target.id));
   });
 
   await t.test("a move the workflow does not have is denied, and the status cannot be changed around it", async () => {

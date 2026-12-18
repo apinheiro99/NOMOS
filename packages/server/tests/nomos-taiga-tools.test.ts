@@ -229,9 +229,9 @@ test("a list that fits one page answers the plain rows, a cut one says has_more 
   await client.close();
 });
 
-const TASK = ["Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const TASK = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
 const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"];
-const FULL = (purpose = "Text.", sections = TASK) => sections.map((s, i) => `**${s}**\n${i === 0 ? purpose : "Text."}`).join("\n\n");
+const FULL = (purpose = "Text.", sections = TASK) => sections.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : s === sections.find((x) => x !== "Execution Type") ? purpose : "Text."}`).join("\n\n");
 const writes = (fake) => fake.calls.filter(([method]) => method !== "GET");
 
 test("task descriptions keep their Task refs resolved before Taiga persistence", async () => {
@@ -338,7 +338,7 @@ test("the built shared module carries the description contracts and the bootstra
   const files = await import("../../shared/dist/templates.gen.js");
   assert.deepEqual(shared.descriptionContract("task"), TASK);
   assert.deepEqual(shared.descriptionContract("story"), STORY);
-  for (const name of ["task-description-v1.0.0.md", "story-description-v1.0.0.md", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
+  for (const name of ["task-description-v1.0.0.md", "task-description-v1.1.0.md", "story-description-v1.0.0.md", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
   assert.deepEqual(shared.DEFAULT_WORKFLOW.cardSections, TASK);
   assert.equal(shared.descriptionProblem("task", FULL()), null);
 });

@@ -1,6 +1,6 @@
 import { artifactProblem, recipientOf, type ArtifactInput, type ArtifactModel } from "./artifacts.ts";
 import { DEFAULT_ACTOR, findPill } from "./pills.ts";
-import type { ActorDirectory, ItemType } from "./project.ts";
+import { defaultActorId, type ActorDirectory, type ExecutionType, type ItemType } from "./project.ts";
 import type { Transition, WorkflowDocument } from "./workflow.ts";
 
 export type SimulationInput = {
@@ -11,6 +11,8 @@ export type SimulationInput = {
   /** Who asks. */
   actorId: string;
   itemType: ItemType;
+  /** The Execution Type of the Task, when it has one. Only the default actor depends on it. */
+  executionType?: ExecutionType | null;
   ownerId: string | null;
   /** Numbers of the Tasks of a Story that are not in a final State. Left out when it is not known: the guard Tasks Closed then only says what it will need. */
   openTasks?: readonly number[];
@@ -50,7 +52,7 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
       if (input.ownerId === null) return deny(pill.name, "The work item has no owner. Assign one and try again.");
       steps.push({ name: pill.name, outcome: "pass", detail: `Owner: ${actorName(input.ownerId) ?? input.ownerId}.` });
     } else if (pill?.id === "actor-required") {
-      const id = use.params.actor === DEFAULT_ACTOR ? directory.defaults[input.itemType] : use.params.actor;
+      const id = use.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, input.itemType, input.executionType) : use.params.actor;
       const required = id ? actorName(id) : undefined;
       if (!required) return deny(pill.name, "The actor this Transition asks for does not belong to this project.");
       if (id !== input.actorId) return deny(pill.name, `Only ${required} can take ${label}.`);
@@ -90,7 +92,7 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
       continue;
     }
     if (pill?.id !== "assign-actor") return deny(pill?.name ?? use.pill, `Unknown Effect ${use.pill} v${use.version}.`);
-    const id = use.params.actor === DEFAULT_ACTOR ? directory.defaults[input.itemType] : use.params.actor;
+    const id = use.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, input.itemType, input.executionType) : use.params.actor;
     const assignee = id ? actorName(id) : undefined;
     if (!assignee) return deny(pill.name, use.params.actor === DEFAULT_ACTOR ? `The project has no default actor for a ${input.itemType}.` : "The actor to assign does not belong to this project.");
     steps.push({ name: pill.name, outcome: "planned", detail: `Would assign to ${assignee}.` });

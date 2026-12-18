@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Actor, ItemType, Permission, type ActorDirectory, type Project } from "@nomos/shared";
+import { Actor, ExecutionType, ItemType, Permission, type ActorDirectory, type Project } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
@@ -13,6 +13,12 @@ const PERMISSION = {
   execute: "Execute: ask for governed moves",
   administrator: "Administrator: change actors, change and activate workflows",
 } as const satisfies Record<Permission, string>;
+const EXECUTION = {
+  Implementation: "code and tests",
+  Investigation: "research, audit or design",
+  Documentation: "writes documents",
+  Operation: "runs, deploys or configures",
+} as const satisfies Record<ExecutionType, string>;
 const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<ItemType, string>;
 
 export function Actors({ project }: { project: Project }) {
@@ -48,7 +54,10 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const remove = (id: string) => {
     const without = (value: string | null) => (value === id ? null : value);
     const { story, task, issue } = directory.defaults;
-    save.mutate({ ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue) } });
+    save.mutate({
+      ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue) },
+      executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, without(directory.executionDefaults[t])])) as ActorDirectory["executionDefaults"],
+    });
   };
 
   return (
@@ -65,13 +74,24 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
           ))}
         </ul>
       </Panel>
-      <Panel title="Default actor by type of item">
+      <Panel title="Default actor by type of item and Execution Type">
         <div className="stack">
           <p className="muted">Used by Assign Actor when it is set to the project default.</p>
           <div className="grid">
             {ItemType.options.map((type) => (
               <Field key={type} label={ITEM[type]}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
+                  <option value="">Nobody</option>
+                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              )}</Field>
+            ))}
+          </div>
+          <p className="muted">A Task takes the actor of its Execution Type. Nobody here: it takes the actor of Tasks above.</p>
+          <div className="grid">
+            {ExecutionType.options.map((type) => (
+              <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
+                <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
                   {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
