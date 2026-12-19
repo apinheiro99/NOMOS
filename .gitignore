@@ -8,6 +8,3 @@ ci-summary/
 .npm/
 test-results/
 playwright-report/
-
-# Local-only research notes (not mirrored to GitHub)
-/docs/external-tools-evaluation.local.md
