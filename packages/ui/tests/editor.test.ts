@@ -122,3 +122,11 @@ test("artifact edits are undo steps", () => {
   assert.equal(editorReducer(history, { type: "undo" }).present, withTemplates.present);
   assert.equal(editorReducer(editorReducer(withTemplates, { type: "undo" }), { type: "redo" }).present, withTemplates.present);
 });
+
+test("field rules follow the sections: a removed one loses its rule, a new one is born required", () => {
+  const rule = { requirement: "optional" as const, instructions: "Say it." };
+  const start = applyEdit(withTemplates.present, { type: "update-artifact", id: "t1", patch: { sections: ["Goal", "Risks"], fieldRules: { Goal: rule, Risks: rule } } });
+  const next = applyEdit(start, { type: "update-artifact", id: "t1", patch: { sections: ["Goal", "Proof"] } });
+  assert.deepEqual(next.artifacts[0].fieldRules, { Goal: rule, Proof: { requirement: "required", instructions: "Write Proof." } });
+  assert.equal(applyEdit(withTemplates.present, { type: "update-artifact", id: "t1", patch: { sections: ["Goal"] } }).artifacts[0].fieldRules, undefined);
+});

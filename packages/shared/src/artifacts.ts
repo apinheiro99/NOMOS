@@ -11,6 +11,10 @@ const Name = z.string().trim().min(1, "Give it a name").max(60).regex(/^[^\n*]+$
 export const CARD_SECTIONS = TEMPLATE_CATALOG.find((t) => t.type === "description" && t.id === "task-description" && t.version === "1.0.0")!.sections;
 export const CardSections = z.array(Name).min(1, "A card needs at least one section").refine(unique, "Two card sections have the same name");
 
+/** What the version in force says about one section: what the author reads, and the only part of it a machine can check. */
+export const FieldRule = z.object({ requirement: z.enum(["required", "required_allow_none", "optional"]), instructions: z.string().trim().min(1, "A field rule needs instructions") });
+export type FieldRule = z.infer<typeof FieldRule>;
+
 export const ArtifactModel = z.object({
   id: z.string().min(1),
   name: Name,
@@ -20,6 +24,8 @@ export const ArtifactModel = z.object({
   /** Models it answers, by id. The ones written last in the open round are named in its header. */
   answers: z.array(z.string()),
   sections: z.array(Name).min(1, "An artifact needs at least one section").refine(unique, "Two sections have the same name"),
+  /** By exact section name; activation asks for one for every section. Versions saved before it have none: every section is then asked for, and None is accepted. */
+  fieldRules: z.record(Name, FieldRule).optional(),
 });
 export type ArtifactModel = z.infer<typeof ArtifactModel>;
 
@@ -29,7 +35,7 @@ export const ArtifactModels = z.array(ArtifactModel).refine((list) => unique(lis
 export const ArtifactInput = z.object({
   model: z.string().trim().min(1).max(60).describe("The AI model you are, for example claude-opus-5-5"),
   effort: z.string().trim().min(1).max(30).describe("Your reasoning effort, for example High"),
-  sections: z.record(Name, z.string()).describe("Text of each section, by its exact name. Write None where there is nothing to say Send only the sections of the model: any other is refused"),
+  sections: z.record(Name, z.string()).describe("Text of each section, by its exact name. Follow the fieldRules of the model: None only where a section allows it, and an optional section may be left out. Without fieldRules, write None where there is nothing to say. Send only the sections of the model: any other is refused"),
 });
 export type ArtifactInput = z.infer<typeof ArtifactInput>;
 
@@ -45,14 +51,21 @@ export function recipientOf<A extends { id: string; name: string }>(actors: read
   return text ? actors.find((a) => a.id.toLowerCase() === text || a.name.toLowerCase() === text) : undefined;
 }
 
-/** Null when the text has every section the model asks for, and no other. */
+const requirementOf = (model: ArtifactModel, section: string) => model.fieldRules?.[section]?.requirement ?? "required";
+
+/** Null when the text has every section the model asks for, as its rules ask, and no other. */
 export function artifactProblem(model: ArtifactModel, input: ArtifactInput | null): string | null {
   const title = `${model.name} ${model.version}`;
-  if (!input) return `This move needs the artifact ${title}, with model, effort and the sections: ${model.sections.join(", ")}.`;
-  const missing = model.sections.filter((s) => !input.sections[s]?.trim());
-  if (missing.length > 0) return `The artifact ${title} misses: ${missing.join(", ")}.`;
-  const unknown = Object.keys(input.sections).filter((s) => !model.sections.includes(s));
-  return unknown.length === 0 ? null : `The artifact ${title} does not have: ${unknown.join(", ")}.`;
+  if (!input) return `This move needs the artifact ${title}, with model, effort and the sections: ${model.sections.map((s) => (requirementOf(model, s) === "optional" ? `${s} (optional)` : s)).join(", ")}.`;
+  const text = (s: string) => input.sections[s]?.trim();
+  const problems: [string, string[]][] = [
+    ["misses", model.sections.filter((s) => requirementOf(model, s) !== "optional" && !text(s))],
+    ["has a blank optional section, leave it out", model.sections.filter((s) => requirementOf(model, s) === "optional" && input.sections[s] !== undefined && !text(s))],
+    ["has sections that cannot be None", model.sections.filter((s) => model.fieldRules?.[s]?.requirement === "required" && text(s)?.toLowerCase() === "none")],
+    ["does not have", Object.keys(input.sections).filter((s) => !model.sections.includes(s))],
+  ];
+  const found = problems.find(([, sections]) => sections.length > 0);
+  return found ? `The artifact ${title} ${found[0]}: ${found[1].join(", ")}.` : null;
 }
 
 /** The text that goes to the item, and how the next artifacts will refer to it. A system artifact has no model or effort: NOMOS claims none for a deterministic fact. `written` are the ones the item already has, oldest first. */
@@ -65,7 +78,7 @@ export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "
     ...answered.map((w) => `${w.name}: ${w.id}`),
   ];
   return {
-    text: [header.join("\n"), ...model.sections.map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
+    text: [header.join("\n"), ...model.sections.filter((s) => input.sections[s]?.trim()).map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
     artifact: { id: move.id, modelId: model.id, name: model.name, round, ...(move.authorId && { author: move.authorId }), ...(move.recipient && { recipient: move.recipient }) },
   };
 }

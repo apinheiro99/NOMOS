@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ArtifactInput, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artifactProblem, simulate, templateDirectory, validateWorkflow, writeArtifact, type ArtifactModel, type WrittenArtifact } from "../src/index.ts";
+import { ArtifactInput, ArtifactModel, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artifactProblem, simulate, templateDirectory, validateWorkflow, writeArtifact, type WrittenArtifact } from "../src/index.ts";
 
 const model = (id: string, patch: Partial<ArtifactModel> = {}): ArtifactModel => ({ id, name: id.toUpperCase(), version: "1.0.0", startsRound: false, answers: [], sections: ["One", "Two"], ...patch });
 const input = (sections: Record<string, string>) => ({ model: "m", effort: "High", sections });
@@ -26,6 +26,39 @@ test("rejects extra handcrafted section, blank or not, in any artifact model", (
 test("the writer keeps the order of the model and writes only its sections", () => {
   const { text } = writeArtifact(model("a"), input({ Extra: "z", Two: "y", One: "x" }), move());
   assert.deepEqual(text.split("\n\n").slice(1), ["**One**\nx", "**Two**\ny"]);
+});
+
+const rule = (requirement: "required" | "required_allow_none" | "optional") => ({ requirement, instructions: `${requirement} text` });
+const ruled = model("r", { sections: ["A", "B", "C"], fieldRules: { A: rule("required"), B: rule("required_allow_none"), C: rule("optional") } });
+
+test("a model with field rules refuses None where required, lets it where allowed, and lets an optional section be absent", () => {
+  assert.equal(artifactProblem(ruled, input({ A: "x", B: "None" })), null);
+  assert.equal(artifactProblem(ruled, input({ A: "x", B: "y", C: "None" })), null);
+  for (const none of ["None", " none "]) assert.match(artifactProblem(ruled, input({ A: none, B: "y" }))!, /cannot be None: A\./);
+  for (const B of [undefined, " "]) assert.match(artifactProblem(ruled, input({ A: "x", ...(B !== undefined && { B }) }))!, /misses: B\./);
+  assert.match(artifactProblem(ruled, input({ A: "x", B: "y", C: " " }))!, /blank optional section.*: C\./);
+  assert.match(artifactProblem(ruled, input({ A: "x", B: "y", X: "z" }))!, /does not have: X\./);
+  assert.match(artifactProblem(ruled, null)!, /sections: A, B, C \(optional\)\./);
+});
+
+test("an absent optional section is not written, and the order of the model stays", () => {
+  const { text } = writeArtifact(ruled, input({ B: "None", A: "x" }), move());
+  assert.deepEqual(text.split("\n\n").slice(1), ["**A**\nx", "**B**\nNone"]);
+});
+
+test("a model without field rules, as the versions saved before them, keeps accepting None", () => {
+  assert.equal(artifactProblem(model("a"), input({ One: "None", Two: "none" })), null);
+});
+
+test("activation refuses field rules that do not name exactly the sections, and the schema refuses a bad rule", () => {
+  const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
+  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
+  const check = (fieldRules: ArtifactModel["fieldRules"]) => validateWorkflow({ ...DEFAULT_WORKFLOW, artifacts: [...DEFAULT_WORKFLOW.artifacts, model("z", { fieldRules })] }, context).filter((i) => i.code === "artifact-rules");
+  assert.equal(check({ One: rule("required"), Two: rule("optional") }).length, 0);
+  assert.equal(check(undefined).length, 0);
+  assert.match(check({ One: rule("required") })[0].message, /Z 1\.0\.0.*Two/);
+  assert.match(check({ One: rule("required"), Two: rule("required"), Three: rule("required") })[0].message, /Three/);
+  for (const bad of [{ requirement: "maybe", instructions: "x" }, { requirement: "required", instructions: " " }]) assert.equal(ArtifactModel.safeParse({ ...model("a"), fieldRules: { One: bad, Two: bad } }).success, false);
 });
 
 test("the text carries the move, the author and the round; the next ones answer the last of the open round", () => {

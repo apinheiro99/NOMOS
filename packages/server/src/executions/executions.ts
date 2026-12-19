@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -34,6 +34,9 @@ const openTasksOf = (document: WorkflowDocument, tasks: ConnectorTask[], story: 
   tasks.filter((t) => t.story === story.id && !statesOf(document, "task").some((s) => s.terminal && s.connectorStatus === t.status)).map((t) => t.ref);
 
 /** Moves work items in the Connector under the active workflow. Everything that decides is read again under the project lock. */
+/** What the version in force asks of the author. */
+const asked = ({ name, version, sections, fieldRules }: ArtifactModel) => ({ name, version, sections, fieldRules });
+
 export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors, notifications }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
   async function load(projectId: string) {
     const project = await projects.get(projectId);
@@ -315,7 +318,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const { decision, reason } = judge(document, directory, type, found, tasks, from, to, who, undefined, await executionTypeFor(live.project, document, type, found, from, to));
           const full = decision === "ALLOW" ? overLimit(document, tasks, [], from, to) ?? startRefusal(document, stories, type, found, from, to) : null;
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
-          return { to: to.name, ...(full ? { decision: "DENY", reason: full } : { decision, reason }), ...(model && { artifact: { name: model.name, version: model.version, sections: model.sections } }) };
+          return { to: to.name, ...(full ? { decision: "DENY", reason: full } : { decision, reason }), ...(model && { artifact: asked(model) }) };
         })),
       };
     },
@@ -340,6 +343,10 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       return {
         item, subject: task.subject, state: state.name, owner: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.name ?? task.owner, version: task.version, workflowVersion: number,
         card: { sections: document.cardSections, description },
+        artifacts: destinationsOf(document, state.id).flatMap((to) => {
+          const model = requiredArtifact(document, document.transitions.find((t) => t.from === state.id && t.to === to.id)!);
+          return model ? [{ to: to.name, ...asked(model) }] : [];
+        }),
         executionPacket: starts && text ? { artifact: starts.id, name: starts.name, round: starts.round, text } : null,
       };
     },

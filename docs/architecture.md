@@ -1459,6 +1459,8 @@ O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi
 
 `templates/` é a única fonte escrita dos contratos de seções (artifacts e descrições, identificados por `id` + `version` do frontmatter; o nome do arquivo é rótulo) (Markdown). As sementes de bootstrap `default-project-v1.0.0.json` e `default-workflow-v1.0.0.json` ficam em `defaults/`, separadas do conteúdo, com os mesmos bytes. `scripts/generate-templates.ts` lê as duas pastas, roda no build do `@nomos/shared`, recusa arquivo inválido ou ausente e gera o módulo que servidor e UI importam: não há leitura de filesystem em runtime. O banco continua dono do que já foi gravado; o editor apenas copia um template para o draft. Commit/init/merge são mensagens operacionais e ficam fora do catálogo.
 
+As regras de cada seção (`fieldRules`: `requirement` e `instructions`) são parte do `ArtifactModel` dentro da `WorkflowVersion`: a semente as copia do template e, em runtime, só a versão em vigor manda (execução, `nomos_get_transitions` e `nomos_get_task_context`). Mudar uma regra é criar e ativar outra versão. A ativação exige uma regra por seção. Versões anteriores, sem `fieldRules`, continuam exigindo todas as seções e aceitando `None`. O editor ainda não edita regras: seção nova nasce `required`, seção removida perde a regra.
+
 ### 14.0 Um único modelo de Workflow e o Workflow padrão
 
 **Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.

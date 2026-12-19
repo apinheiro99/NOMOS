@@ -51,6 +51,12 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     }
   }
 
+  for (const a of doc.artifacts) {
+    if (!a.fieldRules) continue;
+    const missing = a.sections.filter((s) => !Object.hasOwn(a.fieldRules!, s)), extra = Object.keys(a.fieldRules).filter((s) => !a.sections.includes(s));
+    if (missing.length + extra.length > 0) report("error", "artifact-rules", `The field rules of ${a.name} ${a.version} do not match its sections: ${[...missing.map((s) => `${s} has no rule`), ...extra.map((s) => `${s} is not a section`)].join(", ")}.`);
+  }
+
   const pairs = new Set<string>();
   for (const t of doc.transitions) {
     const target: Target = { type: "transition", id: t.id };

@@ -73,6 +73,28 @@ test("a move is written once, and what the workflow forbids is never written", n
   await assert.rejects(move(99, "Done"), { code: "item-not-found" });
 }));
 
+test("the rules of an artifact are those of the version in force, and changing them changes the next move", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, patches, send } = await governed(pool);
+  const none: ArtifactInput = { ...BLUEPRINT, sections: { ...BLUEPRINT.sections, "Risks / traps": "None" } };
+  const asked = async () => (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")!.artifact!;
+  const packet = async () => (await use.executions.context(id, { item: 1 })).artifacts.find((a) => a.to === "In Progress")!;
+  const first = await use.workflows.get(id);
+  assert.equal((await asked()).fieldRules?.["Risks / traps"].requirement, "required_allow_none");
+
+  const artifacts = first.document.artifacts.map((a) => (a.id === "implementation-blueprint" ? { ...a, fieldRules: { ...a.fieldRules!, "Risks / traps": { requirement: "required" as const, instructions: "Name one risk." } } } : a));
+  const draft = await use.workflows.createDraft(id, { ...first.document, artifacts }, 1, "test");
+  await use.activations.activate(id, draft.number, draft.revision, "rules", "test");
+
+  for (const got of [await asked(), await packet()]) assert.deepEqual(got.fieldRules?.["Risks / traps"], { requirement: "required", instructions: "Name one risk." });
+  const refused = await send(1, "In Progress", "none", none);
+  assert.equal(refused.decision, "DENY");
+  assert.match(refused.reason, /cannot be None: Risks \/ traps/);
+  assert.deepEqual([state.writes, patches.length], [0, 0]);
+  assert.equal((await send(1, "In Progress", "valid", BLUEPRINT)).decision, "ALLOW");
+  assert.deepEqual((await pool.query("SELECT workflow_version AS v FROM transition_executions WHERE idempotency_key = 'valid'")).rows, [{ v: draft.number }]);
+  assert.deepEqual((await use.workflows.get(id, 1)).document, first.document);
+}));
+
 test("two moves at once never pass the limit", needsDatabase, () => withDatabase(async (pool) => {
   const { tables, status, move } = await governed(pool);
   const results = await Promise.allSettled([move(1, "In Progress"), move(2, "In Progress")]);
@@ -248,7 +270,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   const { id, use, state, stateOf, status: statusOf, open, send, patches } = await governed(pool);
   const shown = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions;
   const model = DEFAULT_WORKFLOW.artifacts[0];
-  assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections } });
+  assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections, fieldRules: model.fieldRules } });
   assert.equal(shown.find((t) => t.to === "Cancelled")?.artifact, undefined);
 
   const none = await send(1, "In Progress", "none");

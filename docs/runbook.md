@@ -95,3 +95,13 @@ Editar somente em `templates/` (Markdown) e `defaults/` (sementes JSON de bootst
 Create de Task/Story exige descrição no contrato de `templates/`; update valida só quando envia `description`. Recusado: seção faltando, extra, repetida, fora de ordem, vazia ou título sem negrito (nada é reparado). Bulk create de Task/Story não existe: use o create unitário. Erros listam o que corrigir.
 
 Verificação ponta a ponta (staging): `npm run test:staging` roda `tests/staging/mcp.ts`, que cria o próprio projeto de teste, e o subteste "descriptions follow their contracts" cria e apaga só os cards que ele mesmo criou (Story e Task válidas, releitura igual ao enviado, recusas sem alterar o Taiga, update sem `description` intacto, bulk recusado, workflow igual antes e depois). Local, sem Taiga: `npm test -w @nomos/server` (precisa de `DATABASE_URL`; sem ela os testes de banco são ignorados em silêncio, confira `skipped`). Sem as variáveis de staging o E2E não roda; nunca apontar para o Taiga de produção.
+
+## Dogfooding contínuo dos templates
+
+Todos os templates usados pelo NOMOS participam de melhoria contínua, não apenas Task Description e Implementation Blueprint. O objetivo é entregar contratos generalistas, completos e verificáveis, reduzir descoberta e Requests evitáveis, sem adicionar regras específicas de uma Task.
+
+- GPT lê o template e o WorkflowVersion ativo antes de preparar cada handoff; investiga código, testes, contratos, dados e decisões, consulta RAG e fontes externas quando relevantes, e entrega insumos e plano TDD executáveis.
+- ClaudeCode implementa e prepara In Progress → Validation usando o Execution Handoff de referência `templates/in_progress-validation-v1.2.0.md`; o contrato efetivamente ativo no NOMOS sempre prevalece. Registrar RED, GREEN, REFACTOR, testes finais, evidências e limitações, sem inventar resultados.
+- No próprio card, ao solicitar Validation, Claude registra propostas de melhoria de qualquer template utilizado: lacuna observada, impacto concreto, mudança generalizável sugerida e critérios de aceitação; ou registra ausência de melhoria material.
+- GPT, na Validation, revisa implementação e propostas separadamente. Se houver ganho geral, cria nova versão do template (por exemplo 1.4.2 → 1.4.3), valida e governa sua ativação. Não modificar versões históricas nem adaptar o contrato excessivamente a um único caso.
+- Até a Task #94 tornar o WorkflowVersion ativo a autoridade completa de instruções e requisitos, a revisão de templates é disciplina manual; Markdown privado não substitui os gates do workflow vivo.

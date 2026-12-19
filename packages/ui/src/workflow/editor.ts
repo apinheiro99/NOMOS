@@ -56,6 +56,13 @@ export function artifactReferences(doc: WorkflowDocument, id: string): string[] 
 /** The document with a new artifact list, or the same document when the list would not be valid: the draft never holds what the server refuses. */
 const withArtifacts = (doc: WorkflowDocument, artifacts: ArtifactModel[]) => (artifacts === doc.artifacts || !ArtifactModels.safeParse(artifacts).success ? doc : { ...doc, artifacts });
 
+/** The patch with field rules that name exactly the sections: the editor cannot edit them yet, and activation refuses a mismatch. */
+function followSections(next: ArtifactModel, patch: Partial<ArtifactModel>): Partial<ArtifactModel> {
+  const rules = next.fieldRules;
+  if (!rules || !patch.sections) return patch;
+  return { ...patch, fieldRules: Object.fromEntries(next.sections.map((s) => [s, rules[s] ?? { requirement: "required" as const, instructions: `Write ${s}.` }])) };
+}
+
 /** Applies one edit. An edit that changes nothing returns the very same document, so it never becomes an undo step. */
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
@@ -103,7 +110,7 @@ export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
       return doc.artifacts.some((a) => a.id === edit.id) ? doc : withArtifacts(doc, [...doc.artifacts, { id: edit.id, name: `Artifact ${n}`, version: "1.0.0", startsRound: false, answers: [], sections: ["Summary"] }]);
     }
     case "update-artifact":
-      return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, () => edit.patch));
+      return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, (a) => followSections({ ...a, ...edit.patch }, edit.patch)));
     case "remove-artifact":
       // An artifact in use is never removed behind its users' back.
       return !doc.artifacts.some((a) => a.id === edit.id) || artifactReferences(doc, edit.id).length > 0 ? doc : { ...doc, artifacts: doc.artifacts.filter((a) => a.id !== edit.id) };

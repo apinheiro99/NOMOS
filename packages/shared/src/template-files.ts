@@ -3,7 +3,7 @@
 
 export type TemplateFiles = Record<string, string>;
 export type Requirement = "required" | "required_allow_none" | "optional";
-export type FileTemplate = { type: "artifact" | "description"; id: string; name: string; version: string; sections: string[]; requirements: Requirement[] };
+export type FileTemplate = { type: "artifact" | "description"; id: string; name: string; version: string; sections: string[]; fieldRules: Record<string, { requirement: Requirement; instructions: string }> };
 
 const METADATA = /^([A-Za-z_][\w-]*):[ \t]+(\S.*?)\s*$/;
 const HEADING = /^\*\*([^*]+)\*\*$/;
@@ -35,7 +35,7 @@ function parse(file: string, text: string): FileTemplate | null {
   const body = lines.slice(begin + 1, end);
   const starts = body.flatMap((l, i) => (HEADING.test(l) ? [i] : []));
   if (starts.length === 0 || body.slice(0, starts[0]).some((l) => l.trim())) fail("the contract does not start with a section");
-  const sections: string[] = [], requirements: Requirement[] = [], seen = new Set<string>();
+  const sections: string[] = [], fieldRules: FileTemplate["fieldRules"] = Object.create(null), seen = new Set<string>();
   starts.forEach((start, n) => {
     const name = HEADING.exec(body[start])![1].trim();
     if (!name) fail("a section has no name");
@@ -47,9 +47,9 @@ function parse(file: string, text: string): FileTemplate | null {
     if (seen.has(key)) fail(`section ${name} is repeated`);
     seen.add(key);
     sections.push(name);
-    requirements.push(requirement as Requirement);
+    fieldRules[name] = { requirement: requirement as Requirement, instructions: guidance.join("\n").trim() };
   });
-  return { type: meta.type as FileTemplate["type"], id: meta.id, name: meta.name, version: meta.version, sections, requirements };
+  return { type: meta.type as FileTemplate["type"], id: meta.id, name: meta.name, version: meta.version, sections, fieldRules: { ...fieldRules } };
 }
 
 export function readTemplates(files: TemplateFiles) {
@@ -78,7 +78,10 @@ export function readTemplates(files: TemplateFiles) {
   const { cardContract, artifacts, ...rest } = json("default-workflow-v1.0.0.json");
   const workflow = {
     ...rest,
-    artifacts: artifacts.map((a: { id: string; version: string }) => ({ ...a, sections: find("artifact", a.id, a.version).sections })),
+    artifacts: artifacts.map((a: { id: string; version: string }) => {
+      const { sections, fieldRules } = find("artifact", a.id, a.version);
+      return { ...a, sections, fieldRules };
+    }),
     cardSections: find("description", cardContract.id, cardContract.version).sections,
   };
   return { catalog, project: json("default-project-v1.0.0.json") as unknown, workflow: workflow as unknown };

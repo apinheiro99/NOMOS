@@ -32,18 +32,19 @@ function ArtifactForm({ document, model, onEdit, onClose }: Props & { model: Art
   const [startsRound, setStartsRound] = useState(model.startsRound);
   const [answers, setAnswers] = useState(model.answers);
   const [sections, setSections] = useState(model.sections.join("\n"));
-  const candidate: ArtifactModel = { ...model, name, version, startsRound, answers, sections: sections.split("\n").map((s) => s.trim()).filter(Boolean) };
+  const [fieldRules, setFieldRules] = useState(model.fieldRules);
+  const candidate: ArtifactModel = { ...model, fieldRules, name, version, startsRound, answers, sections: sections.split("\n").map((s) => s.trim()).filter(Boolean) };
   const others = document.artifacts.map((a) => (a.id === model.id ? candidate : a));
   const parsed = ArtifactModels.safeParse(others);
   const issues = parsed.success ? [] : [...new Set(parsed.error.issues.map((i) => i.message))];
   const references = artifactReferences(document, model.id);
-  const apply = () => onEdit({ type: "update-artifact", id: model.id, patch: { name: candidate.name.trim(), version: candidate.version.trim(), startsRound, answers, sections: candidate.sections } });
+  const apply = () => onEdit({ type: "update-artifact", id: model.id, patch: { name: candidate.name.trim(), version: candidate.version.trim(), startsRound, answers, sections: candidate.sections, ...(fieldRules && { fieldRules }) } });
   return (
     <form className="stack pill-card" aria-label={`Artifact ${model.name}`} onSubmit={(e) => { e.preventDefault(); if (parsed.success) apply(); }}>
       <Field label="Copy from a template">{(control) => (
         <select {...control} value="" onChange={(e) => {
           const chosen = ARTIFACT_TEMPLATES[Number(e.target.value)];
-          setName(chosen.name); setVersion(chosen.version); setSections(chosen.sections.join("\n"));
+          setName(chosen.name); setVersion(chosen.version); setSections(chosen.sections.join("\n")); setFieldRules(chosen.fieldRules);
         }}>
           <option value="" disabled>Choose a template</option>
           {ARTIFACT_TEMPLATES.map((t, i) => <option key={`${t.id}@${t.version}`} value={i}>{t.name} {t.version}</option>)}
