@@ -152,7 +152,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     if (model) {
       const { rows: [{ uuid }] } = await client.query<{ uuid: string }>("SELECT uuidv7() AS uuid");
       const authorId = directory.actors.find((a) => a.name === author)?.id;
-      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, authorId, recipient: recipient?.id, written: before });
+      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, authorId, recipient: recipient?.id, workflowVersion: number, written: before });
     }
     const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector, and what it cannot prove a person settles in Audit.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
     const { rows } = await client.query<{ id: string }>(

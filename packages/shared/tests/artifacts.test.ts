@@ -4,7 +4,7 @@ import { ArtifactInput, ArtifactModel, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artif
 
 const model = (id: string, patch: Partial<ArtifactModel> = {}): ArtifactModel => ({ id, name: id.toUpperCase(), version: "1.0.0", startsRound: false, answers: [], sections: ["One", "Two"], ...patch });
 const input = (sections: Record<string, string>) => ({ model: "m", effort: "High", sections });
-const move = (written: WrittenArtifact[] = [], id = "id1") => ({ id, from: "To Do", to: "Done", author: "Claude", written });
+const move = (written: WrittenArtifact[] = [], id = "id1") => ({ id, from: "To Do", to: "Done", author: "Claude", workflowVersion: 3, written });
 
 test("an artifact misses a section only when it is absent or blank", () => {
   const m = model("a");
@@ -64,7 +64,7 @@ test("activation refuses field rules that do not name exactly the sections, and 
 test("the text carries the move, the author and the round; the next ones answer the last of the open round", () => {
   const plan = model("plan", { startsRound: true }), done = model("done", { answers: ["plan"] });
   const first = writeArtifact(plan, input({ One: "a", Two: "b" }), move());
-  assert.match(first.text, /^To Do → Done\nSchema: PLAN 1.0.0\nArtifact: id1\nAuthor: Claude\nModel: m\nEffort: High\nRound: 1\n\n\*\*One\*\*\na/);
+  assert.match(first.text, /^To Do → Done\nSchema: PLAN 1.0.0\nWorkflow version: 3\nArtifact: id1\nAuthor: Claude\nModel: m\nEffort: High\nRound: 1\n\n\*\*One\*\*\na/);
   assert.deepEqual(first.artifact, { id: "id1", modelId: "plan", name: "PLAN", round: 1 });
   const second = writeArtifact(done, input({ One: "a", Two: "b" }), move([first.artifact], "id2"));
   assert.match(second.text, /Round: 1\nPLAN: id1\n/);
@@ -85,4 +85,14 @@ test("the pill Artifact Required asks for its model, and points only to one that
   const broken = { ...document, artifacts: [] };
   const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
   assert.ok(validateWorkflow(broken, context).some((i) => i.code === "artifact-unknown"));
+});
+
+test("the artifact a Transition asks for is the one it points to, whatever the States are called", () => {
+  const other = model("other", { sections: ["Goal"] });
+  const transitions = DEFAULT_WORKFLOW.transitions.map((t) => (t.id === "to-do--in-progress" ? { ...t, guards: t.guards.map((g) => (g.pill === "artifact-required" ? { ...g, params: { artifact: "other" } } : g)) } : t));
+  const changed = { ...DEFAULT_WORKFLOW, artifacts: [...DEFAULT_WORKFLOW.artifacts, other], transitions };
+  const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
+  const ask = (sections: Record<string, string>) => simulate(changed, directory, { stateId: "to-do", toId: "in-progress", ownerId: "claude", actorId: "claude", itemType: "task", artifact: input(sections) });
+  assert.equal(ask(Object.fromEntries(DEFAULT_WORKFLOW.artifacts[0].sections.map((s) => [s, "x"]))).decision, "DENY");
+  assert.equal(ask({ Goal: "x" }).decision, "ALLOW");
 });

@@ -95,6 +95,26 @@ test("the rules of an artifact are those of the version in force, and changing t
   assert.deepEqual((await use.workflows.get(id, 1)).document, first.document);
 }));
 
+test("pointing a Transition to another artifact changes what is advertised, accepted and written", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, patches, send } = await governed(pool);
+  const first = await use.workflows.get(id);
+  const other = { id: "other-plan", name: "Other Plan", version: "2.0.0", startsRound: true, answers: [], sections: ["Goal"] };
+  const transitions = first.document.transitions.map((t) => (t.id === "to-do--in-progress" ? { ...t, guards: t.guards.map((g) => (g.pill === "artifact-required" ? { ...g, params: { artifact: other.id } } : g)) } : t));
+  const draft = await use.workflows.createDraft(id, { ...first.document, artifacts: [...first.document.artifacts, other], transitions }, 1, "test");
+  await use.activations.activate(id, draft.number, draft.revision, "other", "test");
+
+  const shown = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")!.artifact!;
+  const packet = (await use.executions.context(id, { item: 1 })).artifacts.find((a) => a.to === "In Progress")!;
+  for (const got of [shown, packet]) assert.deepEqual([got.name, got.version, got.sections], [other.name, other.version, other.sections]);
+  const old = await send(1, "In Progress", "old", BLUEPRINT);
+  assert.equal(old.decision, "DENY");
+  assert.match(old.reason, /Other Plan 2\.0\.0/);
+  assert.deepEqual([state.writes, patches.length], [0, 0]);
+  const moved = await send(1, "In Progress", "new", { model: "claude-test", effort: "High", sections: { Goal: "g" } });
+  assert.equal(moved.decision, "ALLOW");
+  assert.match(String(patches[0].comment), new RegExp(`Schema: Other Plan 2\\.0\\.0\nWorkflow version: ${draft.number}\n`));
+}));
+
 test("two moves at once never pass the limit", needsDatabase, () => withDatabase(async (pool) => {
   const { tables, status, move } = await governed(pool);
   const results = await Promise.allSettled([move(1, "In Progress"), move(2, "In Progress")]);
@@ -294,7 +314,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   assert.equal(status, statusOf("In Progress"));
   // The receiver of the transition is written in the same PATCH.
   assert.equal((patches[0] as { assigned_to: number }).assigned_to, 7);
-  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.4.2\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
+  assert.match(comment, new RegExp(`^To Do → In Progress\nSchema: Implementation Blueprint 1.4.2\nWorkflow version: 1\nArtifact: ${moved.artifact!.id}\nAuthor: Claude\nModel: claude-test\nEffort: High\nRound: 1\n`));
   assert.ok(!comment.includes("Own note"));
 
   // The text is only in the Connector.
@@ -620,7 +640,7 @@ test("closing the last Task takes the Story to Validation once, in the name of N
 
   // What the Story received: the fact and nothing else, no model, no effort, no acceptance claim.
   const comment = patches.at(-1)!.comment as string;
-  assert.match(comment, /^In Progress → Validation\nSchema: Story Readiness 1\.0\.0\nArtifact: [\w-]+\nAuthor: NOMOS\nRound: 1\n/);
+  assert.match(comment, /^In Progress → Validation\nSchema: Story Readiness 1\.0\.0\nWorkflow version: \d+\nArtifact: [\w-]+\nAuthor: NOMOS\nRound: 1\n/);
   assert.doesNotMatch(comment, /Model:|Effort:/);
   assert.match(comment, /\*\*Story\*\*\n#5 Checkout/);
   assert.match(comment, /\*\*Tasks\*\*\n#1 Done\n#2 Done/);
