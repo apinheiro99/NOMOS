@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { nextRelease, planActivation, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
+import { nextRelease, planActivation, validationContext, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, revisionConflict } from "../problem.js";
 import type { createProjects } from "../projects/projects.js";
-import { validationContext, workflowInvalid, type createWorkflows } from "../workflows/workflows.js";
+import { workflowInvalid, type createWorkflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: ReturnType<typeof createWorkflows>; actors: ReturnType<typeof createActors> };
 

@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type ActorDirectory, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
@@ -30,9 +30,7 @@ export async function defaultDocument(pool: pg.Pool): Promise<WorkflowDocument> 
   return rows.length === 0 ? DEFAULT_WORKFLOW : WorkflowDocument.parse(rows[0].document);
 }
 
-/** What a document is checked against, to publish it and to put it in force. */
-export const validationContext = (capabilities: readonly string[], statuses: ConnectorStatus[], storyStatuses: ConnectorStatus[], directory: ActorDirectory): ValidationContext =>
-  ({ capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
+/** The refusal to publish a document or to put it in force. */
 export const workflowInvalid = (document: WorkflowDocument, context: ValidationContext) => {
   const problems = validateWorkflow(document, context);
   if (!hasErrors(problems)) return null;

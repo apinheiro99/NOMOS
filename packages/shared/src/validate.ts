@@ -1,4 +1,5 @@
 import { DEFAULT_ACTOR, findPill, pillParams } from "./pills.ts";
+import type { ActorDirectory, ConnectorStatus } from "./project.ts";
 import { GovernedItem, type WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
@@ -13,6 +14,10 @@ export type ValidationContext = {
   /** Ids of the actors of the project. */
   actors: readonly string[];
 };
+
+/** The one builder of what a document is checked against. */
+export const validationContext = (capabilities: readonly string[], statuses: readonly ConnectorStatus[], storyStatuses: readonly ConnectorStatus[], directory: ActorDirectory): ValidationContext =>
+  ({ capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
 
 /** Pure validation of a workflow document. The UI uses it to warn, the server to decide. Errors block activation. */
 export function validateWorkflow(doc: WorkflowDocument, context: ValidationContext): Problem[] {

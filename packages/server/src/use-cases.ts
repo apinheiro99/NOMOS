@@ -1,3 +1,4 @@
+import { validationContext } from "@nomos/shared";
 import type pg from "pg";
 import { createActivations } from "./activations/activations.js";
 import { createActors } from "./actors/actors.js";
@@ -12,7 +13,7 @@ import { createProjects, type ProjectSource } from "./projects/projects.js";
 import { createSystem } from "./system/system.js";
 import { createTemplates } from "./templates/templates.js";
 import { createSimulation } from "./workflows/simulation.js";
-import { createWorkflows, validationContext } from "./workflows/workflows.js";
+import { createWorkflows } from "./workflows/workflows.js";
 
 /** Everything NOMOS can do, behind both doors: the API (api.ts) and MCP (tools.ts). */
 export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: ConnectorSettings = createConnectorSettings(pool, source.connector), logins: AgentLogins = createAgentLogins(pool)) {
