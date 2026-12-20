@@ -1,6 +1,6 @@
 import { ItemType, simulate, type ActorDirectory, type SimulationInput, type WorkflowDocument } from "@nomos/shared";
 import { useState } from "react";
-import { Badge, Button, Field } from "../components/ui.tsx";
+import { ActorOptions, Badge, Button, Field } from "../components/ui.tsx";
 
 const OUTCOME = { pass: "Pass", fail: "Fail", planned: "Would run" } as const;
 
@@ -18,7 +18,7 @@ export function SimulationPanel({ document, directory }: { document: WorkflowDoc
   const result = ran && simulate(document, directory, ran);
   const set = (patch: Partial<SimulationInput>) => { setInput({ ...current, ...patch }); setRan(null); };
   const states = document.states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>);
-  const actors = directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
+  const actors = <ActorOptions actors={directory.actors} />;
 
   return (
     <div className="simulation">

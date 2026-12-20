@@ -47,7 +47,13 @@ export function memoryTaiga() {
       (tables[kind] ??= []).push(...["New", "Wishlist"].map((name, i) => ({ id: next++, project: row.id, name, color: "#000000", order: i + 1, is_closed: false })));
     return row;
   };
-  const patch = async (path: string, body: object) => { write(path); return Object.assign(table(path).find((r) => r.id === Number(path.split("/")[2]))!, body); };
+  // Taiga refuses a write made on a version that is no longer the current one.
+  const patch = async (path: string, body: { version?: unknown }) => {
+    write(path);
+    const row = table(path).find((r) => r.id === Number(path.split("/")[2]))!;
+    if (body.version !== undefined && row.version !== undefined && body.version !== row.version) throw Object.assign(new Error("taiga refused a stale version"), { status: 400 });
+    return Object.assign(row, body, typeof row.version === "number" ? { version: row.version + 1 } : {});
+  };
   const remove = async (path: string) => { const rows = table(path); rows.splice(rows.findIndex((r) => r.id === Number(path.split("/")[2])), 1); };
   return { state, tables, client: { get, getAll, post, patch, delete: remove, authenticatedUsername: async () => "robot" } as never };
 }

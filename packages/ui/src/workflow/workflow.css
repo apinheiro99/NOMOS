@@ -3,13 +3,13 @@
 .toolbar > :first-child { margin-right: auto; }
 .workbench { display: grid; grid-template-columns: auto minmax(0, 1fr) 280px; min-height: 0; border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); overflow: hidden; }
 .palette, .inspector { min-height: 0; padding: var(--s-4); overflow-y: auto; }
-.palette { border-right: 1px solid var(--c-border); }
+.palette { border-right: 1px solid var(--c-border); overflow-x: hidden; scrollbar-width: none; align-content: start; }
 .inspector { border-left: 1px solid var(--c-border); }
 .inspector .button { white-space: normal; }
-.tool { display: flex; align-items: center; gap: var(--s-2); padding: 7px 10px; border: 1px dashed var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); cursor: grab; list-style: none; }
+.tool { display: flex; align-items: center; gap: var(--s-2); padding: 7px 10px; border: 1px dashed var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); cursor: grab; list-style: none; white-space: nowrap; }
 .tool[draggable="false"] { cursor: default; color: var(--c-muted); }
-.tool.guard, h3.guard, .pill-card.guard strong { color: var(--c-guard); }
-.tool.effect, h3.effect, .pill-card.effect strong { color: var(--c-effect); }
+h3.guard, .pill-card.guard strong { color: var(--c-guard); }
+h3.effect, .pill-card.effect strong { color: var(--c-effect); }
 details > div { padding: var(--s-3) var(--s-1) 0; }
 .pill-card { padding: var(--s-3); border: 1px solid var(--c-border); border-radius: var(--radius-s); background: var(--c-elevated); }
 .drawer { padding: var(--s-3) var(--s-4); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); }
@@ -36,9 +36,7 @@ details > div { padding: var(--s-3) var(--s-1) 0; }
 button.tool { width: 100%; font: inherit; color: inherit; text-align: left; }
 button.tool.guard { color: var(--c-guard); }
 button.tool.effect { color: var(--c-effect); }
-.tool { white-space: nowrap; }
 .palette-side { position: relative; display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-.palette { scrollbar-gutter: stable; }
 .resizer { position: absolute; top: 0; bottom: 0; right: 0; width: 6px; cursor: col-resize; touch-action: none; }
 .resizer:hover, .resizer:focus-visible { background: var(--c-accent); }
 .stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -47,14 +45,11 @@ button.tool.effect { color: var(--c-effect); }
 .held.guard > svg { color: var(--c-guard); }
 .held.effect { border-color: var(--c-effect); }
 .held.effect > svg { color: var(--c-effect); }
-.tool.git, button.tool.git, .pill-card.git strong { color: var(--c-git); }
+button.tool.git, .pill-card.git strong { color: var(--c-git); }
 .held.git { border-color: var(--c-git); }
 .held.git > svg { color: var(--c-git); }
 .held-close { border: 0; background: none; color: var(--c-muted); font-size: 1.25rem; line-height: 1; padding: 2px 6px; cursor: pointer; }
 .held-close:hover { color: var(--c-text); }
-.tool .tag, .sidebar .tag { margin-left: auto; padding: 1px 6px; border: 1px solid var(--c-border); border-radius: 999px; color: var(--c-muted); font-size: 0.6875rem; font-weight: 500; }
-.tool.soon { border-color: var(--c-border); background: transparent; }
-.palette { overflow-x: hidden; scrollbar-width: none; scrollbar-gutter: auto; align-content: start; }
 .palette .tool { min-width: 0; }
 .palette .tool > svg { flex: none; }
 .palette .tool > span { overflow: hidden; text-overflow: ellipsis; }

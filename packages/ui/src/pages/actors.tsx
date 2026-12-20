@@ -3,9 +3,9 @@ import { Actor, ExecutionType, Permission, type ActorDirectory, type Project } f
 import { useState, type FormEvent } from "react";
 import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
-import { Dialog } from "../components/dialog.tsx";
+import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { ActorOptions, Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const PERMISSION = {
@@ -83,7 +83,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
                   <option className="soon-option" disabled>Anyone (soon)</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <ActorOptions actors={directory.actors} />
                 </select>
               )}</Field>
             ))}
@@ -98,7 +98,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
               <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <ActorOptions actors={directory.actors} />
                 </select>
               )}</Field>
             ))}
@@ -107,15 +107,9 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
       </Panel>
       {editing && <ActorDialog actor={editing} saving={save.isPending} onSave={put} onClose={() => setEditing(null)} />}
       {removing && (
-        <Dialog title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <div className="body">
-            <p>They stop being a default actor. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
-            <footer>
-              <Button autoFocus onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button weight="destructive" disabled={save.isPending} onClick={() => remove(removing.id)}>Remove actor</Button>
-            </footer>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending} onConfirm={() => remove(removing.id)} onClose={() => setRemoving(null)}>
+          <p>They stop being a default actor. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
+        </ConfirmDialog>
       )}
     </>
   );

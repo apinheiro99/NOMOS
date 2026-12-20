@@ -81,11 +81,13 @@ type Inbox = Pick<UseCases, "agents" | "actors" | "notifications" | "executions"
 /** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
   if (header === undefined) return config.databaseUrl ? null : {};
-  const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
+  const sent = bearer(header);
   if (!sent) return null;
   const holder = await agents?.holder(sent);
   return holder ? { caller: holder.name, agent: holder.id } : null;
 }
+
+const bearer = (header: string | undefined): string | undefined => /^Bearer (.+)$/.exec(header ?? "")?.[1];
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
@@ -96,7 +98,7 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
   if (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
   if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
   try {
-    const [, sent] = /^Bearer (.+)$/.exec(req.headers.authorization ?? "") ?? [];
+    const sent = bearer(req.headers.authorization);
     const holder = sent ? await use.agents.notifierHolder(sent) : undefined;
     if (!holder) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
     if (pathname === "/notifications/health") return sendJson(res, 200, { status: "ok" });

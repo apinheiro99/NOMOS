@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
-import { Dialog } from "../components/dialog.tsx";
+import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
+import { Button, Field, Loaded, Panel, When, issueOf, messageOf } from "../components/ui.tsx";
 
 /** The MCP token of each agent: created here, shown once, revoked here. */
 export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemStatus["connector"]; onTokenDialog?: (open: boolean) => void }) {
@@ -42,15 +42,9 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
       {logging && <LoginDialog agent={logging} onClose={() => setLogging(null)} />}
       {creating && <TokenDialog onClose={() => setCreating(false)} />}
       {revoking && (
-        <Dialog title={`Revoke the token of ${revoking.name}?`} onClose={() => setRevoking(null)}>
-          <div className="body">
-            <p>{revoking.name} stops reaching NOMOS at once, in every project. You can create another token later.</p>
-            <footer>
-              <Button autoFocus onClick={() => setRevoking(null)}>Cancel</Button>
-              <Button weight="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(revoking.id)}>Revoke token</Button>
-            </footer>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={`Revoke the token of ${revoking.name}?`} action="Revoke token" disabled={revoke.isPending} onConfirm={() => revoke.mutate(revoking.id)} onClose={() => setRevoking(null)}>
+          <p>{revoking.name} stops reaching NOMOS at once, in every project. You can create another token later.</p>
+        </ConfirmDialog>
       )}
     </Panel>
   );
@@ -72,7 +66,7 @@ function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => voi
     setSubmitted(true);
     if (parsed.success) save.mutate(parsed.data);
   };
-  const error = (name: "username" | "password") => (submitted && !parsed.success ? parsed.error.issues.find((i) => i.path[0] === name)?.message : undefined);
+  const error = (name: "username" | "password") => (submitted ? issueOf(parsed, name) : undefined);
   return (
     <Dialog title={`Login of ${agent.name}`} onClose={onClose}>
       <form onSubmit={submit} noValidate>

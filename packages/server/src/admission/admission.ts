@@ -3,7 +3,7 @@ import { assigneeId, assigneeRefusal, type WorkflowDocument } from "@nomos/share
 import type { createActors } from "../actors/actors.js";
 import type { GovernedProperty, NomosConnector } from "../connectors/connector.js";
 import { recordEvent } from "../audit/audit.js";
-import { withTransaction } from "../db/project-lock.js";
+import { inTransaction } from "../db/project-lock.js";
 import { Problem } from "../problem.js";
 import type { Workflows } from "../workflows/workflows.js";
 
@@ -32,12 +32,7 @@ const WORDS: Record<GovernedProperty, string> = {
 /** The one door between MCP and the tools of a Connector. A call passes whole or not at all. */
 export function createAdmission(pool: pg.Pool, workflows: Workflows, actors: ReturnType<typeof createActors>): Admission {
   async function refuse(project: string, version: number, tool: string, actor: string, code: string, title: string, detail: string): Promise<Problem> {
-    const client = await pool.connect();
-    try {
-      await withTransaction(client, () => recordEvent(client, project, { actor, type: "transition", result: "deny", summary: `Direct call refused: ${tool}`, workflowVersion: version, steps: [{ name: "Admission", outcome: "fail", detail }] }));
-    } finally {
-      client.release();
-    }
+    await inTransaction(pool, (client) => recordEvent(client, project, { actor, type: "transition", result: "deny", summary: `Direct call refused: ${tool}`, workflowVersion: version, steps: [{ name: "Admission", outcome: "fail", detail }] }));
     return new Problem(403, code, title, detail);
   }
   return async (connector, tool, args, caller) => {

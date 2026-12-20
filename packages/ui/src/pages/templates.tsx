@@ -10,7 +10,7 @@ import { newId } from "../new-id.ts";
 
 const KINDS = { artifact: "Written when a card moves", description: "Card description" } as const;
 /** Null: nothing checks the description of this type of item yet. */
-const CARDS = [["epic", "Epics", null], ["story", "Stories", "story-description"], ["task", "Tasks", "task-description"], ["issue", "Issues", null]] as const;
+const CARDS = [["epic", "Epics", false], ["story", "Stories", true], ["task", "Tasks", true], ["issue", "Issues", false]] as const;
 
 export function Templates() {
   const query = useLibrary();
@@ -78,11 +78,11 @@ function Library({ library }: { library: TemplateLibrary }) {
       </div>
       <Panel title="Card description by type of item">
         <div className="cols">
-          {CARDS.map(([type, label, template]) => (
-            <div key={type} className={template ? undefined : "soon-field"} title={template ? undefined : "Soon"}>
+          {CARDS.map(([type, label, checked]) => (
+            <div key={type} className={checked ? undefined : "soon-field"} title={checked ? undefined : "Soon"}>
               <Field label={label}>{(c) => (
                 <select {...c} value={library.cards[type] ?? ""} onChange={(e) => { const cards: CardTemplates = { ...library.cards, [type]: e.target.value || null }; change.mutate(() => api.library.setCards(cards)); }}>
-                  {newest.filter((t) => t.id === template).map((t) => <option key={t.id} value={t.id}>{t.name} {t.version}</option>)}
+                  {newest.filter((t) => checked && t.type === "description").map((t) => <option key={t.id} value={t.id}>{t.name} {t.version}</option>)}
                   <option value="">None</option>
                 </select>
               )}</Field>

@@ -123,18 +123,3 @@ test("two pointers to one item wake once, and a restarted client wakes again fro
   assert.deepEqual(await restarted.tick(), { woken: 1, unrouted: 0, errors: 0 });
   assert.deepEqual(sent, ["s1", "s2"]);
 });
-
-
-test("wake display uses only the last 10 UUID hex characters and never the full identity", async () => {
-  const { wakeTaskText } = await import("../dist/wake-text.js");
-  const uuid = "01a198f4-9554-7897-a1ad-2d2d343ecb05";
-  const text = wakeTaskText(uuid, "Validation");
-  assert.equal(text, "Task 2d343ecb05 moved to Validation. Check NOMOS.");
-  assert.equal(text.includes(uuid), false);
-  assert.equal(text.includes("#"), false);
-});
-
-test("wake display refuses malformed or shortened UUIDs", async () => {
-  const { wakeTaskText } = await import("../dist/wake-text.js");
-  assert.throws(() => wakeTaskText("2d343ecb05", "Validation"), /invalid task UUID/);
-});

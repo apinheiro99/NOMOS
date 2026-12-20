@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
 import { Icon } from "../components/icons.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { Badge, Button, Field, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { AgentsPanel } from "./agents.tsx";
 
 type Connector = SystemStatus["connector"];
@@ -83,7 +83,7 @@ function ConnectorForm({ connector, onDone, cancel }: { connector: Connector; on
     if (parsed.success) connect.mutate(parsed.data);
   };
   const input = (field: keyof typeof form, label: string, props: { type?: string; placeholder?: string; autoComplete: string }) => (
-    <Field label={label} error={submitted ? parsed.error?.issues.find((i) => i.path[0] === field)?.message : undefined}>
+    <Field label={label} error={submitted ? issueOf(parsed, field) : undefined}>
       {(c) => <input {...c} {...props} value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })} />}
     </Field>
   );

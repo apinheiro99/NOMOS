@@ -9,7 +9,7 @@
 // YYYY.MM is the month the pipeline was CREATED (CI_PIPELINE_CREATED_AT), so a retry keeps the identity. A pipeline has exactly one
 // tag, its CURRENT state: a retry that passes replaces the -fail tag. The known CI state is the tag with the greatest
 // (year, month, IID): "-fail" = red, otherwise green. No tags at all = unknown = not red. No ancestry is ever consulted.
-// This module is dependency-free so the whole directory can be copied into another project (see docs/ci-publish-feedback.md).
+// This module is dependency-free so the whole directory can be copied into another project.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, compareReleases, sectionRules, seedLibrary } from "@nomos/shared";
 import { z } from "zod";
-import { withTransaction } from "../db/project-lock.js";
+import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, revisionConflict } from "../problem.js";
 
 /** The provisioning template of new projects. The database is where it lives; the one that ships with NOMOS only fills an empty table, so an update never undoes an edit. */
@@ -13,15 +13,10 @@ export function createTemplates(pool: pg.Pool) {
   }
   /** One writer at a time, in one transaction. */
   async function locked<T>(run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
-    try {
-      return await withTransaction(client, async () => {
-        await client.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
-        return run(client);
-      });
-    } finally {
-      client.release();
-    }
+    return inTransaction(pool, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
+      return run(client);
+    });
   }
 
   async function insertVersion(client: pg.PoolClient, v: TemplateLibrary["versions"][number]) {

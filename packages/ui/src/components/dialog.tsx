@@ -1,4 +1,5 @@
 import { useLayoutEffect, useId, useRef, type ReactNode } from "react";
+import { Button } from "./ui.tsx";
 
 /** Modal built on the native dialog: focus trap, Escape and focus return come from the browser. Mount it to open it. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -17,3 +18,17 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     </dialog>
   );
 }
+
+type Confirm = { title: string; action: string; disabled?: boolean; onConfirm: () => void; onClose: () => void; children: ReactNode };
+/** Asks before destroying something. The focus starts on Cancel. */
+export const ConfirmDialog = ({ title, action, disabled, onConfirm, onClose, children }: Confirm) => (
+  <Dialog title={title} onClose={onClose}>
+    <div className="body">
+      {children}
+      <footer>
+        <Button autoFocus onClick={onClose}>Cancel</Button>
+        <Button weight="destructive" disabled={disabled} onClick={onConfirm}>{action}</Button>
+      </footer>
+    </div>
+  </Dialog>
+);

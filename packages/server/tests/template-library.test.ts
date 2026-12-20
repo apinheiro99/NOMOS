@@ -96,3 +96,15 @@ test("the API reads, publishes and chooses", needsDatabase, () => withDatabase(a
     server.close();
   }
 }));
+
+test("Task and Story cards follow a chosen description other than the one NOMOS ships, also after a restart", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.publish({ ...draft, id: "our-story", name: "Our story", version: "1.0.0", text: "**Need**\nSay it." });
+  await use.templates.publish({ ...draft, id: "our-task", name: "Our task", version: "1.0.0", text: "**Change**\nSay it." });
+  await use.templates.setCards({ epic: null, story: "our-story", task: "our-task", issue: null });
+  const { use: restarted } = await setup(pool);
+  const { story, task } = (await restarted.templates.library()).cards;
+  assert.deepEqual([story, task], ["our-story", "our-task"]);
+  const sections = await restarted.templates.cardSections();
+  assert.deepEqual([sections.story, sections.task], [["Need"], ["Change"]]);
+}));

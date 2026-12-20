@@ -35,6 +35,12 @@ export function Field({ label, error, children }: { label: string; error?: strin
   );
 }
 
+type Parsed = { error?: { issues: readonly { path: readonly PropertyKey[]; message: string }[] } };
+/** What the schema says about one field of a form. */
+export const issueOf = (parsed: Parsed, field: string) => parsed.error?.issues.find((i) => i.path[0] === field)?.message;
+
+export const ActorOptions = ({ actors }: { actors: readonly { id: string; name: string }[] }) => actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
+
 export type Tone = "neutral" | "ok" | "warn" | "bad" | "accent";
 export const Badge = ({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) => <span className={`badge ${tone}`}>{children}</span>;
 

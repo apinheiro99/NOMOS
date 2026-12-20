@@ -13,6 +13,25 @@ test("the menu opens every screen, each one accessible and marked as demo", asyn
   }
 });
 
+test("every screen has the same menu, one title, its entry marked and only the shared building blocks", async ({ page }) => {
+  await page.goto("/");
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  const entries = () => menu.getByRole("link").evaluateAll((links) => links.map((l) => `${l.textContent} ${l.getAttribute("href")!.split("/")[1]}`));
+  const first = await entries();
+  expect(first).toHaveLength(PAGES.length + 1);
+  for (const name of PAGES) {
+    await menu.getByRole("link", { name }).click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
+    expect(await entries()).toEqual(first);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(menu.locator("[aria-current=page]")).toHaveText(name);
+    // Buttons come from Button, ToolButton, the tabs and the name lists; anything else is a second copy.
+    await expect(page.locator("main button:not(.button, .tool, .held-close, [role=tab], .names button, .react-flow button)")).toHaveCount(0);
+  }
+});
+
 test("every entry of the menu has its own icon", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
