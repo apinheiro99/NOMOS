@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { listPage, pageArg } from "./pagination.js";
 
 const ENDPOINTS: Record<string, string> = {
   userstory: "userstories",
@@ -16,9 +17,9 @@ export function registerHistoryTools(server: McpServer, client: TaigaClient) {
     server.tool(
       `taiga_${entityType}_history`,
       `Get change history for a ${entityType}.`,
-      { id: z.number().describe(`${entityType} ID`) },
-      async ({ id }) => ({
-        content: [{ type: "text" as const, text: JSON.stringify(await client.get(`/history/${entityType}/${id}`)) }],
+      { id: z.number().describe(`${entityType} ID`), page: pageArg },
+      async ({ id, page }) => ({
+        content: [{ type: "text" as const, text: JSON.stringify(await listPage(client, `/history/${entityType}/${id}`, { page })) }],
       }),
     );
 

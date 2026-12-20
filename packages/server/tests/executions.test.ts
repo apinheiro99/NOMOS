@@ -24,9 +24,9 @@ async function governed(pool: pg.Pool) {
   const { tables, client: memory } = memoryTaiga();
   const patches: Record<string, unknown>[] = [];
   const taiga = memory as unknown as { patch: (path: string, body: object) => Promise<unknown> };
-  const get = (taiga as unknown as { get: (path: string, params?: object) => Promise<unknown> }).get;
+  const getAll = (taiga as unknown as { getAll: (path: string, params?: object) => Promise<unknown> }).getAll;
   // The Task keeps its description, and the history lists the comments that were written, newest first.
-  const client = { ...taiga, get: async (path: string, params?: object) => path.startsWith("/history/task/") ? [...patches].reverse().map((p) => ({ comment: p.comment })) : get(path, params), patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
+  const client = { ...taiga, getAll: async (path: string, params?: object) => path.startsWith("/history/task/") ? [...patches].reverse().map((p) => ({ comment: p.comment })) : getAll(path, params), patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
   const real = taigaProjectSource(async () => client);
   const state = { writes: 0, move: real.moveTask };
   const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); }, moveStory: async (...args: Parameters<typeof real.moveStory>) => { state.writes++; return real.moveStory(...args); } };

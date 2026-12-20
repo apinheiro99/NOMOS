@@ -87,7 +87,7 @@ async function planDefaults(client: TaigaClient, project: number, profile: Recor
   for (const { field, resource } of DEFAULT_STATUS) {
     if (!profile[resource]) continue;
     const d = { field, resource, name: profile[resource][0].name };
-    const rows = (await client.get(`/${d.resource}`, { project })) as Existing[];
+    const rows = (await client.getAll(`/${d.resource}`, { project })) as Existing[];
     const current = rows.find((r) => r.id === proj[d.field]);
     if (current && norm(current.name) === norm(d.name)) continue;
     ops.push({ field: d.field, want: d.name, current: current?.name ?? null, to_id: rows.find((r) => norm(r.name) === norm(d.name))?.id });
@@ -112,7 +112,7 @@ async function applyProfile(client: TaigaClient, project: number, profile: Recor
     const entry = { resource, ops: [] as ProfileOp[], failed: [] as string[] };
     report.resources.push(entry);
     try {
-      const existing = (await client.get(`/${resource}`, { project })) as Existing[];
+      const existing = (await client.getAll(`/${resource}`, { project })) as Existing[];
       const { ops, leftovers } = plan(resource, desired, existing, empty);
       entry.ops = ops;
       for (const e of leftovers) {
@@ -140,7 +140,7 @@ async function applyProfile(client: TaigaClient, project: number, profile: Recor
       if (op.op === "create") await client.post(`/${resource}`, { project, ...op.changes });
       else if (op.op === "delete") {
         // Taiga refuses a DELETE without moveTo (the value that inherits any user); nothing uses this one, so any profile value will do.
-        const to = ((await client.get(`/${resource}`, { project })) as Existing[]).find((x) => norm(x.name) === norm(op.move_to ?? ""));
+        const to = ((await client.getAll(`/${resource}`, { project })) as Existing[]).find((x) => norm(x.name) === norm(op.move_to ?? ""));
         if (!to) throw new Error(`moveTo target "${op.move_to}" not found`);
         await client.delete(`/${resource}/${op.id}`, { moveTo: to.id });
       } else await client.patch(`/${resource}/${op.id}`, op.changes);
@@ -152,7 +152,7 @@ async function applyProfile(client: TaigaClient, project: number, profile: Recor
   for (const m of moves) {
     const entry = report.resources.find((r) => r.resource === m.resource)!;
     try {
-      const target = ((await client.get(`/${m.resource}`, { project })) as Existing[]).find((x) => norm(x.name) === norm(m.toName));
+      const target = ((await client.getAll(`/${m.resource}`, { project })) as Existing[]).find((x) => norm(x.name) === norm(m.toName));
       if (!target) throw new Error(`target "${m.toName}" not found`);
       for (const u of USAGE[m.resource] ?? []) {
         const rows = (await client.getAll(u.path, { project, [u.field]: m.from.id })) as { id: number; version?: number }[];
