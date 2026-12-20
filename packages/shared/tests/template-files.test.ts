@@ -9,14 +9,14 @@ const file = (type: string, id: string, body = section("One")) => `---\ntype: ${
 const seeds = {
   "card.md": file("description", "card"),
   "default-project-v1.0.0.json": "{}",
-  "default-workflow-v1.0.0.json": JSON.stringify({ artifacts: [{ id: "a", version: "1.0.0" }], cardContract: { id: "card", version: "1.0.0" } }),
+  "default-workflow-v1.0.0.json": JSON.stringify({ artifacts: [{ id: "a", version: "1.0.0" }] }),
 };
 const read = (extra: Record<string, string>) => readTemplates({ ...seeds, "a.md": file("artifact", "a"), ...extra });
 
 test("seeds take their sections from the files, with LF or CRLF, and operational messages stay out", () => {
   const got = read({ "crlf.md": file("artifact", "b").replaceAll("\n", "\r\n"), "commit.md": "---\ntype: commit\n---\n" });
   assert.deepEqual(got.catalog.map((t) => t.id), ["a", "card", "b"]);
-  assert.deepEqual(got.workflow, { artifacts: [{ id: "a", version: "1.0.0", sections: ["One"], fieldRules: { One: { requirement: "required", instructions: "Say it." } } }], cardSections: ["One"] });
+  assert.deepEqual(got.workflow, { artifacts: [{ id: "a", version: "1.0.0", sections: ["One"], fieldRules: { One: { requirement: "required", instructions: "Say it." } } }] });
 });
 
 test("each section carries the exact guidance and requirement of the contract, so a changed rule is a different model", () => {

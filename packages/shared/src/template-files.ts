@@ -85,14 +85,13 @@ export function readTemplates(files: TemplateFiles) {
       throw new Error(`defaults/${file}: ${(error as Error).message}`, { cause: error });
     }
   };
-  const { cardContract, artifacts, ...rest } = json("default-workflow-v1.0.0.json");
+  const { artifacts, ...rest } = json("default-workflow-v1.0.0.json");
   const workflow = {
     ...rest,
     artifacts: artifacts.map((a: { id: string; version: string }) => {
       const { sections, fieldRules } = find("artifact", a.id, a.version);
       return { ...a, sections, fieldRules };
     }),
-    cardSections: find("description", cardContract.id, cardContract.version).sections,
   };
   return { catalog, project: json("default-project-v1.0.0.json") as unknown, workflow: workflow as unknown };
 }

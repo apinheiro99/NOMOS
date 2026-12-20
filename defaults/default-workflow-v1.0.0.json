@@ -891,9 +891,5 @@
         "execution-handoff"
       ]
     }
-  ],
-  "cardContract": {
-    "id": "task-description",
-    "version": "1.1.0"
-  }
+  ]
 }

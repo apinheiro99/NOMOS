@@ -339,6 +339,5 @@ test("the built shared module carries the description contracts and the bootstra
   assert.deepEqual(shared.descriptionContract("task"), TASK);
   assert.deepEqual(shared.descriptionContract("story"), STORY);
   for (const name of ["task-description-v1.0.0.md", "task-description-v1.1.0.md", "story-description-v1.0.0.md", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
-  assert.deepEqual(shared.DEFAULT_WORKFLOW.cardSections, TASK);
   assert.equal(shared.descriptionProblem("task", FULL()), null);
 });
