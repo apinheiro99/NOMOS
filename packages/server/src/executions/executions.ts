@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, assigneeId, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, assigneeId, defaultActorId, executionTypeOf, goneStates, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -48,7 +48,11 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const [{ document, number }, directory, tasks] = await Promise.all([workflows.get(projectId, project.activeVersion), actors.get(projectId), projects.liveTasks(project.connectorProject)]);
     // Stories are read only when the workflow governs them.
     const stories = statesOf(document, "story").length > 0 ? await projects.liveStories(project.connectorProject) : [];
-    return { project, document, number, directory, tasks, stories };
+    const statuses = await projects.liveStatuses(projectId);
+    const storyStatuses = statesOf(document, "story").length > 0 ? await projects.liveStoryStatuses(projectId) : [];
+    // A State whose column was deleted stops every move until the workflow is fixed.
+    const gone = goneStates(document, statuses, storyStatuses).map((s) => s.name);
+    return { project, document, number, directory, tasks, stories, gone };
   }
   type Loaded = Awaited<ReturnType<typeof load>>;
   const find = ({ tasks, stories }: Pick<Loaded, "tasks" | "stories">, type: GovernedItem, ref: number): Live => {
@@ -121,7 +125,11 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
   }
 
   /** Why a move is refused, or null. The preview and the move both ask here; the preview has no artifact yet. */
-  function refusalOf({ document, directory, tasks, stories }: Loaded, open: Open[], history: History, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
+  function refusalOf({ document, directory, tasks, stories, gone }: Loaded, open: Open[], history: History, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
+    if (gone.length > 0) {
+      const reason = `The column linked to ${gone.join(", ")} no longer exists in ${source.name}. Cards cannot be moved until this is fixed.`;
+      return { reason, step: { name: "Connector column", detail: reason } };
+    }
     if (verdict.decision === "DENY") return { reason: verdict.reason };
     const { returnTo, returned } = returnedAuthor(document, directory, history, from, to);
     if (returnTo !== undefined && !returned) {
@@ -221,6 +229,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
    *  It reads Tasks and Stories again first, so a retry never repeats a write the Connector already shows. The readiness State is the one the workflow reaches from the active State with the guard Tasks Closed; the Story never gets to a final State by itself. */
   async function promote(client: pg.PoolClient, id: string, ctx: Loaded, storyId: string | number, trigger: { ref: number; state: string; executionKey: string }): Promise<ExecutionAnswer["promotion"]> {
     const { document, project } = ctx;
+    if (ctx.gone.length > 0) return undefined;
     const [tasks, stories] = await Promise.all([projects.liveTasks(project.connectorProject), projects.liveStories(project.connectorProject)]);
     const story = stories.find((u) => u.id === storyId);
     const from = story && statesOf(document, "story").find((s) => s.connectorStatus === story.status);

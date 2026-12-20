@@ -153,7 +153,7 @@ test("workflow drafts: two people saving at once, one wins and the other keeps t
   }
 }));
 
-test("activation refuses what it would have to write in the Connector, and a later rename there is drift", needsDatabase, () => withDatabase(async (pool) => {
+test("activation refuses what it would have to write in the Connector, and only a column deleted there is drift", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const { state, source } = fakeTaiga();
   const { projects, workflows, activations, audit } = createUseCases(pool, source);
@@ -171,7 +171,10 @@ test("activation refuses what it would have to write in the Connector, and a lat
   assert.equal((await audit.list(id, { type: "activation" })).items.length, 1);
   assert.equal(await activations.drift(id), null);
   state.todo = "Queue";
-  assert.deepEqual((await activations.drift(id))?.differences, ['Status "To Do" was renamed to "Queue" in the Connector.']);
+  assert.equal(await activations.drift(id), null);
+  const read = source.statuses;
+  source.statuses = async (connectorProject) => (await read(connectorProject)).filter((s) => s.name !== "Queue");
+  assert.deepEqual((await activations.drift(id))?.differences, ["The column linked to To Do no longer exists in the Connector."]);
 }));
 
 test("statuses are read from the Connector at every read, never copied", needsDatabase, () => withDatabase(async (pool) => {

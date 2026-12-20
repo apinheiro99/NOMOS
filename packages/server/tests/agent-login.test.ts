@@ -39,7 +39,7 @@ test("a secret opens only for its owner, with its key, and a bad key is reported
 });
 
 /** A Taiga with three accounts, that records who logged in and who wrote. */
-async function startTaiga(tasks: () => unknown[]) {
+async function startTaiga(tasks: () => unknown[], tables: Record<string, unknown[]> = {}) {
   const passwords: Record<string, string> = { helper: "connectorpass", claude: "agentpass" };
   const seen = { auths: [] as string[], patches: [] as { user: string; body: Record<string, unknown> }[] };
   const http = createServer(async (req, res) => {
@@ -58,7 +58,7 @@ async function startTaiga(tasks: () => unknown[]) {
     if (url.pathname === "/api/v1/tasks" && req.method === "GET") return json(200, tasks());
     if (url.pathname === "/api/v1/users") return json(200, ["owner", "helper", "claude"].map((username, id) => ({ id: id + 1, username })));
     if (req.method === "PATCH") { seen.patches.push({ user, body: JSON.parse(body) }); return json(200, { status: JSON.parse(body).status }); }
-    return json(200, []);
+    return json(200, tables[url.pathname.replace("/api/v1/", "")] ?? []);
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   return { seen, passwords, url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`, close: () => { http.close(); http.closeAllConnections(); } };
@@ -151,7 +151,7 @@ test("over MCP an agent writes in Taiga with its own login, and a login that can
   await born.activations.activate(projectId, 1, 1, "a", "test");
   const todo = tables["task-statuses"].find((s) => s.name === "To Do")!.id;
   const tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: todo, assigned_to_extra_info: { username: "owner" } }));
-  const taiga = await startTaiga(() => tasks);
+  const taiga = await startTaiga(() => tasks, { "task-statuses": tables["task-statuses"], "userstory-statuses": tables["userstory-statuses"] });
   const { mcpServer, useCases, pool: composed } = await composeNomos(db.url);
   const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url }), mcpServer, undefined, useCases);
   const connect = async (token: string) => {
