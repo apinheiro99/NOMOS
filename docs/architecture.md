@@ -1135,6 +1135,18 @@ Cada agente pode ter o próprio login no Connector, para o histórico nativo mos
 - se o login do agente falhar (recusado, ilegível, sem chave), a escrita é negada antes de gravar e o erro diz de quem é o login: o NOMOS não usa o login de outra pessoa no lugar. O resto do `/mcp` continua respondendo;
 - o agente precisa ser membro do projeto no Connector. Chave perdida: os logins ficam ilegíveis até serem digitados de novo. O login do próprio Connector ainda fica em texto no banco.
 
+### 11.1 O assignee é o dono do card
+
+Em projeto com workflow ativo, o assignee é o dono do card. A regra tem um único owner (`assigneeRefusal` em `@nomos/shared`), usada pela simulação, pela prévia, pela execução e pela admissão:
+
+- só o assignee move a Task ou a Story; sem assignee ninguém move. A permissão `execute` continua necessária e não basta. Guards como `owner-required` e `actor-required` de versões já publicadas continuam valendo e só restringem;
+- o assignee é conhecido pela conta no Connector: atores que dividem uma conta são indistinguíveis, então cada agente precisa da própria conta para a regra valer entre eles;
+- por MCP, só o assignee (pelo próprio token) cria ou apaga comentário em Task e Story; o artefato de uma transition só entra pela própria transition. Issue e wiki não são governados;
+- por MCP ninguém troca assignee de Task, Story, Issue ou Epic, qualquer que seja o workflow: quem atribui é o efeito Assign To da transition (no máximo um por transition; sem ele o assignee fica);
+- quem cria cada tipo de item (Actors, por tipo; `Nobody` é permitido) é o primeiro assignee, gravado na própria criação. O chamador não escolhe, e uma criação que não consiga nomear esse assignee (em lote, ou conta que não é membro) é negada. O ator por Execution Type vale para o Assign To "project default", não para o nascimento;
+- o NOMOS move sozinho a Story quando a última Task fecha, tenha ela o assignee que tiver; nunca a leva a um estado final;
+- a pessoa que quiser passar por cima troca o assignee na interface do Connector.
+
 ---
 
 ## 12. Taiga como primeiro Connector
@@ -1226,6 +1238,7 @@ Criação direta:
 - defaults aplicados na criação direta só podem alterar propriedades não governadas;
 - a operação é atômica: não remover campos silenciosamente;
 - criar diretamente em estado governado intermediário é `DENY`; cria-se no inicial e avança-se por transition governada.
+- o primeiro assignee é o criador configurado para o tipo (§11.1): a admissão completa os argumentos e a criação continua sendo uma única escrita.
 
 Effects que criam novos work items também criam no `initial_state`. Avanço para estado governado/ativo exige transition separada. Nenhum Effect oficial pode furar um limite que o próprio Engine aplicaria a uma operação normal.
 

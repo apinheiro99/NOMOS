@@ -9,7 +9,7 @@ What is proved about each configuration of a workflow, and where. "Staging" runs
 | Claude (agent, MCP) | yes |
 | GPT (agent, MCP) | yes |
 | Product owner (person) | browser only; no move by the owner is exercised |
-| Separate Taiga accounts for each | only `nomos` and `claude`; GPT and the owner have none of their own |
+| Separate Taiga accounts for each | `claude` and `gpt` have their own login and token; the owner has none of its own |
 
 ## Setup
 
@@ -32,9 +32,14 @@ The allowed and refused columns name the lowest level that covers each case. `fl
 | Move the workflow does not have | n/a | staging |
 | Status changed around NOMOS | n/a | staging (`governed-property`) |
 | Owner Required | flow | flow |
+| Only the assignee moves | staging, flow | staging, flow (no assignee, not the assignee); shared and server |
+| Only the assignee comments (Task and Story, direct MCP call) | staging | staging (`not-the-assignee`); server |
+| No assignee change by MCP (update and creation) | n/a | staging (`governed-property`); server |
+| First assignee: the configured creator of the type | staging | server (`no-first-assignee`) |
+| Last Task closes: NOMOS takes the Story to readiness, not to a final State | staging | server |
 | Artifact Required | staging, flow | staging, flow |
 | Actor Required (owner) | server | flow |
-| Tasks Closed (Story) | server | not end to end |
+| Tasks Closed (Story) | staging | server |
 | Assign Actor: default | staging, flow | not covered (project without a default) |
 | Assign Actor: owner | flow | n/a |
 | Assign Recipient | flow | flow (unknown recipient) |
@@ -55,9 +60,9 @@ The allowed and refused columns name the lowest level that covers each case. `fl
 | Validation -> Human Decision, To Do, Cancelled | no |
 | Human Decision -> Validation, Cancelled | refusal only (flow) |
 
-Story transitions: none end to end.
+Story transitions: Ready -> In Progress by its assignee and In Progress -> Validation by NOMOS (staging).
 
-The whole graph is also walked below staging, for Tasks and Stories: every pair of States and each kind of actor in `packages/shared/tests/transition-matrix.test.ts` (rules only), and every State of a Task in the engine with a fake Taiga (`packages/server/tests/executions.test.ts`).
+The whole graph is also walked below staging, for Tasks and Stories: every pair of States and each kind of actor, assignee or not, in `packages/shared/tests/transition-matrix.test.ts` (rules only), and every State of a Task in the engine with a fake Taiga (`packages/server/tests/executions.test.ts`).
 
 ## The fake Taiga
 
@@ -75,8 +80,7 @@ The whole graph is also walked below staging, for Tasks and Stories: every pair 
 ## Not covered anywhere end to end
 
 - A workflow other than the default one (States, Transitions or rules drawn by the test), and rules changed between versions.
-- Stories, promotion of a Story, the owner deciding in Human Decision, notifications, webhooks from Taiga, Audit settlement of an unknown result.
-- "Assignee only" does not exist yet.
+- Closing a Story, the owner deciding in Human Decision, notifications, webhooks from Taiga, Audit settlement of an unknown result.
 
 ## Running it
 

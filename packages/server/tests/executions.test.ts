@@ -59,7 +59,7 @@ test("a move is written once, and what the workflow forbids is never written", n
   assert.deepEqual(await move(1, "in progress", "once"), moved);
   assert.equal(state.writes, 1);
 
-  for (const [item, to, why] of [[1, "Done", /no Transition/], [3, "In Progress", /no owner/], [2, "In Progress", /At most 1 active Task: #1/]] as const) {
+  for (const [item, to, why] of [[1, "Done", /no Transition/], [3, "In Progress", /no assignee/], [2, "In Progress", /At most 1 active Task: #1/]] as const) {
     const refused = await move(item, to);
     assert.equal(refused.decision, "DENY");
     assert.match(refused.reason, why);
@@ -70,6 +70,33 @@ test("a move is written once, and what the workflow forbids is never written", n
   assert.equal(view.transitions.find((t) => t.to === "Cancelled")?.decision, "ALLOW");
   assert.deepEqual((await use.audit.list(id, { type: "transition" })).items.map((e) => e.result), ["deny", "deny", "deny", "allow"]);
   await assert.rejects(move(99, "Done"), { code: "item-not-found" });
+}));
+
+test("only the assignee moves a card: preview and move refuse the others alike, and write nothing", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, stateOf, patches, tables } = await governed(pool);
+  await ownAccounts(use, id, tables);
+  tables.tasks[0].assigned_to_extra_info = { username: "gpt" };
+  const by = (actor: string, item: number, key: string) => use.executions.execute(id, { item, to: "In Progress", actor, artifact: BLUEPRINT }, key);
+  const preview = async (actor: string, item: number) => (await use.executions.transitions(id, { item, actor })).transitions.find((t) => t.to === "In Progress")!;
+  // Permission to execute, or to administer, moves nothing that is somebody else's; nobody moves what is nobody's.
+  for (const [actor, item, why] of [["claude", 1, /Only GPT moves it/], ["owner", 1, /Only GPT moves it/], ["claude", 3, /has no assignee, so nobody moves it/]] as const) {
+    for (const got of [await preview(actor, item), await by(actor, item, `${actor}-${item}`)]) {
+      assert.equal(got.decision, "DENY");
+      assert.match(got.reason, why);
+    }
+  }
+  assert.deepEqual([state.writes, patches.length], [0, 0]);
+  assert.equal((await preview("gpt", 1)).decision, "ALLOW");
+  assert.equal((await by("gpt", 1, "go")).decision, "ALLOW");
+  // Status, assignee and artifact are one write, and the card changes hands with it.
+  const claude = tables.users.find((u) => u.username === "claude")!.id;
+  assert.deepEqual([state.writes, patches.length, patches[0].assigned_to, typeof patches[0].comment, stateOf(1)], [1, 1, claude, "string", "In Progress"]);
+}));
+
+test("actors that share an account are all the assignee, each as itself", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, move } = await governed(pool);
+  assert.equal((await use.executions.transitions(id, { item: 1, actor: "GPT" })).transitions.find((t) => t.to === "In Progress")?.decision, "ALLOW");
+  assert.equal((await move(1, "In Progress")).decision, "ALLOW");
 }));
 
 test("the rules of an artifact are those of the version in force, and changing them changes the next move", needsDatabase, () => withDatabase(async (pool) => {
@@ -172,7 +199,8 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
 }));
 
 test("a person settles an uncertain move once, and never by writing in the Connector", needsDatabase, () => withDatabase(async (pool) => {
-  const { id, use, source, real, state, stateOf, patches, open, move } = await governed(pool);
+  const { id, use, source, real, state, stateOf, patches, open, move, tables } = await governed(pool);
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
   const hurried = createExecutions(pool, source, use, 50);
   const uncertain = async () => (await use.audit.list(id, { result: "uncertain" })).items[0];
   const settle = async (outcome: "succeeded" | "failed", key: string) => use.executions.resolve(id, (await uncertain()).id, { outcome, note: "Looked in Taiga" }, key);
@@ -593,8 +621,9 @@ async function withStory(pool: pg.Pool) {
   const world = await governed(pool);
   const { tables, storyStatus, id, use } = world;
   const project = tables.projects[0].id;
-  tables.userstories = [{ id: 501, ref: 5, project, subject: "Checkout", version: 1, status: storyStatus("Ready"), milestone: 1, sprint_order: 1 }];
+  tables.userstories = [{ id: 501, ref: 5, project, subject: "Checkout", version: 1, status: storyStatus("Ready"), milestone: 1, sprint_order: 1, assigned_to_extra_info: { username: "owner" } }];
   tables.tasks.slice(0, 2).forEach((t) => { t.user_story = 501; });
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
   const storyIs = () => tables["userstory-statuses"].find((x) => x.id === Number(tables.userstories[0].status))?.name;
   const moveStory = (to: string, key: string, artifact?: ArtifactInput, actor = "Claude") => use.executions.execute(id, { item: 5, type: "story", to, actor, artifact }, key);
   /** Takes a Task through the whole way to Done. */
@@ -603,7 +632,7 @@ async function withStory(pool: pg.Pool) {
 }
 
 test("a Task cannot start under a Story that has not started, and the Story is started by an explicit move", needsDatabase, () => withDatabase(async (pool) => {
-  const { id, use, state, tables, stateOf, move, moveStory, storyStatus, storyIs, patches } = await withStory(pool);
+  const { id, use, state, stateOf, move, moveStory, storyStatus, storyIs, patches } = await withStory(pool);
   const refused = await move(1, "In Progress");
   assert.equal(refused.decision, "DENY");
   assert.match(refused.reason, /Story #5 is in Ready and has not started/);
@@ -612,7 +641,6 @@ test("a Task cannot start under a Story that has not started, and the Story is s
   assert.equal((await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")?.decision, "DENY");
 
   // A Task without a Story starts freely.
-  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
   assert.equal((await move(3, "In Progress")).decision, "ALLOW");
   assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
 
@@ -664,6 +692,23 @@ test("closing the last Task takes the Story to Validation once, in the name of N
   assert.equal(stateOf(2), "Done");
 }));
 
+test("NOMOS takes the Story to readiness whoever holds it, even nobody, and no further", needsDatabase, async () => {
+  for (const holder of [null, "gpt"]) await withDatabase(async (pool) => {
+    const world = await withStory(pool);
+    const { id, use, tables, moveStory, storyIs, finish } = world;
+    await ownAccounts(use, id, tables);
+    const held = (username: string | null) => (username === null ? null : { username });
+    for (const item of [...tables.tasks, tables.userstories[0]]) item.assigned_to_extra_info = held("claude");
+    await moveStory("In Progress", "s1");
+    tables.userstories[0].assigned_to_extra_info = held(holder);
+    await finish(1);
+    await finish(2);
+    assert.equal(storyIs(), "Validation", String(holder));
+    const closing = await moveStory("Done", "s2", fill("validation-approval"));
+    assert.deepEqual([closing.decision, storyIs()], ["DENY", "Validation"], String(holder));
+  });
+});
+
 test("a Story with an open Task cannot be approved, and approval is an explicit move with its artifact", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, state, tables, storyStatus, moveStory, storyIs, finish, move } = await withStory(pool);
   await moveStory("In Progress", "s1");
@@ -707,7 +752,6 @@ test("a Story that could not be promoted when its last Task closed is promoted o
   assert.equal((await move(2, "Validation")).decision, "ALLOW");
   // The write of the Story is refused: the Task stays Done, and the answer is not a failure.
   const broken = createExecutions(pool, { ...source, moveStory: async () => { throw Object.assign(new Error("refused"), { status: 400 }); } }, use);
-  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
   const last = await send(2, "Done", "last", fill("validation-approval"), broken);
   assert.deepEqual([last.decision, last.promotion, storyIs()], ["ALLOW", { item: 5, from: "In Progress", to: "Validation", decision: "DENY" }, "In Progress"]);
   assert.deepEqual((await pool.query("SELECT status, item_type FROM transition_executions WHERE idempotency_key LIKE 'last%' ORDER BY id")).rows.map((r) => `${r.item_type}:${r.status}`), ["task:SUCCEEDED", "story:FAILED"]);
@@ -797,7 +841,7 @@ test("Request: the recipient is chosen by the requester, the card returns to who
   tables.tasks[0].status = status("In Progress");
   const ask = (actor: string, to: string, k: string, recipient: string) => use.executions.execute(id, { item: 1, to, actor, artifact: { ...fill("workflow-request"), sections: { ...fill("workflow-request").sections, "Recipient actor": recipient } } }, k);
   const answer = (actor: string, k: string) => use.executions.execute(id, { item: 1, to: "In Progress", actor, artifact: fill("request-resume") }, k);
-  const assigned = (a: { steps: { name: string; detail: string }[] }) => a.steps.find((s) => s.name === "Assign To" || s.name.startsWith("Assign"))?.detail;
+  const assigned = (a: { steps: { name: string; detail: string }[] }) => a.steps.find((s) => s.name === "Assign Actor")?.detail;
 
   // A recipient outside the project is refused and nothing moves.
   const bad = await ask("Claude", "Request", "r0", "nobody");
@@ -861,7 +905,10 @@ async function ownAccounts(use: Awaited<ReturnType<typeof governed>>["use"], id:
 test("notifiers read only their own pointers over HTTP, with a credential that cannot call MCP, and MCP agents read and mark theirs", needsDatabase, () => withDatabase(async (pool, db) => {
   const { id, use, tables } = await governed(pool);
   await ownAccounts(use, id, tables);
+  tables.tasks[0].assigned_to_extra_info = { username: "gpt" };
   await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "h1");
+  // Held by nobody of the two from here on, so that only the pointer is listed.
+  tables.tasks[0].assigned_to_extra_info = { username: "owner" };
   const claude = await use.agents.create({ name: "Claude" });
   const gpt = await use.agents.create({ name: "GPT" });
   const stranger = await use.agents.create({ name: "Stranger" });
@@ -906,6 +953,7 @@ test("notifiers read only their own pointers over HTTP, with a credential that c
 test("the work assigned to an actor is found again from the Connector even when its pointer was read", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, status, move } = await governed(pool);
   await ownAccounts(use, id, tables);
+  tables.tasks[0].assigned_to_extra_info = { username: "claude" };
   assert.equal((await move(1, "in progress")).decision, "ALLOW");
   const claude = (await use.actors.get(id)).actors.find((a) => a.name === "Claude")!;
   tables.tasks[0].assigned_to_extra_info = { username: claude.account };
@@ -931,6 +979,7 @@ test("the project default actor of a Task follows the Execution Type of its card
     const { id, use, tables } = await governed(pool);
     await ownAccounts(use, id, tables);
     await setup(use, id);
+    tables.tasks[0].assigned_to_extra_info = { username: "gpt" };
     tables.tasks[0].description = description;
     await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "start");
     got = [tables.users.find((u) => u.id === Number(tables.tasks[0].assigned_to))?.username as string];

@@ -177,12 +177,11 @@ test("who creates each type of item is apart from who does a Task, and what does
   const does = page.getByRole("region", { name: "Who does a Task, by Execution Type" });
   for (const name of ["Epics", "Stories", "Tasks", "Issues"]) await expect(creates.getByRole("combobox", { name })).toBeVisible();
   await expect(does.getByRole("combobox")).toHaveCount(4);
-  await expect(creates.getByRole("combobox", { name: "Epics" })).toHaveCSS("color", SOON);
   const anyone = creates.getByRole("combobox", { name: "Tasks" }).getByRole("option", { name: "Anyone (soon)" });
   await expect(anyone).toBeDisabled();
   await expect(anyone).toHaveCSS("color", SOON);
-  await creates.getByRole("combobox", { name: "Epics" }).selectOption("Anyone");
-  await expect(page.getByText("Actors saved")).toHaveCount(0);
+  await creates.getByRole("combobox", { name: "Epics" }).selectOption({ label: "GPT" });
+  await expect(page.getByText("Actors saved")).toBeVisible();
   await expectAccessible(page);
 });
 

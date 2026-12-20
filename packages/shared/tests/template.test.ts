@@ -83,7 +83,7 @@ test("the default template governs Stories with the same document: Start, Readin
   assert.deepEqual(guards("story-ready--story-in-progress"), []);
   assert.deepEqual(guards("story-in-progress--story-validation"), ["tasks-closed", "artifact-required"]);
   assert.deepEqual(guards("story-validation--story-done"), ["tasks-closed", "artifact-required"]);
-  const ask = (stateId: string, toId: string, openTasks: number[]) => simulate(document, directory, { stateId, toId, actorId: "claude", itemType: "story", ownerId: null, openTasks }).decision;
+  const ask = (stateId: string, toId: string, openTasks: number[]) => simulate(document, directory, { stateId, toId, actorId: "claude", itemType: "story", ownerId: "claude", openTasks }).decision;
   assert.deepEqual([ask("story-validation", "story-done", []), ask("story-validation", "story-done", [3]), ask("story-in-progress", "story-done", [])], ["ALLOW", "DENY", "DENY"]);
 });
 
@@ -95,8 +95,9 @@ test("actor × transition: with Only This Actor Moves only the named actor takes
   assert.deepEqual(validateWorkflow(document, context(directory.actors)), []);
   for (const id of [...Object.keys(only), "human-decision--validation"]) {
     const { from, to } = document.transitions.find((t) => t.id === id)!;
-    const allowed = ["gpt", "claude", "owner"].filter((actorId) => simulate(document, directory, { stateId: from, toId: to, ownerId: "claude", actorId, itemType: "task" }).decision === "ALLOW");
-    assert.deepEqual(allowed, [only[id] ?? "owner"], id);
+    const assignee = only[id] ?? "owner";
+    const allowed = ["gpt", "claude", "owner"].filter((actorId) => simulate(document, directory, { stateId: from, toId: to, ownerId: assignee, actorId, itemType: "task" }).decision === "ALLOW");
+    assert.deepEqual(allowed, [assignee], id);
   }
 });
 
@@ -107,4 +108,11 @@ test("a new project starts with the Execution Type actors of the template, and a
   assert.deepEqual(Object.values(templateDirectory(ProjectTemplate.parse(older), "owner").executionDefaults), ["claude", "claude", "claude", "claude"]);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Operation: "ghost" } }).success, false);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Validation: "gpt" } }).success, false);
+});
+
+test("a Transition into a State only one actor can leave gives the card to that actor", () => {
+  const only = (from: string) => DEFAULT_WORKFLOW.transitions.filter((t) => t.from === from).flatMap((t) => t.guards.filter((g) => g.pill === "actor-required").map((g) => g.params.actor));
+  const entries = DEFAULT_WORKFLOW.transitions.filter((t) => only(t.to).length > 0);
+  assert.equal(entries.length, 7);
+  for (const t of entries) assert.deepEqual(t.effects.filter((e) => e.pill === "assign-actor").map((e) => e.params.actor), [only(t.to)[0]], t.id);
 });
