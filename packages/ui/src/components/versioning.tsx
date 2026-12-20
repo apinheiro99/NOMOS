@@ -1,4 +1,4 @@
-import { bump, rank } from "@nomos/shared";
+import { Release, bump, compareReleases } from "@nomos/shared";
 import { useState } from "react";
 import { Badge, Button } from "./ui.tsx";
 
@@ -17,7 +17,7 @@ export function PublishBar({ latest, suggested, disabled, onPublish }: { latest:
   const [level, setLevel] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const next = typed ?? bump(latest, level ?? suggested);
-  const valid = /^\d+\.\d+\.\d+$/.test(next) && rank(next) > rank(latest);
+  const valid = Release.safeParse(next).success && compareReleases(next, latest) > 0;
   return (
     <div className="row">
       <Button weight="primary" disabled={disabled || !valid} onClick={() => { onPublish(next); setLevel(null); setTyped(null); }}>Publish {next}</Button>

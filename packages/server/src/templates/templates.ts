@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, rank, sectionRules, seedLibrary } from "@nomos/shared";
+import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, compareReleases, sectionRules, seedLibrary } from "@nomos/shared";
 import { z } from "zod";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, revisionConflict } from "../problem.js";
@@ -61,7 +61,7 @@ export function createTemplates(pool: pg.Pool) {
         const own = rows.filter((r) => r.id === draft.id);
         const latest = latestVersions(own)[0];
         if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
-        if (latest && rank(draft.version) <= rank(latest.version)) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+        if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
         if (latestVersions(rows).some((r) => r.id !== draft.id && r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
         await insertVersion(client, { ...draft, startsRound: false, fieldRules: sectionRules(draft.text, latest?.field_rules) });
       });

@@ -1,4 +1,4 @@
-import { headings, latestVersions, rank, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
+import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { keys, useApi, useLibrary } from "../api/context.ts";
@@ -32,7 +32,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   const [draft, setDraft] = useState<{ name: string; text: string } | null>(null);
   const newest = latestVersions(library.versions);
   const id = newest.some((t) => t.id === open.id) ? open.id : newest[0].id;
-  const versions = library.versions.filter((t) => t.id === id).sort((a, b) => rank(b.version) - rank(a.version));
+  const versions = library.versions.filter((t) => t.id === id).sort((a, b) => compareReleases(b.version, a.version));
   const current = versions.find((t) => t.version === open.version) ?? versions[0];
   const older = versions.find((v) => v.version === compare);
   const shown = draft ?? current;

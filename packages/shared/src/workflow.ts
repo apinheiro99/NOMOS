@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VERSION_PATTERN, bump, compareReleases } from "./version.ts";
 import { ArtifactModels, CardSections, CARD_SECTIONS } from "./artifacts.ts";
 
 // The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
@@ -96,12 +97,7 @@ export type WorkflowVersion = z.infer<typeof WorkflowVersion>;
 export const DefaultWorkflow = z.object({ projectId: z.string(), number: z.number().int().positive() }).nullable();
 export type DefaultWorkflow = z.infer<typeof DefaultWorkflow>;
 
-export const Release = z.string().regex(/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/, "Use three numbers, like 1.2.0");
-
-export function compareReleases(a: string, b: string): number {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
-}
+export const Release = z.string().regex(VERSION_PATTERN, "Use three numbers, like 1.2.0");
 
 /** The releases of a project, newest number first. */
 export const released = (versions: readonly WorkflowVersion[]): (WorkflowVersion & { release: string })[] =>
@@ -110,7 +106,5 @@ export const released = (versions: readonly WorkflowVersion[]): (WorkflowVersion
 /** The number a version gets when it is put in force without having been published. */
 export function nextRelease(versions: readonly WorkflowVersion[]): string {
   const latest = released(versions)[0]?.release;
-  if (!latest) return "1.0.0";
-  const [major, minor] = latest.split(".").map(Number);
-  return `${major}.${minor + 1}.0`;
+  return latest ? bump(latest, "minor") : "1.0.0";
 }
