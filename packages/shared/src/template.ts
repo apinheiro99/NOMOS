@@ -44,7 +44,7 @@ export function bindStates(document: WorkflowDocument, statuses: readonly Connec
 }
 
 export const templateDirectory = ({ actors, defaultActor, executionDefaults = {} }: ProjectTemplate, account: string): ActorDirectory => ({
-  revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account })), defaults: Object.fromEntries(ItemType.options.map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
+  revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account })), defaults: Object.fromEntries([...ItemType.options, "epic"].map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
   executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, executionDefaults[t] === undefined ? defaultActor : executionDefaults[t]])) as ActorDirectory["executionDefaults"],
 });
 

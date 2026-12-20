@@ -32,6 +32,8 @@ The allowed and refused columns name the lowest level that covers each case. `fl
 | Move the workflow does not have | n/a | staging |
 | Status changed around NOMOS | n/a | staging (`governed-property`) |
 | Owner Required | flow | flow |
+| Only the assignee moves | flow | flow (no assignee, not the assignee); shared and server |
+| Only the assignee comments, no assignee change by MCP, first assignee | server | server |
 | Artifact Required | staging, flow | staging, flow |
 | Actor Required (owner) | server | flow |
 | Tasks Closed (Story) | server | not end to end |
@@ -57,7 +59,7 @@ The allowed and refused columns name the lowest level that covers each case. `fl
 
 Story transitions: none end to end.
 
-The whole graph is also walked below staging, for Tasks and Stories: every pair of States and each kind of actor in `packages/shared/tests/transition-matrix.test.ts` (rules only), and every State of a Task in the engine with a fake Taiga (`packages/server/tests/executions.test.ts`).
+The whole graph is also walked below staging, for Tasks and Stories: every pair of States and each kind of actor, assignee or not, in `packages/shared/tests/transition-matrix.test.ts` (rules only), and every State of a Task in the engine with a fake Taiga (`packages/server/tests/executions.test.ts`).
 
 ## The fake Taiga
 
@@ -76,7 +78,7 @@ The whole graph is also walked below staging, for Tasks and Stories: every pair 
 
 - A workflow other than the default one (States, Transitions or rules drawn by the test), and rules changed between versions.
 - Stories, promotion of a Story, the owner deciding in Human Decision, notifications, webhooks from Taiga, Audit settlement of an unknown result.
-- "Assignee only" does not exist yet.
+- The assignee rule on comments, assignee changes and first assignee at creation (server only).
 
 ## Running it
 

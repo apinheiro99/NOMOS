@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Actor, ExecutionType, ItemType, Permission, type ActorDirectory, type Project } from "@nomos/shared";
+import { Actor, ExecutionType, Permission, type ActorDirectory, type Project } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
@@ -19,16 +19,7 @@ const EXECUTION = {
   Documentation: "writes documents",
   Operation: "runs, deploys or configures",
 } as const satisfies Record<ExecutionType, string>;
-const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<ItemType, string>;
-
-/** Epics have no default actor yet: shown as not working, nothing is saved. */
-function EpicDefault({ actors }: { actors: Actor[] }) {
-  return (
-    <div className="soon-field" title="Soon">
-      <Field label="Epics">{(c) => <select {...c}><option value="">Nobody</option><option>Anyone</option><ActorOptions actors={actors} /></select>}</Field>
-    </div>
-  );
-}
+const CREATED = { epic: "Epics", story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<keyof ActorDirectory["defaults"], string>;
 
 export function Actors({ project }: { project: Project }) {
   return <Loaded query={useActors(project.id)}>{(directory) => <Directory project={project} directory={directory} />}</Loaded>;
@@ -62,9 +53,9 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   });
   const remove = (id: string) => {
     const without = (value: string | null) => (value === id ? null : value);
-    const { story, task, issue } = directory.defaults;
+    const { story, task, issue, epic } = directory.defaults;
     save.mutate({
-      ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue) },
+      ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue), epic: without(epic) },
       executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, without(directory.executionDefaults[t])])) as ActorDirectory["executionDefaults"],
     });
   };
@@ -87,9 +78,8 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
         <div className="stack">
           <p className="muted">Who creates the item is its first assignee. "Assign to: project default" uses it too.</p>
           <div className="cols">
-            <EpicDefault actors={directory.actors} />
-            {ItemType.options.map((type) => (
-              <Field key={type} label={ITEM[type]}>{(c) => (
+            {(Object.keys(CREATED) as (keyof typeof CREATED)[]).map((type) => (
+              <Field key={type} label={CREATED[type]}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
                   <option className="soon-option" disabled>Anyone (soon)</option>

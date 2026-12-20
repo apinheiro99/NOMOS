@@ -26,7 +26,8 @@ export type Actor = z.infer<typeof Actor>;
 export const ActorDirectory = z.object({
   revision: z.number().int().positive(),
   actors: z.array(Actor),
-  defaults: z.record(ItemType, z.string().nullable()),
+  /** Who creates each type of item: its first assignee. An Epic is created and never moved by a workflow; directories saved before it had a creator have none. */
+  defaults: z.strictObject({ story: z.string().nullable(), task: z.string().nullable(), issue: z.string().nullable(), epic: z.string().nullable().default(null) }),
   /** Default actor of a Task by its Execution Type. Nobody here: the default of the item type counts. Directories saved before it existed have none. */
   executionDefaults: z.record(ExecutionType, z.string().nullable()).default(noExecutionDefaults),
 });
@@ -69,6 +70,6 @@ export type NewProject = z.infer<typeof NewProject>;
 export const emptyDirectory = (): ActorDirectory => ({
   revision: 1,
   actors: [{ id: "owner", name: "Product Owner", kind: "person", account: "owner", permissions: ["read", "execute", "administrator"] }],
-  defaults: { story: null, task: null, issue: null },
+  defaults: { story: null, task: null, issue: null, epic: null },
   executionDefaults: noExecutionDefaults(),
 });

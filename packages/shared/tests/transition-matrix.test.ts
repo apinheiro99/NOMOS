@@ -25,14 +25,17 @@ const owner = emptyDirectory().actors[0];
 const directory: ActorDirectory = { ...emptyDirectory(), defaults: { story: "agent", task: "agent", issue: null }, actors: [owner, { ...owner, id: "agent", name: "Agent", account: "agent" }, { ...owner, id: "reader", name: "Reader", account: "reader", permissions: ["read"] }] };
 const statesOf = (type: GovernedItem) => DEFAULT_WORKFLOW.states.filter((s) => s.itemType === type);
 
-test("transition matrix: drawn moves are allowed, every other pair of States is denied, for each kind of actor", () => {
+test("transition matrix: drawn moves are allowed, every other pair of States is denied, for each kind of actor and assignee", () => {
   for (const type of ["task", "story"] as const) {
     for (const from of statesOf(type)) for (const to of statesOf(type)) {
       const drawn = DRAWN[type][from.name]?.includes(to.name) ?? false;
       const ownerOnly = drawn && from.name.endsWith(OWNER_ONLY);
       for (const [actorId, allowed] of [["owner", drawn], ["agent", drawn && !ownerOnly], ["reader", false], ["stranger", false]] as const) {
-        const { decision, reason } = simulate(DEFAULT_WORKFLOW, directory, { stateId: from.id, toId: to.id, actorId, itemType: type, ownerId: "owner", openTasks: [] });
-        assert.equal(decision, allowed ? "ALLOW" : "DENY", `${type}: ${from.name} → ${to.name} by ${actorId}: ${reason}`);
+        // Asked by the assignee, then about a card of somebody else and of nobody: those are never allowed.
+        for (const ownerId of [actorId, actorId === "owner" ? "agent" : "owner", null]) {
+          const { decision, reason } = simulate(DEFAULT_WORKFLOW, directory, { stateId: from.id, toId: to.id, actorId, itemType: type, ownerId, openTasks: [] });
+          assert.equal(decision, allowed && ownerId === actorId ? "ALLOW" : "DENY", `${type}: ${from.name} → ${to.name} by ${actorId}, assignee ${ownerId}: ${reason}`);
+        }
       }
     }
   }
