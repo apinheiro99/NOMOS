@@ -156,7 +156,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .editor:not(.listing) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .history { display: flex; align-items: center; gap: var(--s-1); }
 .flowbar .tabs { gap: 0; }
-.flowbar .versionbar .level { max-width: 140px; }
+.flowbar .versionbar .row .level { max-width: 230px; }
 .editor.listing { grid-template-rows: none; height: auto; align-content: start; }
 .flowbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .versionbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
