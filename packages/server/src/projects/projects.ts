@@ -42,8 +42,11 @@ export interface ProjectSource {
   statuses(connectorProject: string): Promise<ConnectorStatus[]>;
   /** The statuses of the Stories. */
   storyStatuses(connectorProject: string): Promise<ConnectorStatus[]>;
-  /** A new project of the Connector, already like the template, with the statuses of the States. When it fails it leaves nothing behind. */
-  create(name: string, template: ProjectTemplate, states: readonly WorkflowState[]): Promise<ConnectorProject>;
+  /** A new project of the Connector, already like the template, with the statuses of the States. A project of this name that an earlier try
+   * left unfinished, and that is not in `governed`, is finished instead (`resumed`). When it fails it deletes what this call created. */
+  create(name: string, template: ProjectTemplate, states: readonly WorkflowState[], governed: ReadonlySet<string>): Promise<ConnectorProject & { resumed?: boolean }>;
+  /** NOMOS stored the project: it is no longer an unfinished creation. */
+  created(connectorProject: string, name: string): Promise<void>;
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
@@ -160,16 +163,20 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     },
   };
 
-  /** One request at a time per key: two at once would create two projects in the Connector. */
+  /** One request at a time per name: two at once would create two projects in the Connector, or both finish the same one. */
   async function createFromTemplate(name: string, key: string, author: string): Promise<Project> {
     try {
-      return await withProjectLock(pool, `create:${key}`, async () => {
+      return await withProjectLock(pool, `create:${name}`, async () => {
         const repeated = await byKey(key);
         if (repeated) return repeated;
         const { template } = await templates.get();
         const document = withStoryFlow(await defaultDocument(pool));
-        const created = await ask(() => source.create(name, template, document.states));
-        return register(name, key, author, created, bindStates(document, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"));
+        const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
+        const created = await ask(() => source.create(name, template, document.states, new Set(rows.map((r) => r.id))));
+        const project = await register(name, key, author, created, bindStates(document, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"), created.resumed);
+        // The project exists on both sides: failing to clear the mark changes nothing, a governed project is never resumed.
+        await source.created(created.id, name).catch((e: Error) => process.stderr.write(`nomos projects: project ${created.id} still says it is being created: ${e.message}\n`));
+        return project;
       });
     } catch (error) {
       if (error instanceof ProjectLockBusyError) throw new Problem(409, "project-being-created", "Already being created", "This same request is still running. Wait a moment and open Projects.");
@@ -177,7 +184,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     }
   }
 
-  async function register(name: string, key: string, author: string, found: ConnectorProject, document: WorkflowDocument, people: ActorDirectory): Promise<Project> {
+  async function register(name: string, key: string, author: string, found: ConnectorProject, document: WorkflowDocument, people: ActorDirectory, resumed = false): Promise<Project> {
     try {
       await inTransaction(pool, async (client) => {
         const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, key]);
@@ -185,7 +192,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
         const draft = await insertDraft(client, rows[0].id, document, null, author);
         const { revision, ...directory } = people;
         await client.query("INSERT INTO actor_directories (project_id, revision, directory) VALUES ($1, $2, $3)", [rows[0].id, revision, JSON.stringify(directory)]);
-        await recordEvent(client, rows[0].id, { actor: author, type: "configuration", summary: `Project ${name} created`, workflowVersion: null, steps: [{ name: "Import", outcome: "done", detail: `${draft.document.states.length} States imported.` }] });
+        await recordEvent(client, rows[0].id, { actor: author, type: "configuration", summary: `Project ${name} created`, workflowVersion: null, steps: [{ name: "Import", outcome: "done", detail: `${draft.document.states.length} States imported.` }, ...(resumed ? [{ name: "Recovery", outcome: "done" as const, detail: `Finished the Connector project ${found.id} that an earlier try left unfinished.` }] : [])] });
       });
       return (await byKey(key))!;
     } catch (error) {

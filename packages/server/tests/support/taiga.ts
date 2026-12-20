@@ -43,6 +43,7 @@ export function memoryTaiga() {
     write(path);
     const row = { id: next++, version: 1, ...body, ...(path === "/projects" ? { is_kanban_activated: false, is_epics_activated: false } : {}) } as Row;
     table(path).push(row);
+    if (path === "/memberships") (tables.users ??= []).push({ id: next++, project: body.project, username: body.username });
     if (path === "/projects") for (const kind of ["userstory-statuses", "task-statuses", "issue-statuses", "epic-statuses", "issue-types", "priorities", "severities"])
       (tables[kind] ??= []).push(...["New", "Wishlist"].map((name, i) => ({ id: next++, project: row.id, name, color: "#000000", order: i + 1, is_closed: false })));
     return row;
