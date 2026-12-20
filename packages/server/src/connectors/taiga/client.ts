@@ -171,9 +171,9 @@ export class TaigaClient {
     return { data, headers };
   }
 
-  // An internal read that needs hidden position keys (only taiga_userstory_move_to_backlog reads backlog_order); never returned to callers.
+  // An internal read, every row, that needs hidden position keys (only taiga_userstory_move_to_backlog reads backlog_order); never returned to callers.
   async getKeeping(keep: readonly string[], path: string, params?: Record<string, unknown>): Promise<unknown> {
-    return this.request("GET", path, { params, keep });
+    return this.request("GET", path, { params, keep, allPages: true });
   }
 
   // Every row of a list endpoint in ONE response (Taiga's x-disable-pagination): callers that must be exhaustive (identity scans) never

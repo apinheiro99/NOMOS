@@ -160,12 +160,12 @@ test("a status that still holds cards blocks the template until somebody says wh
   const { state, tables, client } = memoryTaiga();
   const { id } = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });
   const old = tables["task-statuses"].find((s) => s.name === "Wishlist")!;
-  tables.tasks = [{ id: 1, version: 1, project: id, status: old.id }];
+  tables.tasks = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, version: 1, project: id, status: old.id }));
   const before = state.writes;
   const blocked = await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states });
-  assert.deepEqual([blocked.ok, blocked.profile.blockers.map((b) => [b.value, b.cards]), state.writes], [false, [["Wishlist", { tasks: 1 }]], before]);
+  assert.deepEqual([blocked.ok, blocked.profile.blockers.map((b) => [b.value, b.cards]), state.writes], [false, [["Wishlist", { tasks: 31 }]], before]);
   await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states, remap: { "task-statuses": { Wishlist: "Request" } } });
-  assert.equal(tables["task-statuses"].find((s) => s.id === tables.tasks[0].status)?.name, "Request");
+  assert.deepEqual([...new Set(tables.tasks.map((t) => tables["task-statuses"].find((s) => s.id === t.status)?.name))], ["Request"]);
   assert.ok(!tables["task-statuses"].some((s) => s.name === "Wishlist"));
 });
 

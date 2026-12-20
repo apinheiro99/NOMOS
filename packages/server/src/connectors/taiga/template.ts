@@ -118,7 +118,7 @@ async function applyProfile(client: TaigaClient, project: number, profile: Recor
       for (const e of leftovers) {
         const cards: Record<string, number> = {};
         for (const u of USAGE[resource] ?? []) {
-          const rows = await client.get(u.path, { project, [u.field]: e.id });
+          const rows = await client.getAll(u.path, { project, [u.field]: e.id });
           if (Array.isArray(rows) && rows.length) cards[u.label] = rows.length;
         }
         const toName = opts.remap?.[resource]?.[e.name];
@@ -155,7 +155,7 @@ async function applyProfile(client: TaigaClient, project: number, profile: Recor
       const target = ((await client.get(`/${m.resource}`, { project })) as Existing[]).find((x) => norm(x.name) === norm(m.toName));
       if (!target) throw new Error(`target "${m.toName}" not found`);
       for (const u of USAGE[m.resource] ?? []) {
-        const rows = (await client.get(u.path, { project, [u.field]: m.from.id })) as { id: number; version?: number }[];
+        const rows = (await client.getAll(u.path, { project, [u.field]: m.from.id })) as { id: number; version?: number }[];
         for (const card of rows) { await client.patch(`${u.path}/${card.id}`, { [u.field]: target.id, version: card.version }); report.applied++; }
       }
     } catch (e) { entry.failed.push(`move cards ${m.from.name} -> ${m.toName}: ${e instanceof Error ? e.message : String(e)}`); report.failed++; report.ok = false; }

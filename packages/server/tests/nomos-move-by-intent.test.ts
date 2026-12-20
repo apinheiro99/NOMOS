@@ -30,7 +30,8 @@ beforeEach(() => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
     requests.push({ method, path, query: Object.fromEntries(u.searchParams), body });
-    const ok = (x) => new Response(JSON.stringify(x), { status: 200 });
+    // Taiga answers a list 30 rows a page unless pagination is disabled.
+    const ok = (x) => new Response(JSON.stringify(Array.isArray(x) && !new Headers(init.headers).has("x-disable-pagination") ? x.slice(0, 30) : x), { status: 200 });
     if (method === "GET") {
       if (path === "/tasks") return ok(world.tasksInColumn);
       if (path.startsWith("/tasks/")) { const id = Number(path.split("/")[2]); return ok({ id, user_story: 100, milestone: 50, status: 332, project: 49, ...(world.taskOverride?.[id] ?? {}) }); }
@@ -56,6 +57,12 @@ async function tool() {
 const run = async (args) => { const t = await tool(); return t.handler(z.object(t.schema).parse(args), {}); };
 const writes = () => requests.filter((r) => r.method !== "GET");
 const text = (r) => JSON.parse(r.content[0].text);
+
+test("a column longer than one Taiga page is read whole", async () => {
+  world.tasksInColumn = Array.from({ length: 35 }, (_, i) => ({ id: i + 1, taskboard_order: i + 1, status: 332, milestone: 50 }));
+  await run({ kind: "task", id: 35, container_id: 50, direction: "up" });
+  assert.equal(writes()[0]?.body.bulk_tasks.length, 35);
+});
 
 test("taiga_move exposes intent fields, not raw order numbers", async () => {
   const t = await tool();
