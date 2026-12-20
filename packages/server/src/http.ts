@@ -157,7 +157,9 @@ export function startNomosHttpServer(
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
     if (pathname === "/notifications" || pathname === "/notifications/health") return void handleNotifications(config, pathname, useCases, req, res);
-    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res);
+    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res, useCases && (async (e) => {
+      for (const m of e.meanings) if (m.kind === "status-moved" && m.from !== null && m.to !== null) await useCases.executions.statusMoved(String(e.project), { entity: e.entity, ref: e.ref, from: m.from, to: m.to, at: e.at });
+    }));
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");
