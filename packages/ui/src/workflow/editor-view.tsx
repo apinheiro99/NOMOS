@@ -149,7 +149,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     return () => removeEventListener("keydown", cancel);
   }, []);
   // Planned rules are only shown: the canvas counts them, the document never holds them.
-  const marks = (transitionId: string, guard: boolean) => planned.filter((p) => p.transitionId === transitionId && guard === p.item.name.startsWith("Require ")).map((p) => ({ id: p.key, pill: p.item.name, version: 1, params: {} }));
+  const marks = (transitionId: string, guard: boolean) => planned.filter((p) => p.transitionId === transitionId && guard === (p.item.slot === "guard")).map((p) => ({ id: p.key, pill: p.item.name, version: 1, params: {} }));
   const drawn = { ...visible, transitions: visible.transitions.map((t) => ({ ...t, guards: [...t.guards, ...marks(t.id, true)], effects: [...t.effects, ...marks(t.id, false)] })) };
   const requestDelete = () => {
     if (selected?.type === "transition") edit({ type: "remove-transition", id: selected.id });

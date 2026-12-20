@@ -1,15 +1,14 @@
-import { ASSIGN_PILLS } from "./inspector.tsx";
-import { PILLS, type Pill } from "@nomos/shared";
+import { PILLS, isAssign, type Pill } from "@nomos/shared";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { Icon } from "../components/icons.tsx";
 
 const FORMAT = "application/x-nomos-tool";
 /** Rules planned in the architecture and not built yet. */
-export type Soon = { id: string; name: string; kind: "guard" | "effect" | "git"; soon: true };
-const soon = (kind: Soon["kind"], name: string): Soon => ({ id: `soon:${name}`, name, kind, soon: true });
+export type Soon = { id: string; name: string; kind: "guard" | "effect" | "git"; /** Where it will sit on a Transition. */ slot: "guard" | "effect"; soon: true };
+const soon = (kind: Soon["kind"], name: string, slot: Soon["slot"] = kind === "guard" ? "guard" : "effect"): Soon => ({ id: `soon:${name}`, name, kind, slot, soon: true });
 export const SOON: readonly Soon[] = [
   soon("effect", "Notify Actor"), soon("effect", "Create Continuation"),
-  soon("git", "Require Merge Context"), soon("git", "Require CI Passing"), soon("git", "Create Branch"), soon("git", "Commit"), soon("git", "Push"), soon("git", "Merge"), soon("git", "Delete Branch"),
+  soon("git", "Require Merge Context", "guard"), soon("git", "Require CI Passing", "guard"), soon("git", "Create Branch"), soon("git", "Commit"), soon("git", "Push"), soon("git", "Merge"), soon("git", "Delete Branch"),
 ];
 export type Placeable = Pill | Soon;
 export type Tool = { kind: "state" } | { kind: "pill"; pill: Placeable };
@@ -70,7 +69,7 @@ export function Palette({ capabilities, stories, onAddState, onAddPill }: Props)
         <details key={kind} className="stack" open={open.includes(kind)} onToggle={(e) => remember(kind, e.currentTarget.open)}>
           <summary className="small muted">{{ guard: "Require", effect: "Effects", git: "Git" }[kind]}</summary>
           <div className="stack">
-            {PILLS.filter((p) => p.kind === kind && !ASSIGN_PILLS.includes(p.id) && (p.item === undefined || stories)).map((pill) => {
+            {PILLS.filter((p) => p.kind === kind && !isAssign(p.id) && (p.item === undefined || stories)).map((pill) => {
               const supported = capabilities.includes(pill.requires);
               return <button key={pill.id} type="button" className={`tool ${kind}`} title={supported ? pill.description : `Not available: the Connector does not support ${pill.requires}.`} disabled={!supported} draggable={supported} onDragStart={dragTool(pill.id)} onClick={() => onAddPill(pill)}><Icon name={pill.kind} /><span>{pill.name}</span></button>;
             })}
