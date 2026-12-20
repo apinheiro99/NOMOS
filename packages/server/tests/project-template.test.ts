@@ -78,6 +78,47 @@ test("a failure halfway leaves nothing behind, and the same request can be repea
   assert.equal((await create()).name, "Shop");
 }));
 
+test("a creation interrupted at any stored step is finished by asking again, on the same Connector project", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, tables, client } = memoryTaiga();
+  const taiga = client as unknown as { post(path: string, body: object): Promise<unknown>; delete(path: string): Promise<void> };
+  const { post, delete: remove } = taiga;
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const { revision, template } = await use.templates.get();
+  await use.templates.save({ ...template, actors: template.actors.map((a) => (a.id === "claude" ? { ...a, account: "claude-code" } : a)) }, revision);
+  // Each try has a new key, as when the dialog is opened again.
+  let tries = 0;
+  const create = () => use.projects.create({ name: "Shop", start: "template" }, `k${tries++}`, "test");
+
+  // The answer of the create is lost.
+  taiga.post = async (path, body) => { const row = await post(path, body); if (path === "/projects") throw new Error("reset"); return row; };
+  await assert.rejects(create(), { code: "connector-unavailable" });
+  taiga.post = post;
+  // Halfway through the template, and after the members, with no chance to delete.
+  taiga.delete = async () => { throw new Error("gone"); };
+  for (const failOn of ["/severities", "/memberships"]) {
+    state.failOn = failOn;
+    await assert.rejects(create());
+    state.failOn = "";
+  }
+  // The Connector project is complete and NOMOS cannot store it.
+  await pool.query("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'db down'; END $$; CREATE TRIGGER refuse BEFORE INSERT ON actor_directories FOR EACH ROW EXECUTE FUNCTION refuse()");
+  await assert.rejects(create(), /db down/);
+  await pool.query("DROP TRIGGER refuse ON actor_directories");
+  taiga.delete = remove;
+  assert.deepEqual([tables.projects.length, (await use.projects.list()).length], [1, 0]);
+
+  const born = await create();
+  assert.equal(born.connectorProject, String(tables.projects[0].id));
+  assert.deepEqual([tables.projects.length, tables.roles.length, tables.memberships.length, tables.projects[0].description], [1, 1, 1, "Shop"]);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM workflow_versions WHERE project_id = $1", [born.id])).rows[0].n, 1);
+
+  // A project already under NOMOS is never taken over, even still marked: the same name then makes another one.
+  tables.projects[0].description = "[nomos:creating]";
+  assert.notEqual((await create()).connectorProject, born.connectorProject);
+  assert.equal(tables.projects.length, 2);
+}));
+
 test("the template in the database wins over the one that ships with NOMOS", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const { tables, client } = memoryTaiga();
