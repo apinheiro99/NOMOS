@@ -47,8 +47,9 @@ export function fromLibrary(document: WorkflowDocument, rows: LibraryRow[]): Wor
     const own = rows.filter((t) => t.id === a.templateId).sort((x, y) => compareReleases(y.version, x.version));
     const found = own.find((t) => t.version === a.version) ?? own[0];
     if (found) return { ...a, version: found.version, ...content(found) } as typeof a;
-    const { templateId: _deleted, ...copy } = a;
-    return copy as typeof a;
+    const copy = { ...a };
+    delete copy.templateId;
+    return copy;
   });
   return { ...document, artifacts };
 }
