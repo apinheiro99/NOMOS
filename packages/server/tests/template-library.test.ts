@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { TEMPLATE_CATALOG } from "@nomos/shared";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
@@ -23,7 +26,7 @@ const setup = async (pool: Parameters<typeof createUseCases>[0]) => {
 };
 const draft = { id: "task-description", type: "description", name: "Task Description", version: "2.0.0", text: "**Goal**\nSay it.\n\n**Proof**\nShow it." };
 
-test("the library is born with the files, and a published version never changes", needsDatabase, () => withDatabase(async (pool) => {
+test("the library is born with the shipped templates, and a published version never changes", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
   const born = await use.templates.library();
   assert.equal(born.versions.length, TEMPLATE_CATALOG.length);
@@ -95,6 +98,9 @@ test("the API reads, publishes and chooses", needsDatabase, () => withDatabase(a
     assert.equal((await send("DELETE", "/templates/task-description/versions/2.0.0")).status, 200);
     assert.equal((await send("DELETE", "/templates/task-description")).status, 200);
     assert.equal((await send("DELETE", "/templates/task-description")).status, 404);
+    assert.equal((await send("GET", "/template-usage")).status, 200);
+    assert.equal((await send("PUT", "/retention", { days: 7 })).body.days, 7);
+    assert.equal((await send("POST", "/deleted-items/nothing/restore")).status, 404);
   } finally {
     server.close();
   }
@@ -123,6 +129,8 @@ test("delete removes the rows: one version, or the whole template, which leaves 
   assert.equal(one.cards.task, "task-description");
   await assert.rejects(use.templates.remove("task-description", "2.0.0"), { code: "template-not-found" });
 
+  await assert.rejects(use.templates.remove("task-description"), { code: "template-in-use" });
+  await use.templates.setCards({ epic: null, story: "story-description", task: null, issue: null });
   const gone = await use.templates.remove("task-description");
   assert.equal(gone.versions.some((v) => v.id === "task-description"), false);
   assert.equal(gone.cards.task, null);
@@ -131,9 +139,56 @@ test("delete removes the rows: one version, or the whole template, which leaves 
   await assert.rejects(use.templates.remove("task-description"), { code: "template-not-found" });
 }));
 
-test("an emptied library stays empty, also after a restart", needsDatabase, () => withDatabase(async (pool) => {
+test("what is used needs a replacement, workflows keep a reference, and the deleted comes back", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
-  for (const id of new Set((await use.templates.library()).versions.map((v) => v.id))) await use.templates.remove(id);
-  const { use: restarted } = await setup(pool);
-  assert.deepEqual(await restarted.templates.library(), { versions: [], cards: { epic: null, story: null, task: null, issue: null } });
+  const project = await use.projects.create({ name: "P", start: "template" }, "k", "test");
+  const artifacts = async () => (await use.workflows.versions(project.id))[0].document.artifacts;
+  const stored = async () => (await pool.query("SELECT document->'artifacts' AS a FROM workflow_versions")).rows[0].a as Record<string, unknown>[];
+  assert.equal((await stored()).every((a) => a.templateId !== undefined && a.sections === undefined && a.name === undefined), true);
+  const [first] = await artifacts();
+  assert.ok((await use.templates.usage()).some((u) => u.templateId === first.templateId && u.where.startsWith("P ")));
+
+  await use.templates.publish({ id: first.templateId!, type: "artifact", name: first.name, version: "9.0.0", text: "**Other**\nSay it." });
+  await assert.rejects(use.templates.remove(first.templateId!, first.version), { code: "template-in-use" });
+  await use.templates.remove(first.templateId!, first.version, { id: first.templateId!, version: "9.0.0" });
+  assert.deepEqual((await artifacts()).find((a) => a.id === first.id)!.sections, ["Other"]);
+
+  const { days, items } = await use.retention.get();
+  assert.deepEqual([days, items.length, items[0].kind, items[0].daysLeft], [5, 1, "Template version", 5]);
+  await use.retention.restore(items[0].key);
+  assert.ok((await use.templates.library()).versions.some((v) => v.id === first.templateId && v.version === first.version));
+
+  const draft = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
+  await use.workflows.deleteVersion(project.id, draft.number, "x");
+  await use.retention.restore((await use.retention.get()).items[0].key);
+  assert.equal((await use.workflows.versions(project.id))[0].number, draft.number);
+  await use.retention.setDays({ days: 0 });
+  await use.workflows.deleteVersion(project.id, draft.number, "x");
+  assert.deepEqual((await use.retention.get()).items, []);
+}));
+
+test("the last template of a kind stays", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const ids = [...new Set((await use.templates.library()).versions.filter((v) => v.type === "description").map((v) => v.id))];
+  await use.templates.setCards({ epic: null, story: null, task: null, issue: null });
+  for (const id of ids.slice(1)) await use.templates.remove(id);
+  await assert.rejects(use.templates.remove(ids[0]), { code: "template-last" });
+}));
+
+test("data from before 0022: a filled library stays, and the copies in workflows become references", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-mig-"));
+  const all = path.resolve(import.meta.dirname, "../migrations");
+  for (const file of await readdir(all)) if (file < "0022") await copyFile(path.join(all, file), path.join(before, file));
+  await migrate(pool, before);
+  const rules = { One: { requirement: "required", instructions: "Say it." } };
+  await pool.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) VALUES ('mine', '1.0.0', 'artifact', 'Mine', E'**One**\\nSay it.', $1)", [JSON.stringify(rules)]);
+  await pool.query("INSERT INTO template_library_seed DEFAULT VALUES");
+  const copy = { id: "a", name: "Mine", version: "1.0.0", startsRound: false, answers: [], sections: ["One"], fieldRules: rules };
+  const lost = { ...copy, id: "b", name: "Lost" };
+  const project = (await pool.query("INSERT INTO projects (name) VALUES ('Old') RETURNING id")).rows[0].id;
+  await pool.query("INSERT INTO workflow_versions (project_id, number, status, author, document) VALUES ($1, 1, 'draft', 'x', $2)", [project, JSON.stringify({ artifacts: [copy, lost] })]);
+  await migrate(pool);
+  assert.deepEqual((await pool.query("SELECT document->'artifacts' AS a FROM workflow_versions")).rows[0].a, [{ id: "a", templateId: "mine", version: "1.0.0", answers: [] }, lost]);
+  assert.deepEqual((await pool.query("SELECT id FROM template_versions")).rows, [{ id: "mine" }]);
+  await rm(before, { recursive: true });
 }));

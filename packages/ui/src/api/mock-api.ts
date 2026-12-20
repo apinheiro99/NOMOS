@@ -1,11 +1,11 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
-import { ApiError, RETENTION_DAYS, type DeletedItem, type NomosApi, type TemplateUse } from "./nomos-api.ts";
+import { ApiError, RETENTION_DAYS, type NomosApi } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -23,14 +23,14 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
-  // card 130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
+  // how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
   let retentionDays = RETENTION_DAYS;
   let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
   const bin = (name: string, kind: DeletedItem["kind"], undo: () => void) => {
     if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });
   };
   let chosen: DefaultWorkflow = null;
-  // card 131, mock only: uses by projects that are only a name here, so that the lists have one, several and many.
+  // Demo data: uses by projects that are only a name here, so that the lists have one, several and many.
   const portal = (i: number) => `Client portal ${String(i).padStart(2, "0")} v1.0.0 (in force)`;
   let outside: (TemplateUse & { version: string })[] = data.size === 0 ? [] : [
     ...Array.from({ length: 18 }, (_, i) => ({ templateId: "implementation-blueprint", version: "1.4.2", where: portal(i + 1) })),
@@ -179,6 +179,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         const kept = library.versions.filter((v) => !gone.includes(v));
         const whole = !kept.some((v) => v.id === id);
         const types = whole ? (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id) : [];
+        if (whole && !kept.some((v) => v.type === gone[0].type)) throw problem(409, "template-last", "This cannot be deleted", "It is the last one of its kind. Create another one first.");
         const inUse = types.length > 0 || uses().some((u) => u.templateId === id && gone.some((g) => g.version === u.version));
         const to = replacement && named(replacement.id, replacement.version);
         if (inUse && (!to || gone.includes(to) || to.type !== gone[0].type)) throw problem(409, "template-in-use", "This is in use", "Choose what takes its place.");

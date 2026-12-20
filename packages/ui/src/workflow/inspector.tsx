@@ -142,7 +142,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
       const existing = document.artifacts.find((a) => a.name.toLowerCase() === template.name.toLowerCase());
       value = existing?.id ?? newId();
       if (!existing) onEdit({ type: "add-artifact", id: value });
-      onEdit({ type: "update-artifact", id: value, patch: { name: template.name, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
+      onEdit({ type: "update-artifact", id: value, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
     }
     onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [name]: value } });
   };

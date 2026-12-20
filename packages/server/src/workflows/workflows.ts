@@ -3,10 +3,12 @@ import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowN
 import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
+import { dehydrate, fromLibrary, hydrate, libraryRows, type LibraryRow } from "../templates/references.js";
+import { keep } from "../templates/retention.js";
 
 const COLUMNS = "number, name, status, release, revision, based_on, author, updated_at, activated_at, document";
-const toVersion = (row: Record<string, unknown>): WorkflowVersion => WorkflowVersion.parse({
-  number: row.number, name: row.name, status: row.status, release: row.release, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
+const toVersion = (row: Record<string, unknown>, library: LibraryRow[]): WorkflowVersion => WorkflowVersion.parse({
+  number: row.number, name: row.name, status: row.status, release: row.release, revision: row.revision, basedOn: row.based_on, author: row.author, document: hydrate(row.document as Record<string, unknown>, library),
   updatedAt: (row.updated_at as Date).toISOString(), activatedAt: (row.activated_at as Date | null)?.toISOString() ?? null,
 });
 export const versionImmutable = () => new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited. Create a new draft from it.");
@@ -14,20 +16,22 @@ const versionNotFound = (number: number) => new Problem(404, "version-not-found"
 
 /** Adds a draft with the next number, never one already used, and the name of the version it starts from. The caller holds the project row, so two drafts never get the same one. */
 export async function insertDraft(client: pg.PoolClient, projectId: string, document: WorkflowDocument, basedOn: number | null, author: string): Promise<WorkflowVersion> {
+  const library = await libraryRows(client);
   const { rows } = await client.query(
     `INSERT INTO workflow_versions (project_id, number, name, status, based_on, author, document)
      SELECT p.id, greatest(p.last_deleted_version, (SELECT coalesce(max(number), 0) FROM workflow_versions WHERE project_id = p.id)) + 1,
        (SELECT name FROM workflow_versions WHERE project_id = p.id AND number = $2), 'draft', $2, $3, $4
      FROM projects p WHERE p.id = $1 RETURNING ${COLUMNS}`,
-    [projectId, basedOn, author, JSON.stringify(document)],
+    [projectId, basedOn, author, JSON.stringify(dehydrate(document, library))],
   );
-  return toVersion(rows[0]);
+  return toVersion(rows[0], library);
 }
 
 /** The document new projects are born with: the chosen version, or the one that ships with NOMOS. */
 export async function defaultDocument(pool: pg.Pool): Promise<WorkflowDocument> {
   const { rows } = await pool.query("SELECT v.document FROM default_workflow d JOIN workflow_versions v USING (project_id, number)");
-  return rows.length === 0 ? DEFAULT_WORKFLOW : WorkflowDocument.parse(rows[0].document);
+  const library = await libraryRows(pool);
+  return rows.length === 0 ? fromLibrary(DEFAULT_WORKFLOW, library) : hydrate(rows[0].document, library);
 }
 
 /** The refusal to publish a document or to put it in force. */
@@ -72,7 +76,7 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
           actor: author, type: "configuration", summary: `Workflow ${release} published`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
           steps: [{ name: "Publish", outcome: "done", detail: `Draft v${number} is version ${release}.` }],
         });
-        return toVersion(rows[0]);
+        return toVersion(rows[0], await libraryRows(client));
       });
     },
 
@@ -125,7 +129,8 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
       const { rows } = await db.query(`SELECT ${COLUMNS} FROM workflow_versions WHERE project_id::text = $1 ORDER BY number DESC`, [projectId]);
       // Every project is born with a version, so none means no project.
       if (rows.length === 0) throw projectNotFound();
-      return rows.map(toVersion);
+      const library = await libraryRows(db);
+      return rows.map((row) => toVersion(row, library));
     },
 
     /** One version; without a number, the newest. */
@@ -161,7 +166,7 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
       });
     },
 
-    /** Deletes the row for good; its number is never used again. The audit keeps what it says about it. */
+    /** Deletes the row, kept for the retention days; its number is never used again. The audit keeps what it says about it. */
     async deleteVersion(projectId: string, number: number, author: string): Promise<WorkflowVersion> {
       return locked(projectId, async (client) => {
         const all = await this.versions(projectId, client);
@@ -170,7 +175,9 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
         if (version.status === "active") throw new Problem(409, "version-in-force", "This version cannot be deleted", "It is in force. Put another version in force first.");
         if ((await client.query("SELECT 1 FROM default_workflow WHERE project_id = $1 AND number = $2", [projectId, number])).rowCount !== 0) throw new Problem(409, "version-default", "This version cannot be deleted", "It is the default for new projects. Choose another default first.");
         if (all.length === 1) throw new Problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
-        await client.query("DELETE FROM workflow_versions WHERE project_id = $1 AND number = $2", [projectId, number]);
+        const row = (await client.query("DELETE FROM workflow_versions WHERE project_id = $1 AND number = $2 RETURNING to_jsonb(workflow_versions.*) AS data", [projectId, number])).rows[0];
+        const project = (await client.query("SELECT name FROM projects WHERE id = $1", [projectId])).rows[0];
+        await keep(client, `${project.name} ${version.release ? `v${version.release}` : `draft ${number}`}`, "Workflow version", row.data);
         await client.query("UPDATE projects SET last_deleted_version = greatest(last_deleted_version, $2) WHERE id = $1", [projectId, number]);
         await recordEvent(client, projectId, {
           actor: author, type: "configuration", summary: version.release ? `Workflow ${version.release} deleted` : `Workflow draft v${number} deleted`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
@@ -182,13 +189,14 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
 
     async saveDraft(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
       const document = parseInput(WorkflowDocument, input, "workflow");
+      const library = await libraryRows(pool);
       // One statement checks and writes, so of two people saving the same revision exactly one wins.
       const { rows } = await pool.query(
         `UPDATE workflow_versions SET document = $4, author = $5, revision = revision + 1, updated_at = now()
          WHERE project_id::text = $1 AND number = $2 AND revision = $3 AND status = 'draft' RETURNING ${COLUMNS}`,
-        [projectId, number, revision, JSON.stringify(document), author],
+        [projectId, number, revision, JSON.stringify(dehydrate(document, library)), author],
       );
-      if (rows.length > 0) return toVersion(rows[0]);
+      if (rows.length > 0) return toVersion(rows[0], library);
       const current = await this.get(projectId, number);
       if (current.status !== "draft") throw versionImmutable();
       throw revisionConflict(current.revision);

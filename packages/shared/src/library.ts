@@ -5,7 +5,7 @@ import { templateSections } from "./description.ts";
 import { VERSION_PATTERN } from "./version.ts";
 
 // The template library: the texts agents fill in. A published version is never changed; a new text is a new version.
-// The database is where it lives; the files in templates/ only fill an empty one.
+// The database is where it lives; a migration fills it with the shipped ones.
 
 /** The bold standalone lines of a text outside fenced code: the sections it asks for. */
 export const headings = (text: string) => templateSections(text).map((s) => s.name);
@@ -32,6 +32,15 @@ export type TemplateVersion = z.infer<typeof TemplateVersion>;
 /** The card description template of each type of item. Null: none. */
 export const CardTemplates = z.object({ epic: z.string().nullable(), story: z.string().nullable(), task: z.string().nullable(), issue: z.string().nullable() });
 export type CardTemplates = z.infer<typeof CardTemplates>;
+
+/** Who uses a template. `version` null: a card type, which follows the template. */
+export const TemplateUse = z.object({ templateId: z.string(), version: z.string().nullable(), where: z.string() });
+export type TemplateUse = z.infer<typeof TemplateUse>;
+
+export const DeletedItem = z.object({ key: z.string(), name: z.string(), kind: z.enum(["Template", "Template version", "Workflow version"]), deletedAt: z.string(), daysLeft: z.number() });
+export type DeletedItem = z.infer<typeof DeletedItem>;
+export const Retention = z.object({ days: z.number().int().min(0), items: z.array(DeletedItem) });
+export type Retention = z.infer<typeof Retention>;
 
 export const TemplateLibrary = z.object({ versions: z.array(TemplateVersion), cards: CardTemplates });
 export type TemplateLibrary = z.infer<typeof TemplateLibrary>;

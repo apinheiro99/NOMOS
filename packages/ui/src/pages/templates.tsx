@@ -53,8 +53,8 @@ function Library({ library }: { library: TemplateLibrary }) {
   /** What is being deleted: one version of the open template, or the whole of it. */
   const [deleting, setDeleting] = useState<"version" | "template" | null>(null);
   const [replacement, setReplacement] = useState("");
-  const uses = useQuery({ queryKey: ["usage"], queryFn: () => api.usage?.list() ?? [], staleTime: 0 }).data ?? [];
-  const retention = useQuery({ queryKey: ["retention"], queryFn: async () => (await api.retention?.get()) ?? null, staleTime: 0 }).data?.days ?? 0;
+  const uses = useQuery({ queryKey: ["usage"], queryFn: () => api.usage.list(), staleTime: 0 }).data ?? [];
+  const retention = useQuery({ queryKey: ["retention"], queryFn: async () => await api.retention.get(), staleTime: 0 }).data?.days ?? 0;
   const usersOf = (templateId: string, version?: string) => [...new Set(uses.filter((u) => u.templateId === templateId && (version === undefined || u.version === version)).map((u) => u.where))];
   const ask = (what: "version" | "template") => { setReplacement(""); setDeleting(what); };
   const free = (wanted: string) => {

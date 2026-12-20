@@ -1471,7 +1471,7 @@ O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi
 
 ## 14. Defaults e templates
 
-`templates/` é a única fonte escrita dos contratos de seções (artifacts e descrições, identificados por `id` + `version` do frontmatter; o nome do arquivo é rótulo) (Markdown). As sementes de bootstrap `default-project-v1.0.0.json` e `default-workflow-v1.0.0.json` ficam em `defaults/`, separadas do conteúdo, com os mesmos bytes. `scripts/generate-templates.ts` lê as duas pastas, roda no build do `@nomos/shared`, recusa arquivo inválido ou ausente e gera o módulo que servidor e UI importam: não há leitura de filesystem em runtime. O banco continua dono do que já foi gravado; o editor apenas copia um template para o draft. Commit/init/merge são mensagens operacionais e ficam fora do catálogo.
+Os Templates (contratos de seções de artifacts e descrições, identificados por `id` + `version`) vivem somente no banco; o repositório não tem arquivos de template. A semente que os acompanha é a lista da migração `0022`, lida também por `scripts/generate-templates.ts` junto de `defaults/` (bootstrap JSON) para os dados de demonstração e o workflow padrão; não há leitura de filesystem em runtime.
 
 As regras de cada seção (`fieldRules`: `requirement` e `instructions`) são parte do `ArtifactModel` dentro da `WorkflowVersion`: a semente as copia do template e, em runtime, só a versão em vigor manda (execução, `nomos_get_transitions` e `nomos_get_task_context`). Mudar uma regra é criar e ativar outra versão. A ativação exige uma regra por seção. Versões anteriores, sem `fieldRules`, continuam exigindo todas as seções e aceitando `None`. O editor ainda não edita regras: seção nova nasce `required`, seção removida perde a regra.
 
@@ -1527,7 +1527,9 @@ Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono 
 
 Apagar é apagar: as linhas saem do banco, sem marca de exclusão. A tela sempre pede confirmação. O número de uma versão de Workflow apagada nunca volta; a auditoria não é tocada e continua legível.
 
-- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). Sem nenhuma versão, o tipo de item que o usava fica em **None**. Workflows mantêm a cópia que fizeram. Os textos que vêm com o NOMOS entram na biblioteca uma única vez (`template_library_seed`): o que foi apagado não volta, nem com a biblioteca vazia.
+- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). O que está em uso (`GET /template-usage`) exige substituto no corpo (`replacement`), aplicado também à versão em vigor; o último de um tipo não se apaga.
+- **Referência.** O workflow gravado guarda `templateId` e `version`; nome, seções, regras e "inicia rodada" são lidos da biblioteca. Só um conteúdo que não existe na biblioteca fica escrito no documento.
+- **Retenção.** O apagado fica em `deleted_items` pelos dias de `retention` (5 de início; 0 apaga na hora), com Restore (`/retention`, `/deleted-items/:key/restore`). Uma rotina de hora em hora elimina o vencido. Restore não refaz a substituição.
 - **Versão de Workflow.** Rascunho, publicada ou arquivada (`DELETE .../workflow-versions/:n`, MCP `nomos_delete_version`), com o registro de ativação dela. Recusado para a versão em vigor, para o Default de novos projetos e para a única versão do projeto.
 
 ## 15. Segurança e boundaries
