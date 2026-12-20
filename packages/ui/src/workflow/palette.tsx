@@ -1,6 +1,6 @@
 import { PILLS, isAssign, type Pill } from "@nomos/shared";
 import { useState, type DragEvent, type ReactNode } from "react";
-import { Icon } from "../components/icons.tsx";
+import { ToolButton } from "../components/rules.tsx";
 
 const FORMAT = "application/x-nomos-tool";
 /** Rules planned in the architecture and not built yet. */
@@ -64,17 +64,17 @@ export function Palette({ capabilities, stories, onAddState, onAddPill }: Props)
     <section className="palette stack" aria-label="Palette">
       <p className="muted small">Drag onto the canvas, or click.</p>
       <h2 className="small muted">States</h2>
-      <button type="button" className="tool" draggable onDragStart={dragTool("state")} onClick={onAddState}><Icon name="state" />State</button>
+      <ToolButton draggable onDragStart={dragTool("state")} onClick={onAddState}>State</ToolButton>
       {(["guard", "effect", "git"] as const).map((kind) => (
         <details key={kind} className="stack" open={open.includes(kind)} onToggle={(e) => remember(kind, e.currentTarget.open)}>
           <summary className="small muted">{{ guard: "Require", effect: "Effects", git: "Git" }[kind]}</summary>
           <div className="stack">
             {PILLS.filter((p) => p.kind === kind && !isAssign(p.id) && (p.item === undefined || stories)).map((pill) => {
               const supported = capabilities.includes(pill.requires);
-              return <button key={pill.id} type="button" className={`tool ${kind}`} title={supported ? pill.description : `Not available: the Connector does not support ${pill.requires}.`} disabled={!supported} draggable={supported} onDragStart={dragTool(pill.id)} onClick={() => onAddPill(pill)}><Icon name={pill.kind} /><span>{pill.name}</span></button>;
+              return <ToolButton key={pill.id} kind={kind} title={supported ? pill.description : `Not available: the Connector does not support ${pill.requires}.`} disabled={!supported} draggable={supported} onDragStart={dragTool(pill.id)} onClick={() => onAddPill(pill)}>{pill.name}</ToolButton>;
             })}
             {SOON.filter((p) => p.kind === kind).map((p) => (
-              <button key={p.id} type="button" className={`tool ${kind} soon`} title="Soon. You can place it, but it does not run yet." draggable onDragStart={dragTool(p.id)} onClick={() => onAddPill(p)}><Icon name={kind === "git" ? "versions" : kind} /><span>{p.name}</span></button>
+              <ToolButton key={p.id} kind={kind} soon title="Soon. You can place it, but it does not run yet." draggable onDragStart={dragTool(p.id)} onClick={() => onAddPill(p)}>{p.name}</ToolButton>
             ))}
           </div>
         </details>

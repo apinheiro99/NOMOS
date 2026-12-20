@@ -1,7 +1,7 @@
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { ProjectTemplate, released, type StoredTemplate } from "@nomos/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ProjectTemplate, type StoredTemplate } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
-import { keys, useApi, useDefaultWorkflow, useProjects, useTemplate } from "../api/context.ts";
+import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
@@ -110,7 +110,7 @@ function DefaultWorkflowField() {
   const toast = useToast();
   const chosen = useDefaultWorkflow();
   const projects = useProjects().data ?? [];
-  const versions = useQueries({ queries: projects.map((p) => ({ queryKey: keys.versions(p.id), queryFn: () => api.workflows.versions(p.id) })) });
+  const theirs = useReleasedByProject(projects);
   const choose = useMutation({
     mutationFn: (value: string) => { const [id, number] = value.split(":"); return value ? api.workflows.setDefault(id, Number(number)) : api.workflows.clearDefault(); },
     onSuccess: async () => {
@@ -123,7 +123,7 @@ function DefaultWorkflowField() {
     <Field label="Workflow of every new project">{(c) => (
       <select {...c} value={chosen.data ? `${chosen.data.projectId}:${chosen.data.number}` : ""} onChange={(e) => choose.mutate(e.target.value)}>
         <option value="">NOMOS default</option>
-        {projects.map((p, i) => released(versions[i].data ?? []).map((v) => <option key={`${p.id}:${v.number}`} value={`${p.id}:${v.number}`}>{p.name} v{v.release}</option>))}
+        {theirs.map(({ project: p, versions }) => versions.map((v) => <option key={`${p.id}:${v.number}`} value={`${p.id}:${v.number}`}>{p.name} v{v.release}</option>))}
       </select>
     )}</Field>
   );

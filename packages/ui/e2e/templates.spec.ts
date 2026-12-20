@@ -137,3 +137,18 @@ test("a template whose name differs only in letter case replaces the one in the 
   await choice.selectOption({ label: `BLUEPRINT ${published}` });
   await expect(choice.locator("option:checked")).toHaveText(`BLUEPRINT ${published}`);
 });
+
+test("a copied description template can be chosen for a type of item", async ({ page }) => {
+  await page.goto("/#/templates");
+  const library = page.getByRole("region", { name: "Library" });
+  await library.getByRole("button", { name: /^Task description/ }).click();
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Task description copy 1.0.0" });
+  const chosen = page.getByRole("combobox", { name: "Tasks" }).locator("option:checked");
+  await expect(chosen).toHaveText("Task description copy 1.0.0");
+  // In the app, not by reload: the example data lives in the page.
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await menu.getByRole("link", { name: "Projects" }).click();
+  await menu.getByRole("link", { name: "Templates" }).click();
+  await expect(chosen).toHaveText("Task description copy 1.0.0");
+});

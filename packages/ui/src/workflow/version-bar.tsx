@@ -1,7 +1,7 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { bump, bindStates, diffWorkflows, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
-import { keys, useApi, useProjects, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { keys, useApi, useProjects, useReleasedByProject, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ActivationDialog } from "../components/activation.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Field, Panel, messageOf } from "../components/ui.tsx";
@@ -34,7 +34,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   const latest = list[0]?.release ?? "0.0.0";
   const base = releaseOf(current, versions);
   const others = (useProjects().data ?? []).filter((p) => p.id !== project.id);
-  const theirs = useQueries({ queries: others.map((p) => ({ queryKey: keys.versions(p.id), queryFn: () => api.workflows.versions(p.id) })) });
+  const theirs = useReleasedByProject(others);
   const statuses = useStatuses(project.id).data;
   const storyStatuses = useStoryStatuses(project.id).data;
   const [choosing, setChoosing] = useState<WorkflowVersion | null>(null);
@@ -67,12 +67,12 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
       <PublishBar latest={latest} suggested={suggested} disabled={busy || !saved} onPublish={(r) => void publish(r)} />
       <select className="level" aria-label="Clone from another project" value="" disabled={busy || !saved || !statuses || !storyStatuses} onChange={(e) => {
         const [i, n] = e.target.value.split(":").map(Number);
-        const source = theirs[i].data!.find((v) => v.number === n)!;
+        const source = theirs[i].versions.find((v) => v.number === n)!;
         // The Connector statuses of another project are not ours: the States are tied again by name.
         void publish(bump(latest, list[0] ? "minor" : "major"), bindStates(source.document, statuses, storyStatuses));
       }}>
         <option value="" disabled>Clone from…</option>
-        {others.map((p, i) => <optgroup key={p.id} label={p.name}>{released(theirs[i].data ?? []).map((v) => <option key={v.number} value={`${i}:${v.number}`}>{p.name} v{v.release}</option>)}</optgroup>)}
+        {theirs.map(({ project: p, versions }, i) => <optgroup key={p.id} label={p.name}>{versions.map((v) => <option key={v.number} value={`${i}:${v.number}`}>{p.name} v{v.release}</option>)}</optgroup>)}
       </select>
       <label>In force<select className="level" value={inForce?.number ?? ""} onChange={(e) => setChoosing(list.find((v) => v.number === Number(e.target.value))!)}>
         {!inForce && <option value="" disabled>None</option>}
@@ -83,7 +83,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   );
 }
 
-const FLOWS = { task: "Tasks", story: "Stories", epic: "Epics", issue: "Issues" } as const;
+export const FLOWS = { task: "Tasks", story: "Stories", epic: "Epics", issue: "Issues" } as const;
 export function Compare({ project, current, document }: { project: Project; current: WorkflowVersion; document: WorkflowDocument }) {
   const versions = useVersions(project.id).data ?? [current];
   const list = released(versions);
