@@ -10,6 +10,7 @@ function fakeClient() {
   const calls = [];
   return {
     calls,
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       return { ok: true, path, params: params ?? null };
@@ -175,6 +176,7 @@ test("storyless task creation is native Taiga CRUD and still receives UUIDv7 ide
       if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
       throw new Error(`unexpected POST ${path}`);
     },
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       if (path === "/task-custom-attributes") return [{ id: 7, name: "UUID" }];
@@ -203,7 +205,7 @@ test("history read is native and actor-independent", async () => {
   const fake = fakeClient();
   const client = await connected(fake);
   await client.callTool({ name: "taiga_task_history", arguments: { id: 3 } });
-  assert.deepEqual(fake.calls, [["GET", "/history/task/3", undefined]]);
+  assert.deepEqual(fake.calls, [["GET", "/history/task/3", { page: undefined }]]);
   await client.close();
 });
 
@@ -244,6 +246,7 @@ test("task descriptions keep their Task refs resolved before Taiga persistence",
       if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
       throw new Error(`unexpected POST ${path}`);
     },
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       if (path === "/tasks/by_ref") return { id: 1874, project: 49, ref: params.ref };

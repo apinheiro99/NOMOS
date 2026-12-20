@@ -79,7 +79,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     },
     async taskContext(project, task) {
       const taiga = await client();
-      const [row, history] = await Promise.all([taiga.get(`/tasks/${task.id}`), taiga.get(`/history/task/${task.id}`)]) as [{ description?: string | null }, { comment?: string; delete_comment_date?: string | null }[]];
+      const [row, history] = await Promise.all([taiga.get(`/tasks/${task.id}`), taiga.getAll(`/history/task/${task.id}`)]) as [{ description?: string | null }, { comment?: string; delete_comment_date?: string | null }[]];
       return { description: row.description ?? "", comments: history.filter((h) => h.comment && !h.delete_comment_date).map((h) => h.comment!) };
     },
     async plan(project) {
