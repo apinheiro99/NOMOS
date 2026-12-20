@@ -1,0 +1,72 @@
+# End-to-end test matrix
+
+What is proved about each configuration of a workflow, and where. "Staging" runs against a real (disposable) Taiga through the UI and MCP (`tests/staging/`); "server" runs the use cases with a fake Taiga (`packages/server/tests/`); "UI" runs the screens on a fake server (`packages/ui/e2e/`). Only "staging" is end to end. A name in a test file is not proof that every branch of a rule runs: rows marked server were located by search, not reviewed line by line.
+
+## Actors
+
+| Actor | Staging |
+| --- | --- |
+| Claude (agent, MCP) | yes |
+| GPT (agent, MCP) | yes |
+| Product owner (person) | browser only; no move by the owner is exercised |
+| Separate Taiga accounts for each | only `nomos` and `claude`; GPT and the owner have none of their own |
+
+## Setup
+
+| Configuration | Allowed | Refused |
+| --- | --- | --- |
+| Connect Taiga | staging | agent login with a wrong password: staging |
+| New project from an existing Taiga project | staging | server (`connector-project-taken`) |
+| New project from the template | staging | server |
+| Publish and put in force | staging (UI and MCP) | agent without `administrator`: staging |
+| Draft, rename, delete draft | staging (MCP) | staging (`permission-denied`, `version-used`) |
+| Save actors | staging | staging |
+
+## Rules and effects
+
+The allowed and refused columns name the lowest level that covers each case. `flow` is `tests/staging/scenarios/default-flow.json`.
+
+| Rule or effect | Allowed | Refused |
+| --- | --- | --- |
+| Move the workflow does not have | n/a | staging |
+| Status changed around NOMOS | n/a | staging (`governed-property`) |
+| Owner Required | flow | flow |
+| Artifact Required | staging, flow | staging, flow |
+| Actor Required (owner) | server | flow |
+| Tasks Closed (Story) | server | not end to end |
+| Assign Actor: default | staging, flow | not covered (project without a default) |
+| Assign Actor: owner | flow | n/a |
+| Assign Recipient | flow | flow (unknown recipient) |
+| Assign Author | flow | not covered (no earlier artifact) |
+| Set Blocked | server | n/a |
+
+## Transitions of the default workflow (Tasks)
+
+| Transition | Staging |
+| --- | --- |
+| To Do -> In Progress | yes |
+| To Do -> Human Decision, Cancelled | Cancelled only (flow) |
+| In Progress -> Validation, Request, Human Decision, To Do | flow |
+| In Progress -> Cancelled | no |
+| Request -> In Progress | flow |
+| Request -> Human Decision, Cancelled | no |
+| Validation -> Done, In Progress | flow |
+| Validation -> Human Decision, To Do, Cancelled | no |
+| Human Decision -> Validation, Cancelled | refusal only (flow) |
+
+Story transitions: none end to end.
+
+## Settings
+
+| Setting | Allowed | Refused |
+| --- | --- | --- |
+| `maxActiveTasks` = 1 | flow | flow |
+| `maxActiveTasks` = 2, 3, unlimited | staging (saved and put in force) | not end to end |
+| `taskSelection` FIRST / LAST | server | not end to end |
+| Workflow validation problems (publish refused) | n/a | shared and server only |
+
+## Not covered anywhere end to end
+
+- A workflow other than the default one (States, Transitions or rules drawn by the test), and rules changed between versions.
+- Stories, promotion of a Story, the owner deciding in Human Decision, notifications, webhooks from Taiga, Audit settlement of an unknown result.
+- "Assignee only" does not exist yet.
