@@ -16,7 +16,7 @@ export function DriftBanner({ project }: { project: Project }) {
         <ul>{drift.differences.map((d) => <li key={d}>{d}</li>)}</ul>
         <p className="muted small">Governed moves are blocked until a version is activated again. Reading still works.</p>
       </div>
-      <LinkButton href={hrefTo("versions", project.id)}>Review versions</LinkButton>
+      <LinkButton href={hrefTo("workflow", project.id)}>Review versions</LinkButton>
     </section>
   );
 }

@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ProjectTemplate, type StoredTemplate } from "@nomos/shared";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { ProjectTemplate, released, type StoredTemplate } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
-import { keys, useApi, useTemplate } from "../api/context.ts";
+import { keys, useApi, useDefaultWorkflow, useProjects, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
@@ -24,7 +24,8 @@ export function TemplatePanel() {
         ? <TemplateForm key={stored.revision} stored={stored} onDone={() => setEditing(false)} />
         : (
           <>
-            <p className="muted">Every new project is born with these lists and actors. Its workflow is the default one, chosen in Versions. Changing this never changes a project that exists.</p>
+            <DefaultWorkflowField />
+            <p className="muted">Every new project is born with these lists and actors. Its workflow is the one chosen above. Changing this never changes a project that exists.</p>
             <ul className="chips" aria-label="Actors">
               {stored.template.actors.map((a) => <li key={a.id}>{a.name}</li>)}
             </ul>
@@ -99,5 +100,31 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
         <Button onClick={onDone}>Cancel</Button>
       </div>
     </form>
+  );
+}
+
+/** The published version new projects are born with; none chosen, the one that ships with NOMOS. */
+function DefaultWorkflowField() {
+  const api = useApi();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const chosen = useDefaultWorkflow();
+  const projects = useProjects().data ?? [];
+  const versions = useQueries({ queries: projects.map((p) => ({ queryKey: keys.versions(p.id), queryFn: () => api.workflows.versions(p.id) })) });
+  const choose = useMutation({
+    mutationFn: (value: string) => { const [id, number] = value.split(":"); return value ? api.workflows.setDefault(id, Number(number)) : api.workflows.clearDefault(); },
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: keys.defaultWorkflow });
+      toast("Workflow of new projects saved");
+    },
+    onError: (error) => toast(messageOf(error)),
+  });
+  return (
+    <Field label="Workflow of every new project">{(c) => (
+      <select {...c} value={chosen.data ? `${chosen.data.projectId}:${chosen.data.number}` : ""} onChange={(e) => choose.mutate(e.target.value)}>
+        <option value="">NOMOS default</option>
+        {projects.map((p, i) => released(versions[i].data ?? []).map((v) => <option key={`${p.id}:${v.number}`} value={`${p.id}:${v.number}`}>{p.name} v{v.release}</option>))}
+      </select>
+    )}</Field>
   );
 }

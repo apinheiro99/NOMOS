@@ -71,6 +71,7 @@ const ROUTES: Route[] = [
   }],
   ["PATCH", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => use.workflows.rename(id, Number(number), await readBody(req), AUTHOR)],
   ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteDraft(id, Number(number), AUTHOR)],
+  ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/publish$/, 200, async (use, { req, params: [id, number] }) => use.workflows.publish(id, Number(number), (await readBody(req) as { release?: unknown }).release, ifMatch(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/statuses$/, 200, (use, { params: [id] }) => use.projects.liveStatuses(id)],

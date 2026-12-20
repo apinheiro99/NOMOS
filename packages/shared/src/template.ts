@@ -47,3 +47,15 @@ export const templateDirectory = ({ actors, defaultActor, executionDefaults = {}
   revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account })), defaults: Object.fromEntries(ItemType.options.map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
   executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, executionDefaults[t] === undefined ? defaultActor : executionDefaults[t]])) as ActorDirectory["executionDefaults"],
 });
+
+/** A workflow with Tasks and no Stories flow gets the one of DEFAULT_WORKFLOW; any other comes back as it is. */
+export function withStoryFlow(document: WorkflowDocument, storyStatuses: readonly ConnectorStatus[] = []): WorkflowDocument {
+  const of = new Set(document.states.map((s) => s.itemType));
+  if (!of.has("task") || of.has("story")) return document;
+  const states = bindStates(DEFAULT_WORKFLOW, [], storyStatuses).states.filter((s) => s.itemType === "story");
+  const ids = new Set(states.map((s) => s.id));
+  const transitions = DEFAULT_WORKFLOW.transitions.filter((t) => ids.has(t.from));
+  const asked = new Set(transitions.flatMap((t) => [...t.guards, ...t.effects]).map((u) => u.params.artifact));
+  const artifacts = DEFAULT_WORKFLOW.artifacts.filter((a) => asked.has(a.id) && !document.artifacts.some((x) => x.id === a.id));
+  return structuredClone({ ...document, states: [...document.states, ...states], transitions: [...document.transitions, ...transitions], artifacts: [...document.artifacts, ...artifacts] });
+}

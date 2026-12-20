@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
+import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
@@ -156,7 +156,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       if (start === "template") return createFromTemplate(name, idempotencyKey, author);
       const found = (await ask(() => source.list())).find((p) => p.id === connectorProject);
       if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
-      return register(name, idempotencyKey, author, found, firstWorkflow(start, found.statuses, randomUUID), emptyDirectory());
+      return register(name, idempotencyKey, author, found, firstWorkflow(start, found.statuses, randomUUID, found.storyStatuses), emptyDirectory());
     },
   };
 
@@ -167,7 +167,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
         const repeated = await byKey(key);
         if (repeated) return repeated;
         const { template } = await templates.get();
-        const document = await defaultDocument(pool);
+        const document = withStoryFlow(await defaultDocument(pool));
         const created = await ask(() => source.create(name, template, document.states));
         return register(name, key, author, created, bindStates(document, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"));
       });

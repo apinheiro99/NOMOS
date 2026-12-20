@@ -77,7 +77,7 @@ const gptClaude: WorkflowDocument = {
 };
 
 const version = (number: number, status: WorkflowVersion["status"], document: WorkflowDocument, day: number): WorkflowVersion => ({
-  number, name: null, status, document, revision: 1, basedOn: number > 1 ? number - 1 : null, author: "Product Owner",
+  number, name: null, status, release: status === "draft" ? null : `1.${number - 1}.0`, document, revision: 1, basedOn: number > 1 ? number - 1 : null, author: "Product Owner",
   updatedAt: at(day), activatedAt: status === "draft" ? null : at(day, 30),
 });
 
