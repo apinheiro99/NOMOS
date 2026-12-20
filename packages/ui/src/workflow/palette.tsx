@@ -1,6 +1,7 @@
 import { PILLS, isAssign, type Pill } from "@nomos/shared";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { ToolButton } from "../components/rules.tsx";
+import { SidePane } from "../components/side-pane.tsx";
 
 const FORMAT = "application/x-nomos-tool";
 /** Rules planned in the architecture and not built yet. */
@@ -26,29 +27,8 @@ export function droppedTool(data: DataTransfer): Tool | null {
   return pill ? { kind: "pill", pill } : null;
 }
 
-const WIDTH = { min: 264, max: 420, key: "nomos.palette-width" };
-
-/** The palette with its right edge draggable; the width is remembered in this browser. */
-export function PaletteSide({ children }: { children: ReactNode }) {
-  const [width, setWidth] = useState(() => Math.max(WIDTH.min, Number(localStorage.getItem(WIDTH.key))));
-  const resize = (value: number) => {
-    const next = Math.min(WIDTH.max, Math.max(WIDTH.min, value));
-    setWidth(next);
-    localStorage.setItem(WIDTH.key, String(next));
-  };
-  return (
-    <div className="palette-side" style={{ width }}>
-      {children}
-      <div
-        className="resizer" role="separator" aria-orientation="vertical" aria-label="Palette width" tabIndex={0}
-        aria-valuenow={width} aria-valuemin={WIDTH.min} aria-valuemax={WIDTH.max}
-        onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left); }}
-        onKeyDown={(e) => { if (e.key === "ArrowLeft") resize(width - 16); if (e.key === "ArrowRight") resize(width + 16); }}
-      />
-    </div>
-  );
-}
+/** The palette with its right edge draggable. */
+export const PaletteSide = ({ children }: { children: ReactNode }) => <SidePane className="palette-side" label="Palette width" storageKey="nomos.palette-width" min={264} max={420}>{children}</SidePane>;
 
 /** `stories`: the workflow has States for Stories, so the pills of Stories are offered. */
 type Props = { capabilities: readonly string[]; stories: boolean; onAddState: () => void; onAddPill: (pill: Placeable) => void };

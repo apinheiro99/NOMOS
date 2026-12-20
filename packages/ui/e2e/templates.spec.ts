@@ -1,13 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./support.ts";
 
-const library = (page: Page) => page.getByRole("region", { name: "Library" });
+const library = (page: Page) => page.getByRole("region", { name: "Templates" });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Text" });
 /** The editor draws only the lines in view: go to the end before reading it. */
 const toEnd = async (page: Page) => {
   await editor(page).click();
   await page.keyboard.press("Control+End");
 };
+const version = (page: Page) => page.getByRole("combobox", { name: "Version", exact: true });
 const pick = (page: Page, name: string) => library(page).getByRole("button", { name }).click();
 
 test.beforeEach(async ({ page }) => {
@@ -17,8 +18,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the library lists both kinds and opens a template", async ({ page }) => {
-  await expect(library(page).getByRole("heading", { name: "Written when a card moves" })).toBeVisible();
-  await expect(library(page).getByRole("heading", { name: "Card description" })).toBeVisible();
+  await expect(library(page).getByRole("heading", { name: "For moves" })).toBeVisible();
+  await expect(library(page).getByRole("heading", { name: "For cards" })).toBeVisible();
   await pick(page, "Task Description");
   await expect(page.getByRole("heading", { level: 2, name: "Task Description" })).toBeVisible();
   await expect(editor(page)).toContainText("Purpose");
@@ -48,14 +49,14 @@ test("publishing suggests the number, keeps the old version, compares and lets t
   await expect(page.getByRole("button", { name: "Publish 1.2.0" })).toBeEnabled();
   await page.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Breaks old texts" });
   await page.getByRole("button", { name: "Publish 2.0.0" }).click();
-  await expect(page.getByRole("button", { name: "2.0.0 latest" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Version", exact: true }).locator("option:checked")).toHaveText("2.0.0 (latest)");
   await toEnd(page);
   await expect(editor(page)).toContainText("Risks");
-  await page.getByRole("button", { name: "1.1.0", exact: true }).click();
+  await version(page).selectOption("1.1.0");
   await toEnd(page);
   await expect(editor(page)).toContainText("Execution Notes");
   await expect(editor(page)).not.toContainText("Risks");
-  await page.getByRole("button", { name: "2.0.0 latest" }).click();
+  await version(page).selectOption("2.0.0");
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.1.0");
   await expect(page.locator(".diff .new").filter({ hasText: "**Risks**" })).toBeVisible();
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("");
@@ -72,20 +73,25 @@ test("changes can be discarded", async ({ page }) => {
   await expect(editor(page)).not.toContainText("zzz");
 });
 
-test("more than three versions keeps the three newest and lists all", async ({ page }) => {
+test("one selector lists every version, and the users show on hover or focus", async ({ page }) => {
   await pick(page, "Implementation Blueprint");
-  await expect(page.getByRole("combobox", { name: "All versions" }).locator("option")).toHaveCount(7);
+  await expect(version(page).locator("option")).toHaveCount(6);
+  await library(page).getByRole("button", { name: "Implementation Blueprint" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 20:");
+  await expect(page.getByRole("tooltip")).toContainText("and 14 more");
+  await version(page).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 18:");
 });
 
 test("a new template and a copy are born at 1.0.0, and the round setting stays", async ({ page }) => {
-  await page.getByRole("button", { name: "+ Template" }).click();
+  await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "1.0.0 latest" })).toBeVisible();
+  await expect(version(page).locator("option:checked", { hasText: "1.0.0 (latest)" })).toHaveCount(1);
   await page.getByLabel("Starts a round of work").click();
   await expect(page.getByLabel("Starts a round of work")).toBeChecked();
-  await page.getByRole("button", { name: "+ Template" }).click();
+  await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "New template 2" })).toBeVisible();
-  await pick(page, "New template 1.0.0");
+  await library(page).getByRole("button", { name: "New template", exact: true }).click();
   await expect(page.getByLabel("Starts a round of work")).toBeChecked();
   await page.getByRole("button", { name: "Copy as new template" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "New template copy" })).toBeVisible();
@@ -123,7 +129,7 @@ test("a template whose name differs only in letter case replaces the one in the 
   await page.getByRole("textbox", { name: "Name" }).fill("BLUEPRINT");
   await page.getByRole("button", { name: /^Publish / }).click();
   await expect(page.getByRole("heading", { level: 2, name: "BLUEPRINT" })).toBeVisible();
-  const published = (await page.getByRole("button", { name: / latest$/ }).textContent())!.replace("latest", "").trim();
+  const published = await version(page).inputValue();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
   await page.locator(".react-flow").first().getByLabel("Transition To Do to In Progress", { exact: true }).focus();
   await page.keyboard.press("Enter");
@@ -140,7 +146,7 @@ test("a template whose name differs only in letter case replaces the one in the 
 
 test("a copied description template can be chosen for a type of item", async ({ page }) => {
   await page.goto("/#/templates");
-  const library = page.getByRole("region", { name: "Library" });
+  const library = page.getByRole("region", { name: "Templates" });
   await library.getByRole("button", { name: /^Task description/ }).click();
   await page.getByRole("button", { name: "Copy as new template" }).click();
   await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Task description copy 1.0.0" });
@@ -166,8 +172,8 @@ test("leaving a draft asks first, and Keep editing or Escape keeps every word", 
   const menu = page.getByRole("navigation", { name: "Main" });
   const leaving = [
     () => pick(page, "Implementation Blueprint"),
-    () => page.getByRole("button", { name: "1.0.0", exact: true }).click(),
-    () => page.getByRole("button", { name: "+ Template" }).click(),
+    () => version(page).selectOption("1.0.0"),
+    () => page.getByRole("button", { name: "Add template" }).click(),
     () => page.getByRole("button", { name: "Copy as new template" }).click(),
     () => menu.getByRole("link", { name: "Workflow" }).click(),
     () => page.evaluate(() => history.back()),
@@ -221,7 +227,7 @@ test("nothing is asked when the draft equals what is published", async ({ page }
 
 test("a version and a whole template are deleted after asking, and a description in use asks for a replacement", async ({ page }) => {
   await pick(page, "Task Description");
-  const versions = page.getByRole("button", { name: /^Delete version / });
+  const versions = page.getByRole("button", { name: "Delete version", exact: true });
   await versions.click();
   const one = page.getByRole("dialog", { name: /^Delete Task description 1\./i });
   await expect(one.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -239,8 +245,8 @@ test("a version and a whole template are deleted after asking, and a description
 });
 
 test("a used template lists many users, and moves them to the replacement", async ({ page }) => {
-  await expect(library(page).getByRole("button", { name: /^Implementation Blueprint/ })).toContainText("20 in use");
-  await page.getByRole("button", { name: "Delete version 1.4.2" }).click();
+  await expect(library(page).getByRole("button", { name: /^Implementation Blueprint/ })).toBeVisible();
+  await page.getByRole("button", { name: "Delete version", exact: true }).click();
   const version = page.getByRole("dialog");
   await expect(version.getByRole("listitem")).toHaveCount(18);
   await version.getByRole("button", { name: "Cancel" }).click();
@@ -249,5 +255,6 @@ test("a used template lists many users, and moves them to the replacement", asyn
   const whole = page.getByRole("dialog");
   await whole.getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Workflow Request 1.1.0" });
   await whole.getByRole("button", { name: "Delete template" }).click();
-  await expect(library(page).getByRole("button", { name: /^Workflow Request/ })).toContainText("2 in use");
+  await library(page).getByRole("button", { name: /^Workflow Request/ }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 2:");
 });

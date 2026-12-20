@@ -132,7 +132,7 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
 /** The effects that hand the card to somebody: chosen in the "Assign to" field, not in the palette. */
 
 function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
-  const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []);
+  const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []).sort((a, b) => a.name.localeCompare(b.name));
   /** A published template is copied into the workflow; one with the same name there is replaced by the newer text. */
   const choose = (use: PillUse, name: string, chosen: string) => {
     let value = chosen;

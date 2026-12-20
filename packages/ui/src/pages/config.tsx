@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CAPABILITY_LABELS, ConnectorLogin, type SystemStatus } from "@nomos/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
-import type { NomosApi } from "../api/nomos-api.ts";
+import { RETENTION_DAYS, type NomosApi } from "../api/nomos-api.ts";
 import { Icon } from "../components/icons.tsx";
 import { SaveState } from "../components/save-status.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -91,7 +91,7 @@ function RetentionMock({ retention }: { retention: NonNullable<NomosApi["retenti
 
 /** Not working yet: the number lives only on this screen, saving is only shown, and delete stays immediate. */
 function Retention() {
-  const [days, setDays] = useState("0");
+  const [days, setDays] = useState(String(RETENTION_DAYS));
   const [status, setStatus] = useState<"saved" | "saving">("saved");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);

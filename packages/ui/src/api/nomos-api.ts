@@ -114,4 +114,6 @@ export class ApiError extends Error {
   }
 }
 
+/** Days a deleted item is kept in the demo data. */
+export const RETENTION_DAYS = 5;
 export const isConflict = (error: unknown): error is ApiError => error instanceof ApiError && error.problem.status === 412;

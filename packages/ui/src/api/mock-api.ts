@@ -5,7 +5,7 @@ import {
 import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
-import { ApiError, type DeletedItem, type NomosApi, type TemplateUse } from "./nomos-api.ts";
+import { ApiError, RETENTION_DAYS, type DeletedItem, type NomosApi, type TemplateUse } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -23,8 +23,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
   const library = seedLibrary();
-  // #130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once.
-  let retentionDays = 0;
+  // #130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
+  let retentionDays = RETENTION_DAYS;
   let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
   const bin = (name: string, kind: DeletedItem["kind"], undo: () => void) => {
     if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });

@@ -30,15 +30,11 @@ details > div { padding: var(--s-3) var(--s-1) 0; }
   .editor { height: auto; }
   .workbench { grid-template: auto 420px auto / minmax(0, 1fr); }
   .palette-side { width: auto !important; }
-  .resizer { display: none; }
 }
 
 button.tool { width: 100%; font: inherit; color: inherit; text-align: left; }
 button.tool.guard { color: var(--c-guard); }
 button.tool.effect { color: var(--c-effect); }
-.palette-side { position: relative; display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-.resizer { position: absolute; top: 0; bottom: 0; right: 0; width: 6px; cursor: col-resize; touch-action: none; }
-.resizer:hover, .resizer:focus-visible { background: var(--c-accent); }
 .stage { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
 .held { position: absolute; z-index: 10; top: var(--s-3); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s-3); width: max-content; max-width: calc(100% - 2 * var(--s-3)); padding: var(--s-2) var(--s-3); border: 2px solid; border-radius: var(--radius-s); background: var(--c-elevated); }
 .held.guard { border-color: var(--c-guard); }

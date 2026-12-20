@@ -12,9 +12,10 @@ export function DriftBanner({ project }: { project: Project }) {
     <section className="banner" aria-label="Connector drift">
       <Icon name="warning" size={22} />
       <div>
-        <strong>The Connector no longer matches the active workflow</strong>
+        <strong>Taiga changed and no longer matches the workflow in force</strong>
         <ul>{drift.differences.map((d) => <li key={d}>{d}</li>)}</ul>
-        <p className="muted small">Governed moves are blocked until a version is activated again. Reading still works.</p>
+        <p className="small">Until you fix this, this workflow cannot move cards. You can still read everything.</p>
+        <p className="muted small">To fix it: in Workflow, change the State to match Taiga, publish, and choose the new version in “In force”.</p>
       </div>
       <LinkButton href={hrefTo("workflow", project.id)}>Review versions</LinkButton>
     </section>

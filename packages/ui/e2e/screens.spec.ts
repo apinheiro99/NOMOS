@@ -78,7 +78,7 @@ test("each Execution Type has its own default actor, it is saved, and removing t
 test("drift is visible on the project and activation settles it", async ({ page }) => {
   await page.goto("/#/workflow/gpt-claude");
   const drift = page.getByRole("region", { name: "Connector drift" });
-  await expect(drift).toContainText("Governed moves are blocked");
+  await expect(drift).toContainText("this workflow cannot move cards");
   await expectAccessible(page);
   await drift.getByRole("link", { name: "Review versions" }).click();
   await page.getByRole("button", { name: /^Publish / }).click();
