@@ -14,6 +14,7 @@ export function useApi(): NomosApi {
 export const keys = {
   system: ["system"],
   template: ["template"],
+  library: ["library"],
   defaultWorkflow: ["default-workflow"],
   agents: ["agents"],
   projects: ["projects"],
@@ -69,6 +70,10 @@ export function useAgents() {
 export function useTemplate() {
   const api = useApi();
   return useQuery({ queryKey: keys.template, queryFn: () => api.template.get() });
+}
+export function useLibrary() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.library, queryFn: () => api.library.get() });
 }
 export function useBuild() {
   const api = useApi();

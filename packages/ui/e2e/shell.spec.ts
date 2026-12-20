@@ -1,6 +1,6 @@
 import { expect, expectAccessible, test } from "./support.ts";
 
-const PAGES = ["Overview", "Projects", "Workflow", "Actors", "Versions", "Audit", "Config"];
+const PAGES = ["Overview", "Projects", "Workflow", "Actors", "Versions", "Audit", "Templates", "Config"];
 
 test("the menu opens every screen, each one accessible and marked as demo", async ({ page }) => {
   await page.goto("/");

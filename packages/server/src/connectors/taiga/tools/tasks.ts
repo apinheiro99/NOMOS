@@ -3,10 +3,12 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
-import { badDescription, bulkRefused, descriptionField } from "./description.js";
+import { badDescription, bulkRefused, descriptionField, type CardContracts } from "./description.js";
+import { descriptionContract } from "@nomos/shared";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
-export function registerTaskTools(server: McpServer, client: TaigaClient) {
+export function registerTaskTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+  const sections = contracts.task === undefined ? descriptionContract("task") : contracts.task;
   server.tool(
     "taiga_tasks_list",
     "List tasks with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
@@ -45,7 +47,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("Task subject"),
-      description: descriptionField("task", "The card description, required."),
+      description: descriptionField("The card description, required.", sections),
       assigned_to: z.number().optional(),
       blocked_note: z.string().optional(),
       is_blocked: z.boolean().optional(),
@@ -58,7 +60,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
-      const invalid = badDescription("task", params.description);
+      const invalid = badDescription("task", params.description, sections);
       if (invalid) return invalid;
       // Taiga ignores a milestone that differs from the parent story's (live probe, Issue #67): refuse instead of lying.
       if (params.user_story !== undefined && params.milestone !== undefined) {
@@ -120,7 +122,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("Task ID"),
       subject: z.string().optional(),
-      description: descriptionField("task", "Send it only to change it; the new text is checked as a whole.").optional(),
+      description: descriptionField("Send it only to change it; the new text is checked as a whole.", sections).optional(),
       assigned_to: z.number().optional(),
       status: z.number().optional(),
       milestone: z.number().optional().describe("Sprint ID, standalone tasks only. A task linked to a user story inherits the story's Sprint: a different value is rejected"),
@@ -135,7 +137,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient) {
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("task", body.description);
+        const invalid = badDescription("task", body.description, sections);
         if (invalid) return invalid;
       }
       // Same contract as create (Issue #67, #190): Taiga silently ignores a milestone that differs from the linked story's.

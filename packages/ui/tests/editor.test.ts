@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WorkflowDocument, emptyWorkflow } from "@nomos/shared";
-import { applyEdit, artifactReferences, editorReducer, startHistory, type Edit, type History } from "../src/workflow/editor.ts";
+import { applyEdit, editorReducer, startHistory, type Edit, type History } from "../src/workflow/editor.ts";
 
 const pill = (id: string) => ({ id, pill: "owner-required", version: 1, params: {} });
 const run = (edits: Edit[], start = emptyWorkflow()) => edits.reduce(editorReducer, startHistory(start));
@@ -86,7 +86,7 @@ test("property: undo all returns to the start, redo all returns to the end, ever
 
 const withTemplates = run([{ type: "add-artifact", id: "t1" }, { type: "add-artifact", id: "t2" }]);
 
-test("artifacts are added with unique names, edited without changing the id, and deleted", () => {
+test("artifacts are added with unique names and edited without changing the id", () => {
   const doc = withTemplates.present;
   assert.deepEqual(doc.artifacts.map((a) => [a.id, a.name]), [["t1", "Artifact 1"], ["t2", "Artifact 2"]]);
   WorkflowDocument.parse(doc);
@@ -94,7 +94,6 @@ test("artifacts are added with unique names, edited without changing the id, and
   assert.deepEqual([renamed.artifacts[0].id, renamed.artifacts[0].name, renamed.artifacts[0].sections], ["t1", "Plan", ["Goal", "Risks"]]);
   assert.equal(applyEdit(doc, { type: "update-artifact", id: "t1", patch: { name: "Artifact 1" } }), doc);
   assert.equal(applyEdit(doc, { type: "add-artifact", id: "t1" }), doc);
-  assert.deepEqual(applyEdit(doc, { type: "remove-artifact", id: "t2" }).artifacts.map((a) => a.id), ["t1"]);
 });
 
 test("an edit that would make the artifacts invalid is not applied", () => {
@@ -102,19 +101,6 @@ test("an edit that would make the artifacts invalid is not applied", () => {
   for (const patch of [{ name: "artifact 2" }, { name: "" }, { sections: [] }, { sections: ["A", "a"] }, { version: " " }]) {
     assert.equal(applyEdit(doc, { type: "update-artifact", id: "t1", patch }), doc, JSON.stringify(patch));
   }
-});
-
-test("an artifact required by a Transition or answered by another is not deleted", () => {
-  const doc = run([
-    { type: "add-artifact", id: "t1" }, { type: "add-artifact", id: "t2" },
-    { type: "update-artifact", id: "t2", patch: { answers: ["t1"] } },
-    { type: "add-state", id: "a", x: 0, y: 0 }, { type: "add-state", id: "b", x: 1, y: 1 }, { type: "connect", id: "ab", from: "a", to: "b" },
-    { type: "add-pill", transitionId: "ab", kind: "guard", use: { id: "p", pill: "artifact-required", version: 1, params: { artifact: "t2" } } },
-  ]).present;
-  assert.equal(artifactReferences(doc, "t1").length, 1);
-  assert.equal(artifactReferences(doc, "t2").length, 1);
-  assert.equal(applyEdit(doc, { type: "remove-artifact", id: "t1" }), doc);
-  assert.equal(applyEdit(doc, { type: "remove-artifact", id: "t2" }), doc);
 });
 
 test("artifact edits are undo steps", () => {

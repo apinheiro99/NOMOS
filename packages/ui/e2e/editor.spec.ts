@@ -178,50 +178,6 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await expect(inspector(page).getByText("Choose a template")).toHaveCount(0);
 });
 
-test("a template file fills the sections of an artifact, and two artifacts may copy the same one", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  const artifacts = page.getByRole("group", { name: "Templates" });
-  for (const name of ["First", "Second"]) {
-    await artifacts.getByRole("button", { name: "Template", exact: true }).click();
-    await artifacts.getByLabel("Copy from a template").selectOption({ label: "Request Resume 1.0.0" });
-    await expect(artifacts.getByLabel("Template sections, one per line")).toHaveValue("Applied answer\nBlueprint deviation");
-    await artifacts.getByLabel("Template name").fill(name);
-    await artifacts.getByRole("button", { name: "Apply template" }).click();
-  }
-  await expect(artifacts.getByRole("button", { name: "Second 1.0.0" })).toBeVisible();
-});
-
-test("copying offers only the newest version of each template", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  const artifacts = page.getByRole("group", { name: "Templates" });
-  await artifacts.getByRole("button", { name: "Template", exact: true }).click();
-  const options = artifacts.getByLabel("Copy from a template").locator("option");
-  await expect(options.filter({ hasText: "Implementation Blueprint" })).toHaveText(["Implementation Blueprint 1.4.2"]);
-  await expect(options.filter({ hasText: "Execution Handoff" })).toHaveText(["Execution Handoff 1.2.0"]);
-});
-
-test("a template is designed in the draft, required on a Transition, and cannot be deleted while required", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  const artifacts = page.getByRole("group", { name: "Templates" });
-  await artifacts.getByRole("button", { name: "Template", exact: true }).click();
-  await artifacts.getByLabel("Template name").fill("Checklist");
-  await artifacts.getByLabel("Template sections, one per line").fill("Scope\nProof");
-  await artifacts.getByRole("button", { name: "Apply template" }).click();
-  await artifacts.getByLabel("Template name").fill("Blueprint");
-  await expect(artifacts.getByRole("alert")).toContainText("Two artifacts have the same name");
-  await expect(artifacts.getByRole("button", { name: "Apply template" })).toBeDisabled();
-  await artifacts.getByLabel("Template name").fill("Checklist");
-  await transition(page, "To Do", "In Progress").focus();
-  await page.keyboard.press("Enter");
-  await (await rule(page, "Require", "Template")).click();
-  await inspector(page).getByRole("combobox", { name: "Template" }).selectOption({ label: "Checklist 1.0.0" });
-  await saved(page);
-  await canvas(page).click({ position: { x: 5, y: 5 } });
-  await artifacts.getByRole("button", { name: "Checklist 1.0.0" }).click();
-  await expect(artifacts.getByRole("note")).toContainText("Required by the Transition To Do → In Progress");
-  await expect(artifacts.getByRole("button", { name: "Delete template" })).toBeDisabled();
-});
-
 test("a transition can set the blocked state with a chosen value", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   await transition(page, "To Do", "In Progress").focus();

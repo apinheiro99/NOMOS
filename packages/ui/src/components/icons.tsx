@@ -4,6 +4,7 @@ const PATHS = {
   workflow: "M5 5h4v4H5zM15 15h4v4h-4zM7 9v6a2 2 0 0 0 2 2h6M15 5h4v4h-4zM9 7h6",
   actors: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6",
   versions: "M6 3v18M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 8c0 6-12 3-12 9",
+  templates: "M5 3h14v18H5zM8 8h8M8 12h8M8 16h4",
   audit: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
   system: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
   guard: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",

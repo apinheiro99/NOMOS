@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -36,6 +36,12 @@ export function createHttpApi(origin = ""): NomosApi {
     template: {
       get: () => call(StoredTemplate, "/template"),
       save: ({ revision, template }) => call(StoredTemplate, "/template", { method: "PUT", body: template, revision }),
+    },
+    library: {
+      get: () => call(TemplateLibrary, "/templates"),
+      publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
+      setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
+      setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
     },
     workflows: {
       versions: (id) => call(z.array(WorkflowVersion), `${of(id)}/workflow-versions`),

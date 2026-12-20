@@ -40,8 +40,7 @@ export function executionTypeOf(text: string): ExecutionType | null {
 }
 
 /** Null when the description follows the contract of its kind, otherwise what is wrong with it. */
-export function descriptionProblem(kind: DescriptionKind, text: string): string | null {
-  const expected = descriptionContract(kind);
+export function descriptionProblem(kind: DescriptionKind, text: string, expected: string[] = descriptionContract(kind)): string | null {
   const where = `The ${kind} description must have these bold sections, once each and in this order: ${expected.join(", ")}.`;
   if (!text.trim()) return `A description is required. ${where}`;
   const { before, found } = sectionsOf(text);

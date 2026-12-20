@@ -1,0 +1,119 @@
+import type { Page } from "@playwright/test";
+import { expect, expectAccessible, test } from "./support.ts";
+
+const library = (page: Page) => page.getByRole("region", { name: "Library" });
+const editor = (page: Page) => page.getByRole("textbox", { name: "Text" });
+/** The editor draws only the lines in view: go to the end before reading it. */
+const toEnd = async (page: Page) => {
+  await editor(page).click();
+  await page.keyboard.press("Control+End");
+};
+const pick = (page: Page, name: string) => library(page).getByRole("button", { name }).click();
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
+});
+
+test("the library lists both kinds and opens a template", async ({ page }) => {
+  await expect(library(page).getByRole("heading", { name: "Written when a card moves" })).toBeVisible();
+  await expect(library(page).getByRole("heading", { name: "Card description" })).toBeVisible();
+  await pick(page, "Task Description");
+  await expect(page.getByRole("heading", { level: 2, name: "Task Description" })).toBeVisible();
+  await expect(editor(page)).toContainText("Purpose");
+  await expectAccessible(page);
+});
+
+test("the editor shows Markdown marks only on the line of the cursor", async ({ page }) => {
+  await pick(page, "Task Description");
+  const line = editor(page).locator(".cm-line").first();
+  await expect(line).toHaveText("Execution Type");
+  await line.click();
+  await expect(line).toHaveText("**Execution Type**");
+});
+
+test("publishing suggests the number, keeps the old version, compares and lets the person type one", async ({ page }) => {
+  await pick(page, "Task Description");
+  await expect(page.getByRole("button", { name: /^Publish / })).toBeDisabled();
+  await editor(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" More words.");
+  await expect(page.getByRole("button", { name: "Publish 1.1.1" })).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("**Risks**");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Say them.");
+  await expect(page.getByRole("button", { name: "Publish 1.2.0" })).toBeEnabled();
+  await page.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Breaks old texts" });
+  await page.getByRole("button", { name: "Publish 2.0.0" }).click();
+  await expect(page.getByRole("button", { name: "2.0.0 latest" })).toBeVisible();
+  await toEnd(page);
+  await expect(editor(page)).toContainText("Risks");
+  await page.getByRole("button", { name: "1.1.0", exact: true }).click();
+  await toEnd(page);
+  await expect(editor(page)).toContainText("Execution Notes");
+  await expect(editor(page)).not.toContainText("Risks");
+  await page.getByRole("button", { name: "2.0.0 latest" }).click();
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.1.0");
+  await expect(page.locator(".diff .new").filter({ hasText: "**Risks**" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption("");
+  await page.getByLabel("Type the number").check();
+  await page.getByRole("textbox", { name: "Version number" }).fill("1.5.0");
+  await expect(page.getByText("Use a number above 2.0.0")).toBeVisible();
+});
+
+test("changes can be discarded", async ({ page }) => {
+  await pick(page, "Task Description");
+  await editor(page).click();
+  await page.keyboard.type("zzz");
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(editor(page)).not.toContainText("zzz");
+});
+
+test("more than three versions keeps the three newest and lists all", async ({ page }) => {
+  await pick(page, "Implementation Blueprint");
+  await expect(page.getByRole("combobox", { name: "All versions" }).locator("option")).toHaveCount(7);
+});
+
+test("a new template and a copy are born at 1.0.0, and the round setting stays", async ({ page }) => {
+  await page.getByRole("button", { name: "+ Template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "1.0.0 latest" })).toBeVisible();
+  await page.getByLabel("Starts a round of work").click();
+  await expect(page.getByLabel("Starts a round of work")).toBeChecked();
+  await page.getByRole("button", { name: "+ Template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template 2" })).toBeVisible();
+  await pick(page, "New template 1.0.0");
+  await expect(page.getByLabel("Starts a round of work")).toBeChecked();
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template copy" })).toBeVisible();
+});
+
+test("each type of item chooses its card description; Epics and Issues are not working yet", async ({ page }) => {
+  const stories = page.getByRole("combobox", { name: "Stories" });
+  await expect(stories).toHaveValue("story-description");
+  await stories.selectOption({ label: "None" });
+  await expect(stories).toHaveValue("");
+  for (const name of ["Epics", "Issues"]) await expect(page.getByRole("combobox", { name })).toHaveValue("");
+});
+
+test("a published template can be required in the workflow, and a newer one replaces it", async ({ page }) => {
+  await pick(page, "Implementation Blueprint");
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint copy" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
+  await page.getByRole("region", { name: "Workflow canvas" }).or(page.locator(".react-flow")).first().getByLabel("Transition To Do to In Progress", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  // The rule may be there already: the field is the same.
+  if ((await inspector.getByRole("combobox", { name: "Template" }).count()) === 0) {
+    const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
+    await require.locator("summary").click();
+    await require.getByRole("button", { name: "Template", exact: true }).click();
+  }
+  const choice = inspector.getByRole("combobox", { name: "Template" });
+  await choice.selectOption({ label: "Implementation Blueprint copy 1.0.0" });
+  await expect(choice.locator("option:checked")).toHaveText("Implementation Blueprint copy 1.0.0");
+});

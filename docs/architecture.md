@@ -835,7 +835,7 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
-Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. O editor do draft deve permitir criar, alterar e remover modelos de artifact no mesmo contexto em que o fluxo é desenhado; o inspector de uma Transition escolhe `Artifact Required` apenas entre os modelos daquele mesmo draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. Não existe segundo store de templates.
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões imutáveis): o inspector de uma Transition escolhe `Artifact Required` entre os modelos do draft e os publicados na biblioteca, e escolher um publicado o copia para o draft (o de mesmo nome é atualizado). Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
 
 ### 6.4 Catálogo de pills
 
@@ -1463,7 +1463,7 @@ As regras de cada seção (`fieldRules`: `requirement` e `instructions`) são pa
 
 ### 14.0 Um único modelo de Workflow e o Workflow padrão
 
-**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.
+**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor. O Card Contract (descrição por tipo de item) é escolhido na página Templates e vale para a instalação; `cardSections` em documentos antigos é ignorado.
 
 Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default para novos projetos**. Essa designação é configuração separada da versão imutável: marcar/desmarcar default não altera o documento da versão. Ao criar um projeto pelo default, NOMOS copia o `WorkflowDocument` selecionado para o novo projeto e materializa no Connector as estruturas necessárias.
 
@@ -1498,7 +1498,7 @@ Regras:
 
 ### Descrições de Task e Story
 
-Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra o contrato canônico de `templates/` (`task-description`, `story-description`) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
+Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra os títulos da versão mais nova do template de descrição escolhido na página Templates para o tipo (de fábrica, `task-description` e `story-description` de `templates/`; None não valida) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
 
 ## 15. Segurança e boundaries
 
@@ -1755,7 +1755,7 @@ NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico
 | Dado | Fonte canônica | Não pode virar autoridade |
 |---|---|---|
 | estado/ordem atual de Task/Story/Sprint e configuração viva materializada no projeto do Connector | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
-| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, Card Contract, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
+| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
 | binding Workflow State → status/atributo real do Connector para um projeto | `ConnectorBindingVersion` no NOMOS server/PostgreSQL | Workflow State como `status_id`, preset, client cache |
 | atores/permissões/default actor do projeto (por tipo de item e, para Task, por Execution Type: Implementation, Investigation, Documentation, Operation) | diretório de atores do projeto no NOMOS server/PostgreSQL (`defaults`, `executionDefaults`) | WorkflowDocument, client, Connector como policy; a Task declara o tipo na seção `Execution Type` do card (`task-description` 1.1.0) |
 | defaults de nascimento não governados por Workflow (módulos, Epic/Issue attrs etc.) | Project Provisioning Preset versionado no NOMOS | WorkflowDocument, Connector live state |

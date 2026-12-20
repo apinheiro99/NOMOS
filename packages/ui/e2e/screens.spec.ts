@@ -248,7 +248,6 @@ test("Config edits provisioning only, and the next project is born from the vers
   await dialog.getByLabel("Name").fill("Shop");
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
-  await expect(page.getByLabel("Card sections, one per line")).toHaveValue(/Purpose/);
   await page.getByRole("link", { name: "Actors" }).click();
   await expect(page.getByText("Agent · account claude-code")).toBeVisible();
 });
