@@ -64,7 +64,9 @@ test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everyth
   await page.getByRole("button", { name: "Simulate" }).click();
   await page.getByRole("button", { name: "Run simulation" }).click();
   await expect(result(page)).toContainText("DENY");
-  await expect(result(page)).toContainText("no owner");
+  await expect(result(page)).toContainText("has no assignee");
+  // Only the assignee moves it: the one who asks has to be the owner.
+  await page.getByRole("combobox", { name: "Asked by" }).selectOption({ label: "GPT" });
   await page.getByRole("combobox", { name: "Owner", exact: true }).selectOption({ label: "GPT" });
   await page.getByRole("button", { name: "Run simulation" }).click();
   await expect(result(page)).toContainText("ALLOW");
