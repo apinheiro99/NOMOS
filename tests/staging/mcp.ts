@@ -290,7 +290,7 @@ test("the default workflow allows and refuses what the scenario file says", asyn
   await ok(claude, "taiga_memberships_create", { project: taiga, role: (roles.find((r) => r.slug === "product-owner") ?? roles[0]).id, username: "claude" });
   const cards: Record<string, Task> = {};
   for (const [name, card] of Object.entries(scenario.cards)) {
-    await cardsGoTo(claude, project.id, { claude: "claude" }, card.owned ? "gpt" : null);
+    await cardsGoTo(claude, project.id, { claude: "claude" }, card.owned ? "claude" : null);
     cards[name] = await ok<Task>(claude, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION });
   }
   const statusOf = async (card: Task) => (await ok<Task>(claude, "taiga_tasks_get", { id: card.id })).status;

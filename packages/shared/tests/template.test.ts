@@ -56,7 +56,7 @@ test("Only This Actor Moves and Set Blocked: valid and invalid params, a reserve
   assert.deepEqual(validateWorkflow(document, known), []);
   const exit = document.transitions.find((t) => t.id === "human-decision--validation")!;
   assert.deepEqual(exit.guards.map((g) => [g.pill, g.params]), [["owner-required", {}], ["actor-required", { actor: "owner" }], ["artifact-required", { artifact: "human-decision-resolution" }]]);
-  assert.deepEqual(exit.effects.map((e) => [e.pill, e.params]), [["assign-actor", { actor: "gpt" }], ["set-blocked", { value: "false" }]]);
+  assert.deepEqual(exit.effects.map((e) => [e.pill, e.params]), [["assign-actor", { actor: "default" }], ["set-blocked", { value: "false" }]]);
   const errors = (patch: (t: typeof exit) => typeof exit, ctx = known) => validateWorkflow({ ...document, transitions: document.transitions.map((t) => (t.id === exit.id ? patch(t) : t)) }, ctx).map((i) => i.code);
   assert.deepEqual(errors((t) => ({ ...t, effects: [{ ...t.effects[1], params: { value: "maybe" } }] })), ["pill-params"]);
   assert.deepEqual(errors((t) => ({ ...t, effects: [{ ...t.effects[1], params: {} }] })), ["pill-params"]);
@@ -105,7 +105,7 @@ test("a new project starts with the Execution Type actors of the template, and a
   assert.deepEqual(templateDirectory(DEFAULT_TEMPLATE, "owner").executionDefaults, { Implementation: "claude", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" });
   const older: Partial<ProjectTemplate> = { ...DEFAULT_TEMPLATE };
   delete older.executionDefaults;
-  assert.deepEqual(Object.values(templateDirectory(ProjectTemplate.parse(older), "owner").executionDefaults), ["gpt", "gpt", "gpt", "gpt"]);
+  assert.deepEqual(Object.values(templateDirectory(ProjectTemplate.parse(older), "owner").executionDefaults), ["claude", "claude", "claude", "claude"]);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Operation: "ghost" } }).success, false);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Validation: "gpt" } }).success, false);
 });

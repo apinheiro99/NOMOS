@@ -177,7 +177,7 @@ const CREATE = { story: "taiga_userstories_create", task: "taiga_tasks_create", 
 
 test("who creates each type of item is its first assignee, and the caller cannot choose it", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, project, passes, denied } = await held(pool);
-  assert.equal((await use.actors.get(id)).defaults.epic, "gpt", "a new project has a creator for every type");
+  assert.equal((await use.actors.get(id)).defaults.epic, "claude", "a new project has a creator for every type");
   const creators = async (defaults: Record<keyof typeof CREATE, string | null>) => {
     const now = await use.actors.get(id);
     // The Execution Type says who does a Task, not who holds it when it is born.

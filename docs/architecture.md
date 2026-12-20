@@ -1144,7 +1144,6 @@ Em projeto com workflow ativo, o assignee é o dono do card. A regra tem um úni
 - por MCP ninguém troca assignee de Task, Story, Issue ou Epic, qualquer que seja o workflow: quem atribui é o efeito Assign To da transition (no máximo um por transition; sem ele o assignee fica);
 - quem cria cada tipo de item (Actors, por tipo; `Nobody` é permitido) é o primeiro assignee, gravado na própria criação. O chamador não escolhe, e uma criação que não consiga nomear esse assignee (em lote, ou conta que não é membro) é negada. O ator por Execution Type vale para o Assign To "project default", não para o nascimento;
 - o NOMOS move sozinho a Story quando a última Task fecha, tenha ela o assignee que tiver; nunca a leva a um estado final;
-- o projeto e o workflow padrão vêm como dado assim: o GPT cria todo item e fica com ele em To Do, Request, Validation e nas Stories; o ator do Execution Type só o tem em In Progress (pelo padrão, o Claude implementa); Human Decision é da pessoa. São defaults editáveis: os atores são nomeados nos efeitos Assign To e em Actors, nunca no código;
 - a pessoa que quiser passar por cima troca o assignee na interface do Connector.
 
 ---
