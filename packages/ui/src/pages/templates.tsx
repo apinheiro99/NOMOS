@@ -1,3 +1,4 @@
+import { CountCard } from "../components/users-popover.tsx";
 import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -55,7 +56,6 @@ function Library({ library }: { library: TemplateLibrary }) {
   const uses = useQuery({ queryKey: ["usage"], queryFn: () => api.usage?.list() ?? [], staleTime: 0 }).data ?? [];
   const retention = useQuery({ queryKey: ["retention"], queryFn: async () => (await api.retention?.get()) ?? null, staleTime: 0 }).data?.days ?? 0;
   const usersOf = (templateId: string, version?: string) => [...new Set(uses.filter((u) => u.templateId === templateId && (version === undefined || u.version === version)).map((u) => u.where))];
-  const currentUsers = current ? usersOf(current.id, current.version) : [];
   const ask = (what: "version" | "template") => { setReplacement(""); setDeleting(what); };
   const free = (wanted: string) => {
     let name = wanted;
@@ -85,20 +85,13 @@ function Library({ library }: { library: TemplateLibrary }) {
             <h3 className="small muted">{KINDS[type]}</h3>
             <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
               <li key={t.id}>
-                <button type="button" title={`${t.name}: ${usedBy(usersOf(t.id).length)}`} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>
+                <CountCard name={t.name} count={usedBy(usersOf(t.id).length)}>{(control) => <button type="button" {...control} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>}</CountCard>
               </li>
             ))}</ul>
             {!newest.some((t) => t.type === type) && <Button weight="tertiary" onClick={() => unlessDirty(() => create(type))}>+ {type === "artifact" ? "Template for moves" : "Card description"}</Button>}
           </div>
         ))}
       </section>
-      {current && (
-        // A fixed place for the names: nothing floats over the list or the controls.
-        <section className="users" aria-labelledby="users-title">
-          <h3 id="users-title" className="small muted">{current.version}: {usedBy(currentUsers.length)}</h3>
-          {currentUsers.length > 0 && <ul className="used small" aria-label="Users" tabIndex={0}>{currentUsers.map((u) => <li key={u}>{u}</li>)}</ul>}
-        </section>
-      )}
     </SidePane>
   );
   if (!current || !shown) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;

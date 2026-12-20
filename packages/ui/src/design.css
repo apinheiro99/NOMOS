@@ -156,7 +156,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .editor:not(.listing) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .history { display: flex; align-items: center; gap: var(--s-1); }
 .flowbar .tabs { gap: 0; }
-.flowbar .versionbar .level { max-width: 110px; }
+.flowbar .versionbar .level { max-width: 140px; }
 .editor.listing { grid-template-rows: none; height: auto; align-content: start; }
 .flowbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .versionbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
@@ -168,12 +168,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .versionbar .row .level, .versionbar > select.level { max-width: 150px; }
 .flowbar > :last-child { margin-left: auto; }
 /* The whole toolbar holds one row on a wide screen. */
-.flowbar { gap: var(--s-2); font-size: var(--text-s); }
+.flowbar { gap: var(--s-2); }
 .flowbar .tabs button { padding-inline: var(--s-2); }
-.flowbar .badge { display: none; }
 .flowbar .button:not(.icon-button) { padding-inline: 10px; }
 .flowbar .row, .flowbar .versionbar { gap: 6px; }
-.flowbar select { flex: none; padding-inline: var(--s-2); }
+.flowbar select { flex: none; }
 .panel select.level { width: auto; max-width: 260px; }
 .soon-field input, .soon-field select, .soon-field select option { color: var(--c-soon-text); }
 .soon-option { color: var(--c-soon-text); }
@@ -186,9 +185,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 
 /* Templates: one surface, the list and the editor split by the draggable line. It takes the height of the window. */
 .library { display: grid; grid-template-columns: auto minmax(0, 1fr); height: max(460px, calc(100vh - 196px)); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); overflow: hidden; }
-.library-list { grid-template-rows: minmax(0, 1fr) auto; border-right: 1px solid var(--c-border); }
-.library-list > section.users { border-top: 1px solid var(--c-border); }
-.users .used { max-height: 110px; }
+.library-list { border-right: 1px solid var(--c-border); }
 .library-list > section, .library-editor { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; min-height: 0; padding: var(--s-3); }
 .library-list > section { overflow: hidden auto; scrollbar-width: none; }
 .library-list header, .library-head { display: flex; align-items: center; gap: var(--s-2); }
@@ -262,3 +259,8 @@ div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-spa
 h1 .of { margin-left: var(--s-3); padding-left: var(--s-3); border-left: 1px solid var(--c-border); color: var(--c-muted); font-weight: 400; }
 .pick { color: inherit; font-weight: 700; text-decoration: none; }
 .pick:hover, .pick[aria-current] { color: var(--c-accent); }
+
+/* The version on screen is plain text in bold, not a framed button. */
+.strip .button[aria-current] { color: var(--c-text); font-weight: 700; }
+.anchor { display: contents; }
+.count-card { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); font-size: var(--text-s); pointer-events: none; overflow-wrap: anywhere; }

@@ -86,7 +86,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   };
   return (
     <div className="versionbar">
-      <VersionStrip shown={2} versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />
+      <VersionStrip shown={3} versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />
       <PublishBar latest={latest} suggested={suggested} disabled={busy || !saved} onPublish={(r) => void publish(r)} />
       <select className="level" aria-label="Clone from another project" value="" disabled={busy || !saved || !statuses || !storyStatuses} onChange={(e) => {
         const [i, n] = e.target.value.split(":").map(Number);

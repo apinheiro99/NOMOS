@@ -229,7 +229,7 @@ test("the number can be typed by hand, never lower than the latest", async ({ pa
   await page.getByRole("textbox", { name: "Version number" }).fill("3.0.0");
   await page.getByRole("button", { name: "Publish 3.0.0" }).click();
   await expect(page.getByText("GPT-only delivery v3.0.0", { exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(2);
+  await expect(page.getByRole("combobox", { name: "Older versions" })).toHaveCount(0);
 });
 
 test("the version in force is chosen after seeing the plan, and only three versions are buttons", async ({ page }) => {
@@ -247,7 +247,7 @@ test("the version in force is chosen after seeing the plan, and only three versi
   await dialog.getByRole("button", { name: "Put in force" }).click();
   await expect(inForce).toHaveValue("1");
   for (const next of ["1.0.1", "1.0.2", "1.0.3"]) await page.getByRole("button", { name: `Publish ${next}` }).click();
-  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(3);
+  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^1\.0\.0/ })).toHaveCount(0);
 });
 

@@ -9,7 +9,7 @@ export function VersionStrip({ versions, current, onPick, shown, tip }: StripPro
   const older = versions.slice(shown);
   return (
     <div className="row strip">
-      {versions.slice(0, shown).map((v, i) => <Button key={v} title={tip?.(v)} weight={v === current ? "secondary" : "tertiary"} aria-current={v === current ? "true" : undefined} onClick={() => onPick(v)}>{v}{i === 0 && <Badge tone="ok">latest</Badge>}</Button>)}
+      {versions.slice(0, shown).map((v, i) => <Button key={v} title={tip?.(v)} weight="tertiary" aria-current={v === current ? "true" : undefined} onClick={() => onPick(v)}>{v}{i === 0 && <Badge tone="ok">latest</Badge>}</Button>)}
       {older.length > 0 && <select className="level" aria-label="Older versions" value={older.includes(current) ? current : ""} onChange={(e) => onPick(e.target.value)}><option value="" disabled hidden>+{older.length}</option>{older.map((v) => <option key={v}>{v}</option>)}</select>}
     </div>
   );

@@ -77,10 +77,9 @@ test("three newest versions as buttons, the others in a list, and plain tips", a
   await pick(page, "Implementation Blueprint");
   await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(4);
   await expect(page.locator(".strip button")).toHaveCount(3);
-  await expect(library(page).getByRole("button", { name: "Implementation Blueprint" })).toHaveAttribute("title", "Implementation Blueprint: Used by 20");
+  await library(page).getByRole("button", { name: "Implementation Blueprint" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 20");
   await expect(version(page, "1.4.2")).toHaveAttribute("title", "Used by 18");
-  // The names stay in one place under the list, for the version open.
-  await expect(page.getByRole("list", { name: "Users" }).getByRole("listitem")).toHaveCount(18);
 });
 
 test("a new template and a copy are born at 1.0.0, and the round setting stays", async ({ page }) => {
@@ -255,5 +254,6 @@ test("a used template lists many users, and moves them to the replacement", asyn
   const whole = page.getByRole("dialog");
   await whole.getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Workflow Request 1.1.0" });
   await whole.getByRole("button", { name: "Delete template" }).click();
-  await expect(library(page).getByRole("button", { name: /^Workflow Request/ })).toHaveAttribute("title", /Used by 2$/);
+  await library(page).getByRole("button", { name: /^Workflow Request/ }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 2");
 });
