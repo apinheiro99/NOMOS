@@ -1,30 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
+import { AgentLogin, NewAgentToken, type AgentToken, type CreatedAgentToken, type SystemStatus } from "@nomos/shared";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, When, issueOf, messageOf, DeleteButton } from "../components/ui.tsx";
 
-/** The MCP token of each agent: created here, shown once, revoked here. */
+/** The agents of a fresh NOMOS, for the first run. Afterwards they are looked after on the Actors page. */
 export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemStatus["connector"]; onTokenDialog?: (open: boolean) => void }) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const toast = useToast();
   const agents = useAgents();
   const [creating, setCreatingState] = useState(false);
   const setCreating = (open: boolean) => { setCreatingState(open); onTokenDialog?.(open); };
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
   const [logging, setLogging] = useState<AgentToken | null>(null);
-  const revoke = useMutation({
-    mutationFn: (id: string) => api.agents.revoke(id),
-    onSuccess: ({ name }) => toast(`Token of ${name} revoked`),
-    onError: (error) => toast(messageOf(error)),
-    onSettled: () => {
-      setRevoking(null);
-      void queries.invalidateQueries({ queryKey: keys.agents });
-    },
-  });
   return (
     <Panel title="Agents that use MCP" actions={<Button onClick={() => setCreating(true)}>+ Token</Button>}>
       <Loaded query={agents}>{(list) => list.length === 0 ? <p className="muted">No agent has its own token yet.</p> : (
@@ -41,17 +29,33 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
       )}</Loaded>
       {logging && <LoginDialog agent={logging} onClose={() => setLogging(null)} />}
       {creating && <TokenDialog onClose={() => setCreating(false)} />}
-      {revoking && (
-        <ConfirmDialog title={`Revoke the token of ${revoking.name}?`} action="Revoke token" disabled={revoke.isPending} onConfirm={() => revoke.mutate(revoking.id)} onClose={() => setRevoking(null)}>
-          <p>{revoking.name} stops reaching NOMOS at once, in every project. You can create another token later.</p>
-        </ConfirmDialog>
-      )}
+      {revoking && <RevokeDialog agent={revoking} onClose={() => setRevoking(null)} />}
     </Panel>
   );
 }
 
+export function RevokeDialog({ agent, onClose }: { agent: AgentToken; onClose: () => void }) {
+  const api = useApi();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const revoke = useMutation({
+    mutationFn: () => api.agents.revoke(agent.id),
+    onSuccess: ({ name }) => toast(`Token of ${name} revoked`),
+    onError: (error) => toast(messageOf(error)),
+    onSettled: () => {
+      onClose();
+      void queries.invalidateQueries({ queryKey: keys.agents });
+    },
+  });
+  return (
+    <ConfirmDialog title={`Revoke the token of ${agent.name}?`} action="Revoke token" disabled={revoke.isPending} onConfirm={() => revoke.mutate()} onClose={onClose}>
+      <p>{agent.name} stops reaching NOMOS at once, in every project. You can create another token later.</p>
+    </ConfirmDialog>
+  );
+}
+
 /** The account an agent acts with in the Connector. The password only goes in: it is never filled in again. */
-function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => void }) {
+export function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => void }) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
@@ -84,13 +88,20 @@ function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => voi
   );
 }
 
-function TokenDialog({ onClose }: { onClose: () => void }) {
+export function TokenDialog({ onClose }: { onClose: (created?: CreatedAgentToken) => void }) {
   const api = useApi();
   const queries = useQueryClient();
   const [name, setName] = useState("");
+  const [login, setLogin] = useState({ username: "", password: "" });
+  const toast = useToast();
   const [submitted, setSubmitted] = useState(false);
   const create = useMutation({
-    mutationFn: (agent: string) => api.agents.create(agent),
+    mutationFn: async (agent: string) => {
+      const created = await api.agents.create(agent);
+      // The agent exists by now: a refused login is said, and the token is still shown.
+      if (login.username) await api.agents.setLogin(created.id, login).catch((error: unknown) => toast(messageOf(error)));
+      return created;
+    },
     onSuccess: () => queries.invalidateQueries({ queryKey: keys.agents }),
   });
   const parsed = NewAgentToken.safeParse({ name });
@@ -99,21 +110,23 @@ function TokenDialog({ onClose }: { onClose: () => void }) {
     setSubmitted(true);
     if (parsed.success) create.mutate(parsed.data.name);
   };
-  if (create.data) return <CreatedToken {...create.data} onClose={onClose} />;
+  if (create.data) return <CreatedToken {...create.data} onClose={() => onClose(create.data)} />;
   return (
-    <Dialog title="New agent token" onClose={onClose}>
+    <Dialog title="New agent" onClose={() => onClose()}>
       <form onSubmit={submit} noValidate>
-        <Field label="Agent" error={submitted && !parsed.success ? "Enter the name of the agent" : undefined}>{(c) => <input {...c} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-        <p className="muted small">Use the same name the agent has on the Actors page of each project. Its permissions come from there.</p>
+        <Field label="Name" error={submitted && !parsed.success ? "Enter the name of the agent" : undefined}>{(c) => <input {...c} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+        <Field label="Taiga account (optional)">{(c) => <input {...c} autoComplete="off" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>
+        <Field label="Taiga password">{(c) => <input {...c} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />}</Field>
+        <p className="muted small">One agent for all projects. Without an account it writes with the account of the Connector.</p>
         {create.isError && <p role="alert">{messageOf(create.error)}</p>}
-        <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>Create token</Button></footer>
+        <footer><Button onClick={() => onClose()}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>Create token</Button></footer>
       </form>
     </Dialog>
   );
 }
 
 /** The token arrives already copied. */
-function CreatedToken({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
+export function CreatedToken({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
   return (
     <Dialog title={`Token of ${name}`} onClose={onClose}>
       <div className="body">

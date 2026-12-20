@@ -5,10 +5,10 @@ import { DeleteButton } from "./ui.tsx";
 export type RuleKind = "guard" | "effect" | "git";
 const iconOf = (kind: RuleKind): IconName => (kind === "git" ? "versions" : kind);
 
-type ToolProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: RuleKind; soon?: boolean; children: ReactNode };
-/** One item of a palette. No kind: a State. */
-export const ToolButton = ({ kind, soon = false, children, ...props }: ToolProps) => (
-  <button type="button" className={["tool", kind, soon && "soon"].filter(Boolean).join(" ")} {...props}><Icon name={kind ? iconOf(kind) : "state"} /><span>{children}</span></button>
+type ToolProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: RuleKind; icon?: IconName; soon?: boolean; children: ReactNode };
+/** One pill: an item of a palette, or a switch when it has `aria-pressed`. No kind: a State, unless an icon is given. */
+export const ToolButton = ({ kind, icon = kind ? iconOf(kind) : "state", soon = false, children, ...props }: ToolProps) => (
+  <button type="button" className={["tool", kind, soon && "soon"].filter(Boolean).join(" ")} {...props}><Icon name={icon} /><span>{children}</span></button>
 );
 
 /** A rule clicked with no Transition selected, waiting for one. Escape or × gives it up. */

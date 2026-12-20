@@ -14,14 +14,14 @@ const problem = (status: number, code: string, title: string, detail: string, ex
   new ApiError({ type: `urn:nomos:problem:${code}`, title, status, code, detail, request_id: newId(), ...extra });
 
 /** In-memory NomosApi with example data. `conflict`: someone else saves the same draft right before the first save. */
-export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): NomosApi {
+export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demoAgents: readonly string[] = []): NomosApi {
   const data = new Map<string, ProjectData>(scenario === "empty" || scenario === "fresh" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
   const moved = new Map<string, string>();
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let agents: AgentToken[] = [];
+  let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
   // #130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
   let retentionDays = RETENTION_DAYS;
@@ -261,6 +261,18 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
+      }),
+      rename: (id, input) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        const { name } = NewAgentToken.parse({ name: input });
+        if (agents.some((a) => a !== agent && a.name.toLowerCase() === name.toLowerCase())) throw problem(409, "agent-exists", "This name is taken", `There is already an agent called ${name}.`);
+        const next = { ...agent, name };
+        agents = agents.map((a) => (a === agent ? next : a));
+        for (const p of data.values()) if (p.directory.actors.some((a) => a.kind === "agent" && a.name === agent.name)) {
+          p.directory = { ...p.directory, revision: p.directory.revision + 1, actors: p.directory.actors.map((a) => (a.kind === "agent" && a.name === agent.name ? { ...a, name } : a)) };
+        }
+        return next;
       }),
       revoke: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);

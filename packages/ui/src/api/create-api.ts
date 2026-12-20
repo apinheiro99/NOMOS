@@ -20,6 +20,6 @@ export async function connect(search: string): Promise<{ api: NomosApi; demo: Re
   const ready = async (): Promise<Record<string, unknown>> => (await fetch("/readyz")).json();
   const real = scenario === null && "database" in (await ready().catch(() => ({})));
   if (real) return { api: http, demo: new Set() };
-  const mock = createMockApi(scenario ?? "normal");
+  const mock = createMockApi(scenario ?? "normal", undefined, scenario === "empty" || scenario === "fresh" ? [] : ["GPT", "Claude"]);
   return { api: { ...mock, system: { ...mock.system, build: http.system.build } }, demo: new Set(Object.keys(mock) as Resource[]) };
 }

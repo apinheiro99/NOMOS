@@ -6,8 +6,6 @@
 .palette { border-right: 1px solid var(--c-border); overflow-x: hidden; scrollbar-width: none; align-content: start; }
 .inspector { border-left: 1px solid var(--c-border); }
 .inspector .button { white-space: normal; }
-.tool { display: flex; align-items: center; gap: var(--s-2); padding: 7px 10px; border: 1px dashed var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); cursor: grab; list-style: none; white-space: nowrap; }
-.tool[draggable="false"] { cursor: default; color: var(--c-muted); }
 h3.guard, .pill-card.guard strong { color: var(--c-guard); }
 h3.effect, .pill-card.effect strong { color: var(--c-effect); }
 details > div { padding: var(--s-3) var(--s-1) 0; }

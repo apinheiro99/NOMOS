@@ -97,8 +97,8 @@ test("an open form is not touched by a change elsewhere, and saving shows the co
   await serve(page, mock);
   await page.clock.install();
   await page.goto("/#/actors/gpt-only");
-  await page.getByRole("button", { name: "+ Actor" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add actor" });
+  await page.getByRole("button", { name: "+ Person" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add person" });
   await dialog.getByLabel("Name").fill("Newcomer");
   await dialog.getByLabel("Account in Taiga").fill("newcomer");
 
@@ -152,7 +152,7 @@ test("Connectors, Projects and Config never read their static data again by them
   await page.clock.install();
   const still = () => ["/system", "/template", "/agents"].map((p) => hits.get(p) ?? 0);
   await page.goto("/#/connectors");
-  for (const [link, name] of [["Connectors", "Connector: Taiga"], ["Projects", "Project template"], ["Config", "Agents that use MCP"]]) {
+  for (const [link, name] of [["Connectors", "Connector: Taiga"], ["Projects", "Project template"], ["Config", "Database"]]) {
     await page.getByRole("link", { name: link, exact: true }).click();
     await expect(page.getByRole("region", { name })).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -180,7 +180,7 @@ test("A fresh NOMOS guides through Connector, agent token and project, and resum
   await page.reload();
   await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
   await guide.getByRole("button", { name: "+ Token" }).click();
-  await page.getByLabel("Agent", { exact: true }).fill("Claude");
+  await page.getByLabel("Name", { exact: true }).fill("Claude");
   await page.getByRole("button", { name: "Create token" }).click();
   await expect(page.getByRole("textbox", { name: "Command for Claude Code" })).toHaveValue(/claude mcp add .*\/mcp --header "Authorization: Bearer nomos_/);
   await page.getByRole("button", { name: "Done" }).click();

@@ -76,6 +76,8 @@ export interface NomosApi {
     /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
     create(name: string): Promise<CreatedAgentToken>;
     revoke(id: string): Promise<AgentToken>;
+    /** Demo data only for now: the new name reaches every project the agent takes part in. */
+    rename?(id: string, name: string): Promise<AgentToken>;
     /** The account the agent acts with in the Connector, at the address of the Connector. Tested first: rejects with 422, saving nothing, when the Connector does not accept it. 409 when the Connector is not connected. */
     setLogin(id: string, login: AgentLogin): Promise<AgentToken>;
     /** The agent goes back to the account of the Connector. */

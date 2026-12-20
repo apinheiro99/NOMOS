@@ -27,8 +27,8 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
 
   await page.getByRole("link", { name: "Actors" }).click();
-  await page.getByRole("button", { name: "+ Actor" }).click();
-  const actor = page.getByRole("dialog", { name: "Add actor" });
+  await page.getByRole("button", { name: "+ Person" }).click();
+  const actor = page.getByRole("dialog", { name: "Add person" });
   await actor.getByRole("button", { name: "Save actor" }).click();
   await expect(actor).toContainText("Give the actor a name");
   await expectAccessible(page);
@@ -151,14 +151,13 @@ test("the Connector is connected from Connectors, and a refused account changes 
   await expect(connection).toContainText("https://taiga.example.org · account helper");
 });
 
-test("Connectors says what Taiga offers, Projects holds the template, and Config keeps agents and database", async ({ page }) => {
+test("Connectors says what Taiga offers, Projects holds the template, and Config keeps the database", async ({ page }) => {
   await page.goto("/#/connectors");
   await expect(page.getByRole("region", { name: "What Taiga offers" })).toContainText("Supported");
   await expect(page.getByRole("region", { name: "Project template" })).toHaveCount(0);
   await page.goto("/#/config");
   await expect(page.getByRole("region", { name: "Database" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Agents that use MCP" })).toBeVisible();
-  for (const name of ["Connector: Taiga", "What Taiga offers", "Project template"]) await expect(page.getByRole("region", { name })).toHaveCount(0);
+  for (const name of ["Agents that use MCP", "Connector: Taiga", "What Taiga offers", "Project template"]) await expect(page.getByRole("region", { name })).toHaveCount(0);
   await page.goto("/#/projects");
   await expect(page.getByRole("region", { name: "Projects", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Project template" })).toBeVisible();
@@ -187,20 +186,24 @@ test("who creates each type of item is apart from who does a Task, and what does
   await expectAccessible(page);
 });
 
-test("an agent token is created in Config, shown once and revoked", async ({ page }) => {
-  await page.goto("/#/config");
-  const panel = page.getByRole("region", { name: "Agents that use MCP" });
-  await expect(panel).toContainText("No agent has its own token yet");
+test("an agent and its token are one thing, added and looked after on Actors", async ({ page }) => {
+  await page.goto("/#/actors/gpt-only");
+  const panel = page.getByRole("region", { name: "People and agents" });
+  await panel.getByRole("button", { name: "+ Agent" }).click();
+  // Claude exists already and is not in this project.
+  await expect(page.getByRole("button", { name: "Add Claude" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add GPT" })).toHaveCount(0);
+  await page.getByRole("button", { name: "New agent" }).click();
   const submit = async (name: string) => {
-    await page.getByRole("textbox", { name: /^Agent/ }).fill(name);
+    await page.getByRole("textbox", { name: "Name" }).fill(name);
     await page.getByRole("button", { name: "Create token" }).click();
   };
-  const open = panel.getByRole("button", { name: "+ Token" });
-  await open.click();
   await submit(" ");
   await expect(page.getByRole("dialog")).toContainText("Enter the name of the agent");
-  await submit("Claude");
-  const shown = page.getByRole("dialog", { name: "Token of Claude" });
+  await submit("claude");
+  await expect(page.getByRole("alert")).toContainText("already has a token");
+  await submit("Gemini");
+  const shown = page.getByRole("dialog", { name: "Token of Gemini" });
   await expect(shown.getByLabel("Token", { exact: true })).toHaveValue(/^nomos_/);
   await expectAccessible(page);
   const token = await shown.getByLabel("Token", { exact: true }).inputValue();
@@ -214,18 +217,15 @@ test("an agent token is created in Config, shown once and revoked", async ({ pag
   await page.evaluate(() => { delete (document as { execCommand?: unknown }).execCommand; });
   await shown.getByRole("button", { name: "Copy Token" }).click();
   await shown.getByRole("button", { name: "Done" }).click();
-  await expect(panel.getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByLabel("Token", { exact: true })).toHaveCount(0);
-  await open.click();
-  await page.getByRole("textbox", { name: /^Agent/ }).press("ControlOrMeta+V");
-  await expect(page.getByRole("textbox", { name: /^Agent/ })).toHaveValue(token.slice(0, 60));
-  await submit("claude");
-  await expect(page.getByRole("alert")).toContainText("already has a token");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await panel.getByRole("button", { name: "Revoke the token of Claude" }).click();
-  await page.getByRole("button", { name: "Revoke token" }).click();
-  await expect(page.getByText("Token of Claude revoked")).toBeVisible();
-  await expect(panel).toContainText("No agent has its own token yet");
+  await page.getByRole("dialog", { name: "Gemini in this project" }).getByRole("button", { name: "Save actor" }).click();
+  await expect(panel.getByRole("listitem").filter({ hasText: "Gemini" })).toContainText("token created");
+  await panel.getByRole("button", { name: "Rename Gemini" }).click();
+  await expect(page.getByRole("dialog")).toContainText("all projects");
+  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Gemma");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await panel.getByRole("button", { name: "Revoke token of Gemma" }).click();
+  await page.getByRole("button", { name: "Revoke token" }).last().click();
+  await expect(panel.getByRole("listitem").filter({ hasText: "Gemma" })).toContainText("no token");
 });
 
 test("the project template edits provisioning only, and the next project is born from the version chosen as default", async ({ page }) => {
@@ -325,4 +325,32 @@ test("going 1 -> 2 -> 1 -> 2 on cached views never lends text, key, answer or lo
   await open("2");
   await expect(page.getByRole("alert")).toContainText("Do not repeat it");
   await expect(move).toBeDisabled();
+});
+
+test("the permission pills are cumulative and say what they do", async ({ page }) => {
+  await page.goto("/#/actors/gpt-only");
+  const pills = page.getByRole("group", { name: "Permissions of Auditor" });
+  const pill = (name: string) => pills.getByRole("button", { name, exact: true });
+  await pill("Administrator").click();
+  for (const name of ["Read", "Execute", "Administrator"]) await expect(pill(name)).toHaveAttribute("aria-pressed", "true");
+  await pill("Read").click();
+  for (const name of ["Read", "Execute", "Administrator"]) await expect(pill(name)).toHaveAttribute("aria-pressed", "false");
+  await pill("Execute").hover();
+  await expect(page.getByRole("tooltip").filter({ hasText: "Move cards" })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("one project selector in the menu: project screens follow it, the others have none", async ({ page }) => {
+  await page.goto("/#/actors/gpt-only");
+  const chooser = page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" });
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("GPT-only delivery");
+  await expect(page.locator(".page-header select")).toHaveCount(0);
+  await page.getByRole("link", { name: "Templates" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Templates");
+  await page.getByRole("link", { name: "Projects" }).click();
+  await page.getByRole("link", { name: "GPT + Claude delivery", exact: true }).click();
+  await expect(chooser).toHaveValue("gpt-claude");
+  await page.getByRole("link", { name: "Audit" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("GPT + Claude delivery");
+  await expectAccessible(page);
 });

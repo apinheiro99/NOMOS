@@ -7,7 +7,6 @@ import { Icon } from "../components/icons.tsx";
 import { SaveState } from "../components/save-status.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
-import { AgentsPanel } from "./agents.tsx";
 
 type Connector = SystemStatus["connector"];
 
@@ -31,9 +30,8 @@ export function Connectors() {
 
 export function Config() {
   return (
-    <Loaded query={useSystem()}>{({ connector, database }) => (
+    <Loaded query={useSystem()}>{({ database }) => (
       <>
-        <AgentsPanel connector={connector} />
         <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
           <p className="muted">{database.detail}</p>
         </Panel>

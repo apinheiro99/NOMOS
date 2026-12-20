@@ -238,3 +238,29 @@ div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-spa
   option:checked, option:hover, option:focus-visible { background: var(--c-accent-soft); }
   option::checkmark { display: none; }
 }
+
+/* The pill: an item of a palette, or a switch. */
+.tool { display: flex; align-items: center; gap: var(--s-2); padding: 7px 10px; border: 1px dashed var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); cursor: grab; list-style: none; white-space: nowrap; }
+.tool[draggable="false"] { cursor: default; color: var(--c-muted); }
+.tool[aria-pressed] { border-radius: 999px; font: inherit; font-size: var(--text-s); font-weight: 600; cursor: pointer; }
+.tool[aria-pressed="false"] { background: none; color: var(--c-muted); }
+.tool[aria-pressed="true"] { border-style: solid; border-color: var(--c-accent); background: var(--c-accent-soft); color: var(--c-text); }
+.permissions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.actors { margin-bottom: var(--s-3); }
+.actors > li { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(330px, auto); align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--c-border); }
+.actors .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-1); }
+@media (max-width: 1300px) {
+  .actors > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .actors .actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+.permissions .tool { width: auto; min-height: 32px; white-space: nowrap; }
+
+/* The project is chosen once, in the menu. The box holds the choice and the screens that follow it. */
+.of-project { display: grid; gap: var(--s-2); margin-bottom: var(--s-4); padding: var(--s-1); border: 1px solid var(--c-border); border-radius: var(--radius); }
+.of-project > select { font-weight: 600; }
+.sidebar nav > p { padding: 0 var(--s-3) var(--s-1); }
+.sidebar nav ul { margin: 0; }
+h1 .of { margin-left: var(--s-3); padding-left: var(--s-3); border-left: 1px solid var(--c-border); color: var(--c-muted); font-weight: 400; }
+.pick { color: inherit; font-weight: 700; text-decoration: none; }
+.pick:hover, .pick[aria-current] { color: var(--c-accent); }
+.users-popover.passive { pointer-events: none; }

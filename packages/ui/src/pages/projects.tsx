@@ -7,10 +7,12 @@ import { Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
-import { hrefTo, navigate } from "../router.ts";
+import { hrefTo, navigate, useRoute } from "../router.ts";
 
 function ProjectList() {
   const projects = useProjects();
+  // The same choice as the selector of the menu: the one in the address, or the first.
+  const route = useRoute();
   const [creating, setCreating] = useState(false);
   const create = <Button weight="primary" onClick={() => setCreating(true)}>+ Project</Button>;
   return (
@@ -20,7 +22,7 @@ function ProjectList() {
           <ul className="list">
             {list.map((p) => (
               <li key={p.id}>
-                <div><strong>{p.name}</strong><div className="muted small">Taiga · {p.connectorProject}</div></div>
+                <div><a className="pick" href={hrefTo("projects", p.id)} aria-current={p.id === (list.find((x) => x.id === route.projectId) ?? list[0]).id ? "true" : undefined}>{p.name}</a><div className="muted small">Taiga · {p.connectorProject}</div></div>
                 <Badge tone={p.activeVersion ? "ok" : "neutral"}>{p.activeVersion ? `v${p.activeVersion} active` : "Not active"}</Badge>
                 <LinkButton weight="tertiary" href={hrefTo("workflow", p.id)}>Open workflow<span className="sr-only"> of {p.name}</span></LinkButton>
               </li>
