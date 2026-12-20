@@ -35,7 +35,12 @@ test.describe("with a real Taiga", () => {
     await taiga.getByLabel("Password").fill("disposable");
     await taiga.getByRole("button", { name: "Test and save" }).click();
     await expect(page.getByText("Taiga connected")).toBeVisible();
-    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
+    // A brand new installation is still in the first-run guide, which asks for an agent token before the first project.
+    if ((await (await page.request.get("/api/v1/agents")).json() as unknown[]).length === 0) {
+      const made = await page.request.post("/api/v1/agents", { data: { name: "E2E first run" }, headers: { origin: process.env.NOMOS_STAGING_URL! } });
+      expect(made.ok()).toBe(true);
+      await page.reload();
+    }
 
     const watcher = await page.context().newPage();
     await watcher.goto("/#/projects");
@@ -53,6 +58,8 @@ test.describe("with a real Taiga", () => {
     // The second page was never touched: it follows by itself.
     await expect(watcher.getByRole("listitem").filter({ hasText: name }).getByText("v1 active")).toBeVisible({ timeout: 20_000 });
     await watcher.close();
+    await page.goto("/#/connectors");
+    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
     await expect(page.getByText(/activated/i).first()).toBeVisible();
