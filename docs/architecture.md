@@ -865,6 +865,8 @@ Tela de Connectors:
 - configuração de projeto;
 - diferenças conhecidas do modelo NOMOS.
 
+State e coluna do Connector são ligados por id. Coluna ligada que não existe mais: todo movimento governado é recusado e o aviso nomeia o State, até o Workflow ser corrigido e posto em vigor. Nome diferente é só aviso, nunca bloqueia.
+
 ### 6.6 Audit / Journal
 
 UI deve permitir responder:

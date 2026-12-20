@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { nextRelease, planActivation, validationContext, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
+import { goneStates, nextRelease, planActivation, validationContext, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
@@ -64,11 +64,7 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
       const active = (await workflows.versions(projectId)).find((v) => v.status === "active");
       if (!active) return null;
       const [tasks, stories] = [await projects.liveStatuses(projectId), await projects.liveStoryStatuses(projectId)];
-      const differences = active.document.states.flatMap((s) => {
-        const status = (s.itemType === "story" ? stories : tasks).find((x) => x.id === s.connectorStatus);
-        if (!status) return [`Status "${s.name}" no longer exists in the Connector.`];
-        return status.name === s.name ? [] : [`Status "${s.name}" was renamed to "${status.name}" in the Connector.`];
-      });
+      const differences = goneStates(active.document, tasks, stories).map((s) => `The column linked to ${s.name} no longer exists in the Connector.`);
       return differences.length > 0 ? { detectedAt: new Date().toISOString(), differences } : null;
     },
   };

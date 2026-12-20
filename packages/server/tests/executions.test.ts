@@ -93,6 +93,24 @@ test("only the assignee moves a card: preview and move refuse the others alike, 
   assert.deepEqual([state.writes, patches.length, patches[0].assigned_to, typeof patches[0].comment, stateOf(1)], [1, 1, claude, "string", "In Progress"]);
 }));
 
+test("a column of a State deleted in the Connector blocks every move, a different name blocks none", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, patches, move, stateOf } = await governed(pool);
+  const columns = tables["task-statuses"];
+  const at = columns.findIndex((s) => s.name === "Validation");
+  columns.find((s) => s.name === "In Progress")!.name = "Doing";
+  assert.equal((await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")?.decision, "ALLOW");
+  const [gone] = columns.splice(at, 1);
+  const preview = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.find((t) => t.to === "In Progress")!;
+  for (const got of [preview, await move(1, "In Progress")]) {
+    assert.equal(got.decision, "DENY");
+    assert.match(got.reason, /column linked to Validation no longer exists/);
+  }
+  assert.deepEqual([state.writes, patches.length], [0, 0]);
+  columns.splice(at, 0, gone);
+  assert.equal((await move(1, "In Progress")).decision, "ALLOW");
+  assert.equal(stateOf(1), "Doing");
+}));
+
 test("actors that share an account are all the assignee, each as itself", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, move } = await governed(pool);
   assert.equal((await use.executions.transitions(id, { item: 1, actor: "GPT" })).transitions.find((t) => t.to === "In Progress")?.decision, "ALLOW");

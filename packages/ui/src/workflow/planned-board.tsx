@@ -1,5 +1,6 @@
-import type { Target, WorkflowDocument } from "@nomos/shared";
+import type { ProjectTemplate, Target, WorkflowDocument } from "@nomos/shared";
 import { useEffect, useState, type DragEvent } from "react";
+import { useTemplate } from "../api/context.ts";
 import { newId } from "../new-id.ts";
 import { HeldBanner, PillCard, ToolButton } from "../components/rules.tsx";
 import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
@@ -14,8 +15,15 @@ const RULES: Record<"epic" | "issue", Record<Kind, string[]>> = {
 };
 const FORMAT = "application/x-nomos-planned";
 
-export function PlannedBoard({ document, type }: { document: WorkflowDocument; type: "epic" | "issue" }) {
-  const base = planned(document, type);
+type Props = { document: WorkflowDocument; type: "epic" | "issue" };
+
+export function PlannedBoard(props: Props) {
+  const template = useTemplate().data?.template;
+  return template ? <Board {...props} template={template} /> : null;
+}
+
+function Board({ document, type, template }: Props & { template: ProjectTemplate }) {
+  const base = planned(document, type, template);
   const [selected, setSelected] = useState<Target | null>(null);
   const [held, setHeld] = useState<{ name: string; kind: Kind } | null>(null);
   const [uses, setUses] = useState<{ key: string; at: string; name: string; kind: Kind }[]>([]);
