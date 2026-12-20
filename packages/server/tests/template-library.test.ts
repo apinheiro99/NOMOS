@@ -201,17 +201,17 @@ const artifactsOf = async (pool: import("pg").Pool) => (await pool.query("SELECT
 /** A second template exactly like the first: the library refuses the name, so only the database can hold it. Its id sorts first. */
 const twin = (pool: import("pg").Pool, id: string, version: string, as: string) => pool.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) SELECT $3, version, type, name, body, field_rules FROM template_versions WHERE id = $1 AND version = $2", [id, version, as]);
 
-test("a saved workflow keeps the reference it names: not the twin of its content, and no copy when name or body differ", needsDatabase, () => withDatabase(async (pool) => {
+test("a saved workflow keeps the reference it names, not the twin of its content, and refuses to change what the library owns", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
   const project = await use.projects.create({ name: "P", start: "template" }, "k", "test");
   const draft = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
   const [first, ...others] = draft.document.artifacts;
   await twin(pool, first.templateId!, first.version, "aaa-twin");
-  const changed = { ...draft.document, artifacts: [{ ...first, name: "Renamed here", sections: ["Edited"], fieldRules: { Edited: { requirement: "required" as const, instructions: "x" } } }, ...others] };
-  const saved = await use.workflows.saveDraft(project.id, draft.number, changed, draft.revision, "x");
+  const changed = { ...draft.document, artifacts: [{ ...first, sections: ["Edited"], fieldRules: { Edited: { requirement: "required" as const, instructions: "x" } } }, ...others] };
+  await assert.rejects(use.workflows.saveDraft(project.id, draft.number, changed, draft.revision, "x"), { code: "template-content-changed" });
+  await use.workflows.saveDraft(project.id, draft.number, draft.document, draft.revision, "x");
   const kept = (await pool.query("SELECT document->'artifacts'->0 AS a FROM workflow_versions WHERE number = $1", [draft.number])).rows[0].a;
   assert.deepEqual([kept.templateId, kept.version, kept.name, kept.sections, kept.fieldRules], [first.templateId, first.version, undefined, undefined, undefined]);
-  assert.equal(saved.document.artifacts[0].name, first.name);
 }));
 
 test("replacing a used version points the workflow at the chosen id, never at a template alike", needsDatabase, () => withDatabase(async (pool) => {
@@ -257,7 +257,7 @@ test("a deleted workflow version whose template is gone is not restored until th
   const base = await use.workflows.createDraft(project.id, document, 1, "x");
   const own = { id: "own", type: "artifact" as const, name: "Own", version: "1.0.0", text: "**One**\nSay it." };
   await use.templates.publish(own);
-  const withOwn = { ...document, artifacts: [...document.artifacts, { id: "own", templateId: "own", name: "Own", version: "1.0.0", startsRound: false, answers: [], sections: ["One"], fieldRules: { One: { requirement: "required" as const, instructions: "Say it." } } }] };
+  const withOwn = { ...document, artifacts: [...document.artifacts, { id: "own", templateId: "own", name: "Own", version: "1.0.0", startsRound: false, answers: [], sections: ["One"] }] };
   const child = await use.workflows.createDraft(project.id, withOwn, base.number, "x");
   await use.workflows.deleteVersion(project.id, child.number, "x");
   await use.workflows.deleteVersion(project.id, base.number, "x");

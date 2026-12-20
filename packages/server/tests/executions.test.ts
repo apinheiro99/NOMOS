@@ -125,7 +125,7 @@ test("the rules of an artifact are those of the version in force, and changing t
   const first = await use.workflows.get(id);
   assert.equal((await asked()).fieldRules?.["Risks / traps"].requirement, "required_allow_none");
 
-  const artifacts = first.document.artifacts.map((a) => (a.id === "implementation-blueprint" ? { ...a, fieldRules: { ...a.fieldRules!, "Risks / traps": { requirement: "required" as const, instructions: "Name one risk." } } } : a));
+  const artifacts = first.document.artifacts.map((a) => (a.id === "implementation-blueprint" ? { ...a, templateId: undefined, fieldRules: { ...a.fieldRules!, "Risks / traps": { requirement: "required" as const, instructions: "Name one risk." } } } : a));
   const draft = await use.workflows.createDraft(id, { ...first.document, artifacts }, 1, "test");
   await use.activations.activate(id, draft.number, draft.revision, "rules", "test");
 

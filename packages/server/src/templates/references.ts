@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { WorkflowDocument, compareReleases, headings } from "@nomos/shared";
+import { Problem } from "../problem.js";
 
 // A workflow keeps (templateId, version); name, sections, rules and "starts a round" belong to the library and are read from it.
 
@@ -26,8 +28,11 @@ export function hydrate(document: StoredDocument, rows: LibraryRow[]): WorkflowD
 export function dehydrate(document: WorkflowDocument, rows: LibraryRow[]): StoredDocument {
   const artifacts = document.artifacts.map((a) => {
     const { id, name, startsRound, sections, fieldRules, templateId, ...rest } = a;
-    const referenced = rows.some((t) => t.type === "artifact" && t.id === templateId && t.version === a.version);
-    return referenced ? { id, templateId, ...rest } : { id, name, startsRound, sections, fieldRules, ...rest };
+    const found = rows.find((t) => t.type === "artifact" && t.id === templateId && t.version === a.version);
+    // Refused, not dropped in silence nor kept as a second copy. "Starts a round" is left out: the library may change it under an open draft.
+    if (found && !(name === found.name && isDeepStrictEqual(sections, headings(found.body)) && (fieldRules === undefined || isDeepStrictEqual(fieldRules, found.field_rules))))
+      throw new Problem(422, "template-content-changed", "The template is not editable here", `${name} ${a.version} belongs to the template library. Publish a new version there, or take the reference out of the artifact.`);
+    return found ? { id, templateId, ...rest } : { id, name, startsRound, sections, fieldRules, ...rest };
   });
   return { ...document, artifacts };
 }
