@@ -12,16 +12,18 @@ import { createNotifications } from "./notifications/notifications.js";
 import { createProjects, type ProjectSource } from "./projects/projects.js";
 import { createSystem } from "./system/system.js";
 import { createTemplates } from "./templates/templates.js";
+import { createRetention } from "./templates/retention.js";
 import { createSimulation } from "./workflows/simulation.js";
 import { createWorkflows } from "./workflows/workflows.js";
 
 /** Everything NOMOS can do, behind both doors: the API (api.ts) and MCP (tools.ts). */
 export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: ConnectorSettings = createConnectorSettings(pool, source.connector), logins: AgentLogins = createAgentLogins(pool)) {
   const templates = createTemplates(pool);
+  const retention = createRetention(pool);
   const projects = createProjects(pool, source, templates, async () => (await settings.read())?.username);
   const actors = createActors(pool);
   const workflows = createWorkflows(pool, async (id) => validationContext((await projects.get(id)).capabilities, await projects.liveStatuses(id), await projects.liveStoryStatuses(id), await actors.get(id)));
   const notifications = createNotifications(pool);
-  return { admit: createAdmission(pool, workflows, actors), projects, templates, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications, templates }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
+  return { admit: createAdmission(pool, workflows, actors), projects, templates, retention, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications, templates }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
 }
 export type UseCases = ReturnType<typeof createUseCases>;

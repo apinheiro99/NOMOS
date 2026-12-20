@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -42,7 +42,13 @@ export function createHttpApi(origin = ""): NomosApi {
       publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
       setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
-      remove: (id, version) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE" }),
+      remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),
+    },
+    usage: { list: () => call(z.array(TemplateUse), "/template-usage") },
+    retention: {
+      get: () => call(Retention, "/retention"),
+      setDays: async (days) => { await call(Retention, "/retention", { method: "PUT", body: { days } }); },
+      restore: async (key) => { await call(Retention, `/deleted-items/${encodeURIComponent(key)}/restore`, { method: "POST" }); },
     },
     workflows: {
       publish: (id, number, release, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}/publish`, { method: "POST", body: { release }, revision }),

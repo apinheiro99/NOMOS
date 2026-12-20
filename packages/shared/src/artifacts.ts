@@ -13,6 +13,8 @@ export type FieldRule = z.infer<typeof FieldRule>;
 export const ArtifactModel = z.object({
   id: z.string().min(1),
   name: Name,
+  /** The library template this is: its content has that one owner, and the database stores only this and the version. */
+  templateId: z.string().min(1).max(100).optional(),
   version: z.string().trim().min(1, "Give it a version").max(20),
   /** The first artifact of a round of work. The others belong to the round that is open. */
   startsRound: z.boolean(),

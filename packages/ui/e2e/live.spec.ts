@@ -38,6 +38,8 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
       else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name, (body as { password: string }).password);
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
+      else if (path === "/retention") json = await mock.retention.get();
+      else if (path === "/template-usage") json = await mock.usage.list();
       else if (path === "/agents") json = await mock.agents.list();
       else if (path.startsWith("/agents/") && area === "login") json = await mock.agents.setLogin(id, body as never);
       else if (area === "workflow-versions" && action === "publish") json = await mock.workflows.publish(id, Number(number), (body as { release: string }).release, revision);

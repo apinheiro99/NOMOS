@@ -10,6 +10,9 @@ const AUTHOR = "UI";
 /** What an artifact written by a person says about the model and the effort. */
 const HUMAN = "Human";
 
+/** A delete may say what takes the place of what goes. No body: nothing does. */
+const replacementOf = async (req: IncomingMessage) => (req.headers["content-length"] || req.headers["transfer-encoding"] ? (await readBody(req)).replacement : undefined);
+
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -58,8 +61,12 @@ const ROUTES: Route[] = [
   ["GET", /^\/templates$/, 200, (use) => use.templates.library()],
   ["POST", /^\/templates$/, 201, async (use, { req }) => use.templates.publish(await readBody(req))],
   ["PUT", /^\/templates\/([^/]+)\/starts-round$/, 200, async (use, { req, params: [id] }) => use.templates.setStartsRound(id, await readBody(req))],
-  ["DELETE", /^\/templates\/([^/]+)$/, 200, (use, { params: [id] }) => use.templates.remove(id)],
-  ["DELETE", /^\/templates\/([^/]+)\/versions\/([^/]+)$/, 200, (use, { params: [id, version] }) => use.templates.remove(id, version)],
+  ["DELETE", /^\/templates\/([^/]+)$/, 200, async (use, { req, params: [id] }) => use.templates.remove(id, undefined, (await replacementOf(req)))],
+  ["DELETE", /^\/templates\/([^/]+)\/versions\/([^/]+)$/, 200, async (use, { req, params: [id, version] }) => use.templates.remove(id, version, (await replacementOf(req)))],
+  ["GET", /^\/template-usage$/, 200, (use) => use.templates.usage()],
+  ["GET", /^\/retention$/, 200, (use) => use.retention.get()],
+  ["PUT", /^\/retention$/, 200, async (use, { req }) => use.retention.setDays(await readBody(req))],
+  ["POST", /^\/deleted-items\/([^/]+)\/restore$/, 200, (use, { params: [key] }) => use.retention.restore(key)],
   ["PUT", /^\/card-templates$/, 200, async (use, { req }) => use.templates.setCards(await readBody(req))],
   ["GET", /^\/template$/, 200, (use) => use.templates.get()],
   ["PUT", /^\/template$/, 200, async (use, { req }) => {
