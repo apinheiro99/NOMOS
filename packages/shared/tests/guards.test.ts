@@ -39,3 +39,13 @@ test("the default actor of a guard follows the Execution Type, and nobody to nam
     assert.match(ask(original, "claude", "claude", unnamed).reason, /does not belong to this project/);
   }
 });
+
+test("Tasks Closed: every use belongs to Stories, blocks with an open Task and passes with none", () => {
+  const uses = DEFAULT_WORKFLOW.transitions.filter((t) => t.guards.some((g) => g.pill === "tasks-closed"));
+  assert.ok(uses.length > 0);
+  for (const t of uses) {
+    assert.equal(itemTypeOf(t), "story", t.id);
+    assert.match(ask(t, "claude", "claude", DEFAULT_WORKFLOW, { openTasks: [7] }).reason, /open Tasks: #7/, t.id);
+    assert.equal(ask(t, "claude", "claude", DEFAULT_WORKFLOW, { openTasks: [] }).decision, "ALLOW", t.id);
+  }
+});
