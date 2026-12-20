@@ -11,6 +11,28 @@ BEGIN
   END IF;
 END $$;
 
+-- A token without a login is found only by its name. When it names no agent actor and an agent actor names no token, they may be
+-- the same agent under two names (token ChatGPT, actor GPT): after the upgrade it would be an unknown actor, so stop before changing anything.
+DO $$
+DECLARE tokens text; orphans text;
+BEGIN
+  WITH t AS (
+    SELECT a.name, l.agent_id IS NOT NULL AS has_login, lower(a.name) AS own, lower(coalesce(l.username, a.name)) AS account
+    FROM agent_tokens a LEFT JOIN agent_logins l ON l.agent_id = a.id
+  ), x AS (
+    SELECT d.project_id, e ->> 'name' AS name, lower(e ->> 'name') AS lname, lower(e ->> 'account') AS account
+    FROM actor_directories d, jsonb_array_elements(d.directory -> 'actors') e WHERE e ->> 'kind' = 'agent'
+  ), unclaimed AS (
+    SELECT x.project_id, x.name FROM x WHERE NOT EXISTS (SELECT 1 FROM t WHERE x.lname IN (t.own, t.account) OR x.account = t.account)
+  )
+  SELECT string_agg(DISTINCT t.name, ', '), string_agg(DISTINCT u.name, ', ') INTO tokens, orphans
+    FROM t CROSS JOIN unclaimed u
+    WHERE NOT t.has_login AND NOT EXISTS (SELECT 1 FROM x WHERE x.lname = t.own OR x.account = t.own);
+  IF tokens IS NOT NULL THEN
+    RAISE EXCEPTION 'Tokens with no actor (%) and agent actors with no token (%): before upgrading, give the actor the name of its token on the Actors page, or revoke the token', tokens, orphans;
+  END IF;
+END $$;
+
 -- An actor is the agent by its name, or by its account when it is the only agent actor of the project with that account.
 WITH renamed AS (
   SELECT t.name AS old, l.username AS new FROM agent_tokens t JOIN agent_logins l ON l.agent_id = t.id

@@ -128,7 +128,7 @@ test("the rules of an artifact are those of the version in force, and changing t
   const first = await use.workflows.get(id);
   assert.equal((await asked()).fieldRules?.["Risks / traps"].requirement, "required_allow_none");
 
-  const artifacts = first.document.artifacts.map((a) => (a.id === "implementation-blueprint" ? { ...a, fieldRules: { ...a.fieldRules!, "Risks / traps": { requirement: "required" as const, instructions: "Name one risk." } } } : a));
+  const artifacts = first.document.artifacts.map((a) => (a.id === "implementation-blueprint" ? { ...a, templateId: undefined, fieldRules: { ...a.fieldRules!, "Risks / traps": { requirement: "required" as const, instructions: "Name one risk." } } } : a));
   const draft = await use.workflows.createDraft(id, { ...first.document, artifacts }, 1, "test");
   await use.activations.activate(id, draft.number, draft.revision, "rules", "test");
 
@@ -1136,4 +1136,20 @@ test("a settled key answers without the Connector, refuses another move, and not
   await assert.rejects(offline.execute(id, { ...request, item: 2 }, "d1"), /another move/);
   await assert.rejects(offline.execute(id, { ...request, to: "Done" }, "d1"), /another move/);
   assert.equal(state.writes, 1);
+}));
+
+test("a deleted Story column refuses the Story promotion: nothing is written in the Connector or the journal", needsDatabase, () => withDatabase(async (pool) => {
+  const { state, tables, patches, moveStory, storyIs } = await withStory(pool);
+  const columns = tables["userstory-statuses"];
+  columns.find((s) => s.name === "Ready")!.name = "Waiting"; // only the name differs: no block
+  const at = columns.findIndex((s) => s.name === "In Progress");
+  const [gone] = columns.splice(at, 1);
+  const refused = await moveStory("In Progress", "g1");
+  assert.equal(refused.decision, "DENY");
+  assert.match(refused.reason, /column linked to In Progress no longer exists/);
+  assert.deepEqual([state.writes, patches.length, storyIs()], [0, 0, "Waiting"]);
+  assert.equal((await pool.query("SELECT 1 FROM transition_executions WHERE status <> 'FAILED'")).rowCount, 0);
+  columns.splice(at, 0, gone);
+  assert.equal((await moveStory("In Progress", "g2")).decision, "ALLOW");
+  assert.equal(storyIs(), "In Progress");
 }));

@@ -50,3 +50,21 @@ test("old data: tokens take the name of their account, actors follow, permission
     await rm(before, { recursive: true, force: true });
   }
 }));
+
+test("old data: a token and an actor that may be one agent under two names stop the upgrade, and nothing changes", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-migrations-"));
+  try {
+    for (const file of await readdir(MIGRATIONS)) if (file < "0023") await cp(path.join(MIGRATIONS, file), path.join(before, file));
+    await migrate(pool, before);
+    await pool.query("INSERT INTO agent_tokens (name, digest) VALUES ('ChatGPT', 'a')");
+    const id = await project(pool, [actor("g", "GPT", "owner", ["execute"])]);
+    await assert.rejects(migrate(pool), /Tokens with no actor \(ChatGPT\) and agent actors with no token \(GPT\)/);
+    assert.deepEqual((await pool.query("SELECT directory, revision FROM actor_directories")).rows, [{ directory: directory([actor("g", "GPT", "owner", ["execute"])]), revision: 1 }]);
+    // The remediation the message asks for, then the upgrade goes through and the token is that actor.
+    await pool.query("UPDATE actor_directories SET directory = $1", [JSON.stringify(directory([actor("g", "ChatGPT", "owner", ["execute"])]))]);
+    await migrate(pool);
+    assert.equal((await createUseCases(pool, fakeTaiga().source).actors.agent(id, "ChatGPT")).id, "g");
+  } finally {
+    await rm(before, { recursive: true, force: true });
+  }
+}));
