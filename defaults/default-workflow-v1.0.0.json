@@ -232,7 +232,7 @@
           "pill": "assign-actor",
           "version": 1,
           "params": {
-            "actor": "default"
+            "actor": "gpt"
           }
         }
       ],
@@ -259,11 +259,11 @@
       "to": "request",
       "effects": [
         {
-          "id": "in-progress--request--recipient",
-          "pill": "assign-recipient",
+          "id": "in-progress--request--receiver",
+          "pill": "assign-actor",
           "version": 1,
           "params": {
-            "artifact": "workflow-request"
+            "actor": "gpt"
           }
         }
       ],
@@ -313,7 +313,7 @@
           "pill": "assign-actor",
           "version": 1,
           "params": {
-            "actor": "default"
+            "actor": "gpt"
           }
         }
       ],
@@ -332,7 +332,16 @@
       "id": "in-progress--cancelled",
       "from": "in-progress",
       "to": "cancelled",
-      "effects": [],
+      "effects": [
+        {
+          "id": "in-progress--cancelled--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "gpt"
+          }
+        }
+      ],
       "guards": []
     },
     {
@@ -486,7 +495,7 @@
           "pill": "assign-actor",
           "version": 1,
           "params": {
-            "actor": "default"
+            "actor": "gpt"
           }
         }
       ],
@@ -518,7 +527,7 @@
           "pill": "assign-actor",
           "version": 1,
           "params": {
-            "actor": "default"
+            "actor": "gpt"
           }
         },
         {
@@ -756,6 +765,14 @@
       "from": "story-human-decision",
       "to": "story-validation",
       "effects": [
+        {
+          "id": "story-human-decision--story-validation--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "gpt"
+          }
+        },
         {
           "id": "story-human-decision--story-validation--blocked",
           "pill": "set-blocked",

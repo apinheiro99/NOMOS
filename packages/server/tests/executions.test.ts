@@ -37,7 +37,7 @@ async function governed(pool: pg.Pool) {
   const status = (name: string) => tables["task-statuses"].find((s) => s.name === name)!.id;
   const storyStatus = (name: string) => tables["userstory-statuses"].find((s) => s.name === name)!.id;
   tables.users = [{ id: 7, username: "owner", project: tables.projects[0].id }];
-  tables.tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: status("To Do"), assigned_to_extra_info: ref < 3 ? { username: "owner" } : null }));
+  tables.tasks = [1, 2, 3].map((ref) => ({ id: ref + 1000, ref, version: 1, project: tables.projects[0].id, subject: `Task ${ref}`, status: status("To Do"), assigned_to_extra_info: ref < 3 ? { username: "owner" } : null, description: card("Implementation") }));
   const stateOf = (ref: number) => tables["task-statuses"].find((s) => s.id === Number(tables.tasks[ref - 1]?.status))?.name;
   patches.length = 0;
   let key = 0;
@@ -839,6 +839,11 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
 
 test("Request: the recipient is chosen by the requester, the card returns to whoever asked, in both directions", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, status, stateOf, tables } = await governed(pool);
+  // The default flow names who receives a Request; here it is left to whoever asks, with Assign To Requested.
+  const first = await use.workflows.get(id);
+  const transitions = first.document.transitions.map((t) => (t.id === "in-progress--request" ? { ...t, effects: [{ id: "requested", pill: "assign-recipient", version: 1, params: { artifact: "workflow-request" } }] } : t));
+  const draft = await use.workflows.createDraft(id, { ...first.document, transitions }, 1, "test");
+  await use.activations.activate(id, draft.number, draft.revision, "requested", "test");
   tables.tasks[0].status = status("In Progress");
   const ask = (actor: string, to: string, k: string, recipient: string) => use.executions.execute(id, { item: 1, to, actor, artifact: { ...fill("workflow-request"), sections: { ...fill("workflow-request").sections, "Recipient actor": recipient } } }, k);
   const answer = (actor: string, k: string) => use.executions.execute(id, { item: 1, to: "In Progress", actor, artifact: fill("request-resume") }, k);
@@ -998,3 +1003,42 @@ test("the project default actor of a Task follows the Execution Type of its card
   assert.deepEqual(await startedBy(card("Implementation"), change({}, { task: "gpt" })), ["claude"], "the type wins over the Task default");
   assert.deepEqual(await startedBy(card("Implementation"), change({ Implementation: null }, { task: "gpt" })), ["gpt"], "a type with nobody takes the Task default");
 });
+
+test("the default flows leave each card with who the product owner said, in every State", needsDatabase, () => withDatabase(async (pool) => {
+  const world = await withStory(pool);
+  const { id, use, tables, client } = world;
+  await ownAccounts(use, id, tables);
+  const username = (user: unknown) => tables.users.find((u) => u.id === Number(user))!.username as string;
+  /** Claude holds a Task only In Progress, the PO what waits for a decision, GPT everything else. */
+  const holderOf = (stateId: string) => (stateId.endsWith("human-decision") ? "owner" : stateId === "in-progress" ? "claude" : "gpt");
+  const project = tables.projects[0].id;
+  const born = await use.admit(createTaigaConnector(client), "taiga_tasks_create", { project, subject: "New", status: Number(tables.tasks[0].status) });
+  assert.equal(username((born as { args: { assigned_to: number } }).args.assigned_to), "gpt", "a new Task");
+  for (const kind of ["userstories", "issues", "epics"]) {
+    const got = await use.admit(createTaigaConnector(client), `taiga_${kind}_create`, { project, subject: "New" });
+    assert.equal(username((got as { args: { assigned_to: number } }).args.assigned_to), "gpt", kind);
+  }
+
+  // Each Transition is taken by the holder of its State; #3 and Story #5 are put there and read back after the move.
+  const [story] = tables.userstories, task = tables.tasks[2];
+  task.description = card("Implementation");
+  for (const item of tables.tasks) item.user_story = null;
+  const statuses = { task: tables["task-statuses"], story: tables["userstory-statuses"] };
+  for (const [index, t] of DEFAULT_WORKFLOW.transitions.entries()) {
+    const [from, to] = [t.from, t.to].map((s) => DEFAULT_WORKFLOW.states.find((x) => x.id === s)!);
+    const type = from.itemType, item = type === "story" ? story : task;
+    const holder = holderOf(from.id);
+    item.status = statuses[type].find((s) => s.project === project && s.name === from.name)!.id;
+    item.assigned_to_extra_info = { username: holder };
+    delete item.assigned_to;
+    const model = t.guards.find((g) => g.pill === "artifact-required")?.params.artifact;
+    const artifact = model ? fill(model) : undefined;
+    if (model === "workflow-request") artifact!.sections["Recipient actor"] = "claude";
+    const actor = { owner: "Product Owner", claude: "Claude", gpt: "GPT" }[holder];
+    const moved = await use.executions.execute(id, { item: type === "story" ? 5 : 3, type, to: to.name, actor, artifact }, `walk-${index}`);
+    assert.equal(moved.decision, "ALLOW", `${t.id}: ${moved.reason}`);
+    const after = item.assigned_to === undefined ? holder : username(item.assigned_to);
+    // A card cancelled out of a decision may stay with who decided.
+    assert.equal(after, t.to.endsWith("cancelled") ? (holder === "owner" ? "owner" : "gpt") : holderOf(t.to), t.id);
+  }
+}));

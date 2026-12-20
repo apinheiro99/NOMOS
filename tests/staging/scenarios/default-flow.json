@@ -29,14 +29,14 @@
   },
   {
    "card": "delivery",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "In Progress",
    "expect": "DENY",
    "why": "no Blueprint"
   },
   {
    "card": "delivery",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "In Progress",
    "expect": "ALLOW",
    "artifact": true,
@@ -44,7 +44,7 @@
   },
   {
    "card": "other",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "In Progress",
    "expect": "DENY",
    "artifact": true,
@@ -66,7 +66,7 @@
   },
   {
    "card": "delivery",
-   "actor": "GPT",
+   "actor": "Claude",
    "to": "In Progress",
    "expect": "DENY",
    "artifact": true,
@@ -74,7 +74,7 @@
   },
   {
    "card": "delivery",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "In Progress",
    "expect": "ALLOW",
    "artifact": true,
@@ -89,14 +89,14 @@
   },
   {
    "card": "delivery",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "Done",
    "expect": "DENY",
    "why": "no Validation Approval"
   },
   {
    "card": "delivery",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "Done",
    "expect": "ALLOW",
    "artifact": true
@@ -111,19 +111,10 @@
   },
   {
    "card": "other",
-   "actor": "Claude",
+   "actor": "GPT",
    "to": "In Progress",
    "expect": "ALLOW",
    "artifact": true
-  },
-  {
-   "card": "other",
-   "actor": "Claude",
-   "to": "Request",
-   "expect": "DENY",
-   "artifact": true,
-   "recipient": "nobody",
-   "why": "unknown recipient"
   },
   {
    "card": "other",
