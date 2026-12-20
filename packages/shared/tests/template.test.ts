@@ -109,3 +109,10 @@ test("a new project starts with the Execution Type actors of the template, and a
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Operation: "ghost" } }).success, false);
   assert.equal(ProjectTemplate.safeParse({ ...DEFAULT_TEMPLATE, executionDefaults: { Validation: "gpt" } }).success, false);
 });
+
+test("a Transition into a State only one actor can leave gives the card to that actor", () => {
+  const only = (from: string) => DEFAULT_WORKFLOW.transitions.filter((t) => t.from === from).flatMap((t) => t.guards.filter((g) => g.pill === "actor-required").map((g) => g.params.actor));
+  const entries = DEFAULT_WORKFLOW.transitions.filter((t) => only(t.to).length > 0);
+  assert.equal(entries.length, 7);
+  for (const t of entries) assert.deepEqual(t.effects.filter((e) => e.pill === "assign-actor").map((e) => e.params.actor), [only(t.to)[0]], t.id);
+});
