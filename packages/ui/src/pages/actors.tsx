@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExecutionType, type Actor, type ActorDirectory, type Project } from "@nomos/shared";
+import { ExecutionType, type Actor, type ActorDirectory, type AgentToken, type Project } from "@nomos/shared";
 import { useState } from "react";
 import { keys, useActors, useAgents, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
 import { ActorOptions, Button, Field, Loaded, Panel, When, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
-import { NewActorDialog } from "./agents.tsx";
+import { NewActorDialog, NotifierDialog } from "./agents.tsx";
 
 const EXECUTION = {
   Implementation: "code and tests",
@@ -28,6 +28,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const toast = useToast();
   const [removing, setRemoving] = useState<Actor | null>(null);
   const [adding, setAdding] = useState(false);
+  const [notifying, setNotifying] = useState<AgentToken | null>(null);
   const agents = useAgents().data ?? [];
   const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.account.toLowerCase()) ?? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
   const revoke = useMutation({ mutationFn: (id: string) => api.agents.revoke(id), onError: (error) => toast(messageOf(error)), onSettled: () => queries.invalidateQueries({ queryKey: keys.agents }) });
@@ -73,6 +74,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
               <li key={a.id}>
                 <div><strong>{a.name}</strong><div className="muted small">{a.kind === "person" ? "Person" : "Agent"}{a.account.toLowerCase() !== a.name.toLowerCase() && ` · account ${a.account}`}{a.kind === "agent" && <> · {token ? <>token created <When at={token.createdAt} /></> : "no token"}</>}</div></div>
                 <PermissionPills of={a.name} value={a.permissions} disabled={save.isPending} onChange={(permissions) => put({ ...a, permissions })} />
+                {token && <Button weight="tertiary" aria-label={`Notifier token of ${a.name}`} onClick={() => setNotifying(token)}>Notifier</Button>}
                 <DeleteButton label={`Remove ${a.name}`} onClick={() => setRemoving(a)} />
               </li>
             );
@@ -111,6 +113,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
         </div>
       </Panel>
       {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} onAgent={(account) => join("agent", account)} onClose={() => setAdding(false)} />}
+      {notifying && <NotifierDialog agent={notifying} projectId={project.id} onClose={() => setNotifying(null)} />}
       {removing && (
         <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>
           <p>{tokenOf(removing) ? "The agent leaves this project and its token is revoked: it stops reaching NOMOS in every project." : "Only from this project."} They stop being a default actor here. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>

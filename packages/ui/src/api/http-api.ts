@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -69,6 +69,8 @@ export function createHttpApi(origin = ""): NomosApi {
       list: () => call(z.array(AgentToken), "/agents"),
       create: (name, password) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password } }),
       revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+      createNotifier: (id) => call(CreatedNotifierToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "POST" }),
+      revokeNotifier: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "DELETE" }),
       setLogin: (id, body) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "PUT", body }),
       removeLogin: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "DELETE" }),
     },
