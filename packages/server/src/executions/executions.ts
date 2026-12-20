@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, assigneeId, defaultActorId, executionTypeOf, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -61,7 +61,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
   };
   const judge = (document: WorkflowDocument, directory: ActorDirectory, type: GovernedItem, item: Live, tasks: ConnectorTask[], from: WorkflowState, to: WorkflowState, actor: Actor, artifact?: ArtifactInput | null, executionType?: ExecutionType | null) =>
     simulate(document, directory, {
-      stateId: from.id, toId: to.id, actorId: actor.id, itemType: type, executionType, ownerId: item.owner === null ? null : directory.actors.find((a) => a.account === item.owner)?.id ?? item.owner, artifact,
+      stateId: from.id, toId: to.id, actorId: actor.id, itemType: type, executionType, ownerId: assigneeId(directory, item.owner, actor.id), artifact,
       ...(type === "story" && { openTasks: openTasksOf(document, tasks, item as ConnectorStory) }),
     });
 

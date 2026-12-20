@@ -61,7 +61,7 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
 
   const notTheirs = assigneeRefusal(directory, input.ownerId, actor.id);
   if (notTheirs) return deny("Assignee", notTheirs);
-  steps.push({ name: "Assignee", outcome: "pass", detail: `Assigned to ${actor.name}.` });
+  steps.push({ name: "Assignee", outcome: "pass", detail: `${actor.name} is the assignee.` });
 
   for (const use of transition.guards) {
     const pill = findPill(use.pill, use.version);
