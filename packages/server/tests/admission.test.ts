@@ -8,6 +8,7 @@ import { migrate } from "../dist/db/migrate.js";
 import { createNomosServer } from "../dist/server.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+import { cardText } from "./support/builders.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
 test("every tool is declared: the ones that write say what they change, the others are listed as reads", () => {
@@ -21,8 +22,7 @@ test("every tool is declared: the ones that write say what they change, the othe
   assert.deepEqual([...connector.reads].sort(), [...tools.keys()].filter((name) => !connector.mutates[name]).sort());
 });
 
-const SECTIONS = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
-const description = SECTIONS.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : "Text."}`).join("\n\n");
+const description = cardText();
 
 test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);

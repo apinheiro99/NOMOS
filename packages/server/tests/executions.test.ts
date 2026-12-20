@@ -13,10 +13,9 @@ import { createExecutions } from "../dist/executions/executions.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+import { fill } from "./support/builders.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
-/** What an agent writes for a model of the template: every section it asks for. */
-const fill = (id: string, without: string[] = []): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === id)!.sections.filter((s) => !without.includes(s)).map((s) => [s, `text of ${s}`])) });
 const BLUEPRINT = fill("implementation-blueprint");
 
 /** A governed project with Tasks #1 to #3 in To Do, the first two with an owner. */
