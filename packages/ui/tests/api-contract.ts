@@ -103,6 +103,7 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
 
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
     const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
     const { token, ...agent } = await api.agents.create("Claude", "<agent-password>");
     assert.ok(token.length > 20);
     assert.deepEqual(await api.agents.list(), [agent]);
@@ -118,7 +119,7 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
     const agent = await api.agents.create("Claude", "<agent-password>");
     await rejectsWith(422, () => api.agents.setLogin(agent.id, { username: "claude", password: "wrong" }));
-    assert.equal((await api.agents.list())[0].account, null);
+    assert.equal((await api.agents.list())[0].account, "Claude");
     const saved = await api.agents.setLogin(agent.id, { username: "claude", password: "<agent-password>" });
     assert.equal(saved.account, "claude");
     assert.ok(!JSON.stringify(await api.agents.list()).includes("<agent-password>"));

@@ -68,7 +68,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       .filter((u, i, all) => all.findIndex((x) => x.templateId === u.templateId && x.where === u.where) === i);
   };
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
-  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
+  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, name: account ?? agent.name, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 

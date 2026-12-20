@@ -83,7 +83,7 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
       const agent = await one(id);
       const { username, password } = parseInput(AgentLogin, input, "agent-login");
       if (username.toLowerCase() !== agent.name.toLowerCase()) throw new Problem(422, "agent-login-other-account", "This is another account", `${agent.name} is the account of this agent. To act with another account, add it as a new agent.`);
-      await accepted(agent.name, password);
+      await accepted(username, password);
       await logins.save(id, seal(password, id));
       await pool.query("UPDATE agent_tokens SET name = $2 WHERE id = $1", [agent.id, username]); // the account as the Connector writes it
       return { ...agent, name: username, account: username };
