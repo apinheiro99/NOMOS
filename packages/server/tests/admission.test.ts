@@ -23,6 +23,7 @@ test("every tool is declared: the ones that write say what they change, the othe
 });
 
 const SECTIONS = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
+const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"].map((s) => `**${s}**\nText.`).join("\n\n");
 const description = SECTIONS.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : "Text."}`).join("\n\n");
 
 test("a direct call never changes the status that a workflow governs", needsDatabase, () => withDatabase(async (pool) => {
@@ -34,6 +35,8 @@ test("a direct call never changes the status that a workflow governs", needsData
   const status = (name: string) => tables["task-statuses"].find((s) => s.project === project && s.name === name)!.id;
   const task = { id: 1001, ref: 1, version: 1, project, subject: "One", status: status("To Do") };
   tables.tasks = [task, { ...task, id: 1002, project: 999 }];
+  // The account every actor of the template has here is a member, so a new card can be given to it.
+  tables.users = [{ id: 7, username: "owner", project }];
   tables.userstories = [{ id: 2001, ref: 9, version: 1, project, subject: "Story" }];
   tables.projects.push({ id: 999, name: "Free", default_task_status: 5 });
 
@@ -168,4 +171,40 @@ test("through MCP nobody changes an assignee in a governed project, whatever the
   }
   await passes("GPT", "taiga_issues_update", { id: 3001, version: 1, subject: "Other" });
   await passes("GPT", "taiga_tasks_update", { id: 1003, version: 1, assigned_to: 8 });
+}));
+
+const CREATE = { story: "taiga_userstories_create", task: "taiga_tasks_create", issue: "taiga_issues_create", epic: "taiga_epics_create" } as const;
+
+test("who creates each type of item is its first assignee, and the caller cannot choose it", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, tables, project, passes, denied } = await held(pool);
+  assert.equal((await use.actors.get(id)).defaults.epic, "claude", "a new project has a creator for every type");
+  const creators = async (defaults: Record<keyof typeof CREATE, string | null>) => {
+    const now = await use.actors.get(id);
+    // The Execution Type says who does a Task, not who holds it when it is born.
+    await use.actors.save(id, { ...now, defaults, executionDefaults: { ...now.executionDefaults, Implementation: "claude" } }, now.revision, "test");
+  };
+  await creators({ story: "gpt", task: "gpt", issue: "claude", epic: "owner" });
+  const born = (kind: keyof typeof CREATE, extra: object = {}) => ({ project, subject: `New ${kind}`, ...(kind === "task" || kind === "story" ? { description: kind === "task" ? description : STORY } : {}), ...extra });
+  const assigneeOf = async (kind: keyof typeof CREATE, args: object) => (JSON.parse(await passes("Claude", CREATE[kind], args as Record<string, unknown>)) as { assigned_to?: number }).assigned_to;
+  for (const [kind, user] of [["story", 9], ["task", 9], ["issue", 8], ["epic", 7]] as const) {
+    assert.equal(await assigneeOf(kind, born(kind)), user, kind);
+    await denied("Claude", CREATE[kind], born(kind, { assigned_to: user }), "governed-property", /who is assigned/);
+  }
+  await denied("Claude", CREATE.story, born("story", { assigned_users: [8] }), "governed-property", /who is assigned/);
+  // Creating many at once cannot name an assignee, so it would leave them without the one they are owed.
+  const bulk = [["taiga_epics_bulk_create", { project_id: project, bulk_epics: "A" }], ["taiga_issues_bulk_create", { project_id: project, bulk_issues: "A" }], ["taiga_epics_related_userstories_bulk_create", { project_id: project, epic_id: 4001, bulk_userstories: "A" }]] as const;
+  for (const [tool, args] of bulk) await denied("Claude", tool, args, "no-first-assignee", /one at a time/);
+
+  // An account that is not a member cannot be given a card, and none is born without its assignee.
+  const users = tables.users;
+  tables.users = [];
+  await denied("Claude", CREATE.task, born("task"), "no-first-assignee", /not a member/);
+  tables.users = users;
+
+  await creators({ story: null, task: null, issue: null, epic: null });
+  for (const kind of ["story", "task", "issue", "epic"] as const) assert.equal(await assigneeOf(kind, born(kind)), undefined, kind);
+  await denied("Claude", CREATE.task, born("task", { assigned_to: 8 }), "governed-property", /who is assigned/);
+  for (const [tool, args] of bulk) await passes("Claude", tool, args);
+  // A project NOMOS does not govern keeps what the caller sends.
+  assert.equal(await assigneeOf("issue", { project: 999, subject: "Free", assigned_to: 8 }), 8);
 }));

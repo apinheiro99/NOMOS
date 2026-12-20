@@ -114,7 +114,7 @@ const directory = (agents: string[]): ActorDirectory => ({
     ...agents.map((name) => ({ id: name.toLowerCase(), name, kind: "agent" as const, account: name.toLowerCase(), permissions: ["read" as const, "execute" as const] })),
     { id: "auditor", name: "Auditor", kind: "person", account: "auditor", permissions: ["read"] },
   ],
-  defaults: { story: "owner", task: "gpt", issue: "gpt" },
+  defaults: { story: "owner", task: "gpt", issue: "gpt", epic: "owner" },
   executionDefaults: { Implementation: agents.includes("Claude") ? "claude" : "gpt", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" },
 });
 

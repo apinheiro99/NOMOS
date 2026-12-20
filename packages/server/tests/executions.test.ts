@@ -633,7 +633,7 @@ async function withStory(pool: pg.Pool) {
 }
 
 test("a Task cannot start under a Story that has not started, and the Story is started by an explicit move", needsDatabase, () => withDatabase(async (pool) => {
-  const { id, use, state, tables, stateOf, move, moveStory, storyStatus, storyIs, patches } = await withStory(pool);
+  const { id, use, state, stateOf, move, moveStory, storyStatus, storyIs, patches } = await withStory(pool);
   const refused = await move(1, "In Progress");
   assert.equal(refused.decision, "DENY");
   assert.match(refused.reason, /Story #5 is in Ready and has not started/);
