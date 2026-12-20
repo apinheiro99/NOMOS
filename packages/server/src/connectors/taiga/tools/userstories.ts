@@ -164,7 +164,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       type Story = { id: number; ref: number; project: number; milestone: number | null; status: number; version: number; backlog_order?: number | null };
       const readStory = () => client.getKeeping(["backlog_order"], `/userstories/${id}`);
       const taskIds = async () =>
-        ((await client.get("/tasks", { user_story: id })) as { id: number }[]).map((t) => t.id).sort((a, b) => a - b);
+        ((await client.getAll("/tasks", { user_story: id })) as { id: number }[]).map((t) => t.id).sort((a, b) => a - b);
 
       let before: Story;
       let tasksBefore: number[];

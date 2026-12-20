@@ -157,6 +157,10 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
   state.move = real.moveTask;
   assert.match((await move(2, "Cancelled")).reason, /still unknown/);
   assert.match((await move(1, "In Progress")).reason, /#2 already is/);
+  // The preview refuses with the same words the move would.
+  const preview = async (item: number, to: string) => (await use.executions.transitions(id, { item, actor: "Claude" })).transitions.find((t) => t.to === to)!;
+  assert.match((await preview(2, "Cancelled")).reason, /still unknown/);
+  assert.match((await preview(1, "In Progress")).reason, /#2 already is/);
   await pool.query("UPDATE transition_executions SET started_at = now() - interval '2 minutes' WHERE idempotency_key = 'never'");
   assert.match((await move(1, "In Progress")).reason, /#2 already is/);
   assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), ["UNCERTAIN"]);

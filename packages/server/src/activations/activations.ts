@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { hasErrors, nextRelease, planActivation, validateWorkflow, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
+import { nextRelease, planActivation, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, revisionConflict } from "../problem.js";
 import type { createProjects } from "../projects/projects.js";
-import { type createWorkflows } from "../workflows/workflows.js";
+import { validationContext, workflowInvalid, type createWorkflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: ReturnType<typeof createWorkflows>; actors: ReturnType<typeof createActors> };
 
@@ -31,7 +31,7 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
       if (done !== undefined) return workflows.get(projectId, done);
 
       const { statuses, storyStatuses } = await read(projectId, number);
-      const context = { capabilities: project.capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: (await actors.get(projectId)).actors.map((a) => a.id) };
+      const context = validationContext(project.capabilities, statuses, storyStatuses, await actors.get(projectId));
       const client = await pool.connect();
       let activated = number;
       try {
@@ -45,7 +45,8 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
           const active = all.find((v) => v.status === "active");
           if (version.status === "active") throw new Problem(409, "version-in-force", "This version is in force already", "Choose another version.");
           if (version.revision !== revision) throw revisionConflict(version.revision);
-          if (hasErrors(validateWorkflow(version.document, context))) throw new Problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
+          const invalid = workflowInvalid(version.document, context);
+          if (invalid) throw invalid;
           const { connectorWrites, replaces } = planActivation(version, active, statuses, storyStatuses);
           if (connectorWrites.length > 0) throw new Problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${connectorWrites.join("; ")}.`);
           await client.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND status = 'active'", [project.id]);

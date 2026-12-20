@@ -64,6 +64,10 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const record = (p: ProjectData, event: Pick<AuditEvent, "summary" | "type" | "steps">) =>
     p.audit.unshift({ id: `event-${newId()}`, at: now(), actor: "You", result: "allow", workflowVersion: p.project.activeVersion, requestId: `req-${newId()}`, resolution: null, ...event });
 
+  const refuseInvalid = (p: ProjectData, document: WorkflowDocument) => {
+    const problems = validateWorkflow(document, contextOf(p));
+    if (hasErrors(problems)) throw problem(422, "workflow-invalid", "The workflow has errors", problems.filter((x) => x.severity === "error").map((x) => x.message).join(" "));
+  };
   const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.statuses, p.storyStatuses);
 
   return {
@@ -125,6 +129,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const latest = released(p.versions)[0]?.release;
         if (latest && compareReleases(Release.parse(release), latest) <= 0) throw problem(422, "release-not-higher", "Use a higher number", `The number must be above ${latest}.`);
         checkRevision(version.revision, revision);
+        refuseInvalid(p, version.document);
         Object.assign(version, { status: "published", release });
         record(p, { type: "configuration", summary: `Workflow ${release} published`, steps: [{ name: "Publish", outcome: "done", detail: `Draft v${number} is version ${release}.` }] });
         return version;
@@ -210,7 +215,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const version = findVersion(p, number);
         if (version.status === "active") throw problem(409, "version-in-force", "This version is in force already", "Choose another version.");
         checkRevision(version.revision, revision);
-        if (hasErrors(validateWorkflow(version.document, contextOf(p)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
+        refuseInvalid(p, version.document);
         const { replaces, connectorWrites } = plan(p, number);
         for (const s of version.document.states) s.connectorStatus ??= s.id;
         const kept = p.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
