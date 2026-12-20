@@ -37,6 +37,10 @@ export function createRetention(pool: pg.Pool) {
           const row = item.data;
           if ((await client.query("SELECT 1 FROM projects WHERE id = $1 FOR UPDATE", [row.project_id])).rowCount === 0) throw new Problem(409, "cannot-restore", "Cannot restore", "Its project no longer exists.");
           if (row.based_on !== null && (await client.query("SELECT 1 FROM workflow_versions WHERE project_id = $1 AND number = $2", [row.project_id, row.based_on])).rowCount === 0) row.based_on = null;
+          // The row holds references: with one of its templates gone it could not be read, and no version of the project could.
+          await client.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
+          const missing = await client.query("SELECT 1 FROM jsonb_array_elements(coalesce($1::jsonb->'artifacts', '[]')) a WHERE a ? 'templateId' AND NOT a ? 'sections' AND NOT EXISTS (SELECT 1 FROM template_versions t WHERE t.id = a->>'templateId' AND t.version = a->>'version')", [JSON.stringify(row.document)]);
+          if (missing.rowCount) throw new Problem(409, "cannot-restore", "Cannot restore", "A template it uses was deleted. Restore the template first.");
           await client.query("INSERT INTO workflow_versions SELECT * FROM jsonb_populate_record(NULL::workflow_versions, $1)", [JSON.stringify(row)]);
           return;
         }

@@ -224,3 +224,54 @@ test("replacing a used version points the workflow at the chosen id, never at a 
   const after = (await artifactsOf(pool))[0];
   assert.deepEqual([after.id, after.templateId, after.version, after.name, after.sections], [first.id, "zzz-chosen", first.version, undefined, undefined]);
 }));
+
+test("deleted items expire, survive a restart, and a restore that cannot be whole changes nothing and keeps the item", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  await use.templates.publish(draft);
+  await use.templates.publish({ ...draft, version: "3.0.0" });
+  await use.templates.setCards({ epic: null, story: null, task: null, issue: null });
+  await use.templates.remove("task-description");
+
+  // Another process reads the same list and restores from it.
+  const { use: restarted } = await setup(pool);
+  const [item] = (await restarted.retention.get()).items;
+  // The last number of it was published again: nothing of the others comes back, and the item stays.
+  await restarted.templates.publish({ ...draft, version: "3.0.0" });
+  await assert.rejects(restarted.retention.restore(item.key), { code: "template-version-taken" });
+  assert.deepEqual((await restarted.templates.library()).versions.filter((v) => v.id === "task-description").map((v) => v.version), ["3.0.0"]);
+  assert.equal((await restarted.retention.get()).items.some((i) => i.key === item.key), true);
+  await restarted.templates.remove("task-description", "3.0.0");
+  await restarted.retention.restore(item.key);
+  assert.ok((await restarted.templates.library()).versions.filter((v) => v.id === "task-description").length > 1);
+
+  await pool.query("UPDATE deleted_items SET expires_at = now() - interval '1 second'");
+  assert.deepEqual((await restarted.retention.get()).items, []);
+  assert.equal((await pool.query("SELECT 1 FROM deleted_items")).rowCount, 0);
+}));
+
+test("a deleted workflow version whose template is gone is not restored until the template is, and a deleted base is forgotten", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const project = await use.projects.create({ name: "P", start: "template" }, "k", "test");
+  const document = (await use.workflows.get(project.id)).document;
+  const base = await use.workflows.createDraft(project.id, document, 1, "x");
+  const own = { id: "own", type: "artifact" as const, name: "Own", version: "1.0.0", text: "**One**\nSay it." };
+  await use.templates.publish(own);
+  const withOwn = { ...document, artifacts: [...document.artifacts, { id: "own", templateId: "own", name: "Own", version: "1.0.0", startsRound: false, answers: [], sections: ["One"], fieldRules: { One: { requirement: "required" as const, instructions: "Say it." } } }] };
+  const child = await use.workflows.createDraft(project.id, withOwn, base.number, "x");
+  await use.workflows.deleteVersion(project.id, child.number, "x");
+  await use.workflows.deleteVersion(project.id, base.number, "x");
+  await use.templates.remove("own");
+
+  const item = async (kind: string) => (await use.retention.get()).items.find((i) => i.kind === kind && i.name.length > 0)!;
+  const workflows = (await use.retention.get()).items.filter((i) => i.kind === "Workflow version");
+  const childItem = workflows[1]; // newest deletion first: the base, then the child
+  await assert.rejects(use.retention.restore(childItem.key), { code: "cannot-restore" });
+  assert.equal((await use.retention.get()).items.some((i) => i.key === childItem.key), true);
+  assert.equal((await use.workflows.versions(project.id)).length, 1);
+
+  await use.retention.restore((await item("Template")).key);
+  await use.retention.restore(childItem.key);
+  const back = (await use.workflows.versions(project.id)).find((v) => v.number === child.number)!;
+  assert.deepEqual([back.basedOn, back.document.artifacts.at(-1)!.name], [null, "Own"]);
+}));
