@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { DEFAULTS, makeGit, tagResult, sandboxTag, redState, publish, fetchTags, beforeMerge, newestTag } from "../scripts/git-ci/lib.ts";
+import { DEFAULTS, makeGit, tagResult, sandboxTag, redState, fetchTags, beforeMerge, newestTag } from "../scripts/git-ci/lib.ts";
 
 // Hermetic: a bare "origin" and a working clone in a temp dir. Result tags: green vYYYY.MM.NNNNNN, red vYYYY.MM.NNNNNN-fail.
 const run = (cwd, ...a) => { const r = spawnSync("git", a, { cwd, encoding: "utf8" }); assert.equal(r.status, 0, `git ${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
@@ -176,15 +176,6 @@ test("pre-merge hook: blocks on a red newest tag, passes once green", withWorld(
   assert.equal(beforeMerge(w.git, w.cfg, {}).code, 0);
 }));
 
-test("publish is a no-op when equal and pushes when strictly ahead", withWorld((w) => {
-  const eq = publish(w.git, w.cfg);
-  assert.equal(eq.code, 0, eq.lines.join("\n"));
-  const c = w.commit("ahead");
-  const p = publish(w.git, w.cfg);
-  assert.equal(p.code, 0, p.lines.join("\n"));
-  assert.equal(run(w.origin, "rev-parse", "refs/heads/main"), c);
-}));
-
 test("redState makes a constant number of git calls whatever the tag count (1500 tags)", withWorld((w) => {
   const lines = [];
   for (let i = 1; i <= 1500; i++) lines.push(`create refs/tags/v2026.${String((i % 12) + 1).padStart(2, "0")}.${i}${i % 7 === 0 ? "-fail" : ""} ${w.first}`);
@@ -199,24 +190,11 @@ test("redState makes a constant number of git calls whatever the tag count (1500
   assert.equal(s.red, false);
 }));
 
-test("post-merge always publishes: the old SCOPE_GIT_CI_NO_PUBLISH switch no longer exists", withWorld((w) => {
-  const sha = w.commit("b");
+test("no helper pushes the integration branch: main moves only through the Merge Request", withWorld((w) => {
+  w.commit("b");
   const cli = join(process.cwd(), "scripts/git-ci/cli.ts");
-  const r = spawnSync("node", [cli, "post-merge", "0"], { cwd: w.dev, encoding: "utf8", env: { ...process.env, SCOPE_GIT_CI_NO_PUBLISH: "1" } });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(run(w.origin, "rev-parse", "main"), sha);
-}));
-
-test("publish refuses a branch that is behind or diverged from the remote (origin/main is refreshed first)", withWorld((w) => {
-  const sibling = join(w.base, "sibling");
-  run(w.base, "clone", "-q", w.origin, sibling);
-  run(sibling, "config", "user.email", "t@t"); run(sibling, "config", "user.name", "t");
-  writeFileSync(join(sibling, "s.txt"), "s"); run(sibling, "add", "."); run(sibling, "commit", "-q", "-m", "s"); run(sibling, "push", "-q", "origin", "main");
-  const behind = publish(w.git, w.cfg);
-  assert.equal(behind.code, 1);
-  assert.match(behind.lines.join("\n"), /ATRÁS/);
-  w.commit("local");
-  const diverged = publish(w.git, w.cfg);
-  assert.equal(diverged.code, 1);
-  assert.match(diverged.lines.join("\n"), /DIVERGIRAM/);
+  for (const args of [["post-merge", "0"], ["publish"]]) {
+    spawnSync("node", [cli, ...args], { cwd: w.dev, encoding: "utf8" });
+    assert.equal(run(w.origin, "rev-parse", "main"), w.first, args.join(" "));
+  }
 }));
