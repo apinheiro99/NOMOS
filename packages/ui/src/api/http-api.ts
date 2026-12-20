@@ -61,7 +61,7 @@ export function createHttpApi(origin = ""): NomosApi {
     },
     agents: {
       list: () => call(z.array(AgentToken), "/agents"),
-      create: (name) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name } }),
+      create: (name, password) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password } }),
       revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
       setLogin: (id, body) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "PUT", body }),
       removeLogin: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "DELETE" }),

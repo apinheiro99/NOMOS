@@ -68,7 +68,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       .filter((u, i, all) => all.findIndex((x) => x.templateId === u.templateId && x.where === u.where) === i);
   };
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
-  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
+  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, name: account ?? agent.name, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
@@ -256,9 +256,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     },
     agents: {
       list: () => answer(() => agents),
-      create: (input) => answer(() => {
-        const agent = { id: newId(), name: NewAgentToken.parse({ name: input }).name, createdAt: now(), account: null };
+      create: (input, password) => answer(() => {
+        const name = NewAgentToken.parse({ name: input }).name;
+        const agent = { id: newId(), name, createdAt: now(), account: name };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
+        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
+        if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
       }),

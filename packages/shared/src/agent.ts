@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Actor } from "./project.ts";
 import { ConnectorLogin } from "./system.ts";
 
-/** An agent that may call MCP. In each project it is the actor with this same name. `account`: the Connector account it acts with, null when it uses the one of the Connector. Never the password. */
+/** An agent that may call MCP: one thing with its token. `name` is its Connector account, and in each project it is the actor of that account. `account`: the same name when it has its own login, null when it uses the one of the Connector. Never the password. */
 export const AgentToken = z.object({ id: z.string().min(1), name: Actor.shape.name, createdAt: z.iso.datetime(), account: z.string().nullable() });
 export type AgentToken = z.infer<typeof AgentToken>;
 
@@ -10,7 +10,8 @@ export type AgentToken = z.infer<typeof AgentToken>;
 export const AgentLogin = ConnectorLogin.pick({ username: true, password: true });
 export type AgentLogin = z.infer<typeof AgentLogin>;
 
-export const NewAgentToken = AgentToken.pick({ name: true });
+/** `name` is the Connector account of the agent. With `password` the login is checked and saved together with the token. */
+export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: z.string().min(1).optional() });
 
 /** The answer of the creation, the only one that carries the token. */
 export const CreatedAgentToken = AgentToken.extend({ token: z.string().min(1) });

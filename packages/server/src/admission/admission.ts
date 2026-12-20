@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { assigneeId, assigneeRefusal, type WorkflowDocument } from "@nomos/shared";
-import type { createActors } from "../actors/actors.js";
+import { actorOf, type createActors } from "../actors/actors.js";
 import type { GovernedProperty, NomosConnector } from "../connectors/connector.js";
 import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
@@ -51,7 +51,7 @@ export function createAdmission(pool: pg.Pool, workflows: Workflows, actors: Ret
     // A Story comment is governed only when the workflow has Stories.
     if (change.comment && (change.comment.kind === "task" || states.some((s) => s.itemType === "story"))) {
       const directory = await actors.get(id);
-      const me = directory.actors.find((a) => a.name === caller);
+      const me = caller === undefined ? undefined : actorOf(directory.actors, caller);
       const why = me ? assigneeRefusal(directory, assigneeId(directory, change.comment.owner, me.id), me.id, "comments on") : "Only the assignee comments on a card, and a call without your own token does not say who you are.";
       if (why) return refuse(id, version, tool, me?.name ?? "MCP", "not-the-assignee", "Not your card", why);
     }

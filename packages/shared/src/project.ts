@@ -12,6 +12,9 @@ const noExecutionDefaults = (): Record<ExecutionType, string | null> => ({ Imple
 export const Permission = z.enum(["read", "execute", "administrator"]);
 export type Permission = z.infer<typeof Permission>;
 
+/** Permissions are cumulative: each one includes the ones before it in the list above. */
+export const cumulative = (held: readonly Permission[]): Permission[] => Permission.options.slice(0, Math.max(0, ...held.map((p) => Permission.options.indexOf(p) + 1)));
+
 export const Actor = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(60),

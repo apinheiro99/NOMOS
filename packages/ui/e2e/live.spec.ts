@@ -16,7 +16,7 @@ const test = base.extend<{ cleanConsole: void }>({
 /** The browser talks to the real HTTP adapter; the routes it needs are answered by `mock`, so a change "elsewhere" is a direct call to it. */
 async function serve(page: Page, mock: NomosApi, configured = true) {
   // An installation with no agent token opens the first-run guide: these tests are about the screens after it.
-  if (configured) await mock.agents.create("Claude");
+  if (configured) await mock.agents.create("Claude", "secret");
   const hits = new Map<string, number>();
   await page.route("**/readyz", (route) => route.fulfill({ json: { build: "e2e", commit: "e2e", database: "ok" } }));
   await page.route("**/api/v1/**", async (route) => {
@@ -35,7 +35,7 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
       else if (path === "/default-workflow") json = await mock.workflows.getDefault();
       else if (path === "/connector-projects") json = await mock.projects.available();
       else if (path === "/connector") json = await mock.system.connect(body as never);
-      else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name);
+      else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name, (body as { password: string }).password);
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
       else if (path === "/agents") json = await mock.agents.list();

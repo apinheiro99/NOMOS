@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ArtifactInput, GovernedItem } from "@nomos/shared";
+import { AgentLogin, ArtifactInput, GovernedItem } from "@nomos/shared";
 import { Problem, parseInput } from "./problem.js";
 import type { UseCases } from "./use-cases.js";
 import { sendJson, sendProblem } from "./web.js";
@@ -45,7 +45,11 @@ const ROUTES: Route[] = [
   ["GET", /^\/system$/, 200, (use) => use.system.status()],
   ["PUT", /^\/connector$/, 200, async (use, { req }) => use.system.connect(await readBody(req))],
   ["GET", /^\/agents$/, 200, (use) => use.agents.list()],
-  ["POST", /^\/agents$/, 201, async (use, { req }) => use.agents.create(await readBody(req))],
+  ["POST", /^\/agents$/, 201, async (use, { req }) => {
+    const body = await readBody(req);
+    parseInput(AgentLogin.pick({ password: true }), body, "agent-login");
+    return use.agents.create(body);
+  }],
   ["DELETE", /^\/agents\/([^/]+)$/, 200, (use, { params: [id] }) => use.agents.revoke(id)],
   ["POST", /^\/agents\/([^/]+)\/notifier-token$/, 201, (use, { params: [id] }) => use.agents.createNotifier(id)],
   ["DELETE", /^\/agents\/([^/]+)\/notifier-token$/, 200, (use, { params: [id] }) => use.agents.revokeNotifier(id)],

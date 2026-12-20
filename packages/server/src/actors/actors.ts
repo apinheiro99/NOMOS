@@ -1,8 +1,17 @@
 import type pg from "pg";
-import { ActorDirectory, type Actor, type Permission } from "@nomos/shared";
+import { ActorDirectory, cumulative, type Actor, type Permission } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, pick, projectNotFound, revisionConflict } from "../problem.js";
+
+/**
+ * The actor an agent is in a project: the agent actor of its account (the name of its token), and only then the one with its name.
+ */
+export function actorOf(actors: readonly Actor[], name: string): Actor | undefined {
+  const same = (value: string) => value.toLowerCase() === name.trim().toLowerCase();
+  const held = actors.filter((a) => a.kind === "agent" && same(a.account));
+  return held.length === 1 ? held[0] : actors.find((a) => same(a.name));
+}
 
 export const createActors = (pool: pg.Pool) => ({
   async get(projectId: string): Promise<ActorDirectory> {
@@ -15,7 +24,8 @@ export const createActors = (pool: pg.Pool) => ({
    * The agent of the project with this name, with the permission the action needs. Never a person: people act in the UI.
    */
   async agent(projectId: string, name: string, permission?: Permission): Promise<Actor> {
-    const actor = pick((await this.get(projectId)).actors, name, "actor");
+    const { actors } = await this.get(projectId);
+    const actor = actors.find((a) => a.id === name) ?? actorOf(actors, name) ?? pick(actors, name, "actor");
     if (actor.kind !== "agent") throw new Problem(403, "not-an-agent", "Only agents act through MCP", `${actor.name} is a person and acts in the NOMOS UI. Use the name of the agent you are.`);
     if (permission && !actor.permissions.includes(permission)) throw new Problem(403, "permission-denied", "Not allowed", `${actor.name} does not have the "${permission}" permission in this project. A person can give it on the Actors page.`);
     return actor;
@@ -32,7 +42,8 @@ export const createActors = (pool: pg.Pool) => ({
   },
 
   async save(projectId: string, input: unknown, revision: number, author: string): Promise<ActorDirectory> {
-    const directory = parseInput(ActorDirectory.omit({ revision: true }), input, "actor-directory");
+    const sent = parseInput(ActorDirectory.omit({ revision: true }), input, "actor-directory");
+    const directory = { ...sent, actors: sent.actors.map((a) => ({ ...a, permissions: cumulative(a.permissions) })) };
     const ids = new Set(directory.actors.map((a) => a.id));
     if (ids.size !== directory.actors.length) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "Two actors have the same id.");
     if ([...Object.values(directory.defaults), ...Object.values(directory.executionDefaults)].some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");

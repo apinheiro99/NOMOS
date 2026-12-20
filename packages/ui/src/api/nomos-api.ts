@@ -74,7 +74,7 @@ export interface NomosApi {
   agents: {
     list(): Promise<AgentToken[]>;
     /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
-    create(name: string): Promise<CreatedAgentToken>;
+    create(name: string, password: string): Promise<CreatedAgentToken>;
     revoke(id: string): Promise<AgentToken>;
     /** The account the agent acts with in the Connector, at the address of the Connector. Tested first: rejects with 422, saving nothing, when the Connector does not accept it. 409 when the Connector is not connected. */
     setLogin(id: string, login: AgentLogin): Promise<AgentToken>;

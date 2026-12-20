@@ -72,7 +72,7 @@ test("an agent login is saved after Taiga accepts it, encrypted for that agent, 
     const checked: string[] = [];
     const source = { ...taigaProjectSource(async () => { throw new Error("unused"); }), check: async (login: { url: string; username: string; password: string }) => { checked.push(`${login.url} ${login.username}`); if (login.password !== "agentpass") throw Object.assign(new Error("no"), { status: 401 }); } };
     const use = createUseCases(pool, source);
-    const { id } = await use.agents.create({ name: "Claude" });
+    const { id } = await use.agents.create({ name: "claude" });
     const other = await use.agents.create({ name: "Other" });
     await assert.rejects(use.agents.setLogin(id, { username: "claude", password: "agentpass" }), { code: "connector-not-connected" });
     await use.system.connect({ url: `${taiga.url}/`, username: "helper", password: "agentpass" });
@@ -90,7 +90,7 @@ test("an agent login is saved after Taiga accepts it, encrypted for that agent, 
     assert.ok(!JSON.stringify([await use.agents.list(), saved, (await pool.query("SELECT * FROM audit_events")).rows]).includes("agentpass"));
 
     // The same bytes under another agent do not open.
-    await pool.query("INSERT INTO agent_logins (agent_id, username, secret) VALUES ($1, 'claude', $2)", [other.id, rows[0].secret]);
+    await pool.query("INSERT INTO agent_logins (agent_id, secret) VALUES ($1, $2)", [other.id, rows[0].secret]);
     await assert.rejects(createAgentLogins(pool).read(other.id), { code: "secret-unreadable", message: /Connector login of Other.*does not fall back/ });
     assert.equal((await createAgentLogins(pool).read(id))?.password, "agentpass");
 
@@ -111,7 +111,7 @@ test("the session shares the Connector client, replaces a client when its login 
     const settings = createConnectorSettings(pool, "taiga");
     const logins = createAgentLogins(pool);
     const use = createUseCases(pool, taigaProjectSource(async () => { throw new Error("unused"); }), settings, logins);
-    const { id } = await use.agents.create({ name: "Claude" });
+    const { id } = await use.agents.create({ name: "claude" });
     const loose = (await use.agents.create({ name: "Loose" })).id;
     await settings.save({ url: taiga.url, username: "helper", password: "connectorpass" });
     const session = taigaSession(settings, logins);
@@ -122,20 +122,20 @@ test("the session shares the Connector client, replaces a client when its login 
     await connector.authenticatedUsername();
     assert.deepEqual(taiga.seen.auths, ["helper"], "one Taiga session, not one per request");
 
-    await logins.save(id, "claude", seal("agentpass", id));
+    await logins.save(id, seal("agentpass", id));
     const own = await session(id, true);
     assert.notEqual(own, connector);
     assert.equal(await session(id), own);
     assert.equal(await own.authenticatedUsername(), "claude");
-    await logins.save(id, "claude", seal("changed-pw", id));
+    await logins.save(id, seal("changed-pw", id));
     assert.notEqual(await session(id), own, "a changed login replaces the client");
-    await assert.rejects(session(id, true), { code: "agent-login-failed", message: /not accepted|did not accept the login saved for Claude.*Nothing was written/ });
+    await assert.rejects(session(id, true), { code: "agent-login-failed", message: /did not accept the login saved for claude.*Nothing was written/i });
     await logins.remove(id);
     assert.equal(await session(id), connector, "without its login it is the Connector again");
 
-    await logins.save(id, "claude", seal("agentpass", id));
+    await logins.save(id, seal("agentpass", id));
     taiga.close();
-    await assert.rejects(session(id, true), { code: "agent-login-unchecked", message: /did not answer while checking the login saved for Claude.*Nothing was written/ });
+    await assert.rejects(session(id, true), { code: "agent-login-unchecked", message: /did not answer while checking the login saved for claude.*Nothing was written/i });
   } finally {
     taiga.close();
   }
@@ -164,7 +164,7 @@ test("over MCP an agent writes in Taiga with its own login, and a login that can
   };
   try {
     await useCases!.system.connect({ url: taiga.url, username: "helper", password: "connectorpass" });
-    const { token, id } = await useCases!.agents.create({ name: "Claude" });
+    const { token, id } = await useCases!.agents.create({ name: "claude" });
     await useCases!.agents.setLogin(id, { username: "claude", password: "agentpass" });
     const move = (call: Awaited<ReturnType<typeof connect>>, item: number, key: string) => call("nomos_execute_transition", { project_id: projectId, item, to: "In Progress", idempotency_key: key, artifact: fill("implementation-blueprint") });
 
@@ -191,12 +191,12 @@ test("over MCP an agent writes in Taiga with its own login, and a login that can
     // The login of the Connector is typed again with the new key: now only the one of the agent does not open.
     await useCases!.system.connect({ url: taiga.url, username: "helper", password: "connectorpass" });
     const direct = await broken("taiga_tasks_list", { project: tables.projects[0].id });
-    assert.ok(direct.isError && /Connector login of Claude/.test(direct.text) && /does not fall back/.test(direct.text), direct.text);
+    assert.ok(direct.isError && /Connector login of claude/i.test(direct.text) && /does not fall back/.test(direct.text), direct.text);
     const before = taiga.seen.patches.length;
     const refused = await move(broken, 3, "m3");
     const answer = JSON.parse(refused.text);
     assert.equal(answer.decision, "DENY");
-    assert.match(answer.reason, /Connector login of Claude/);
+    assert.match(answer.reason, /Connector login of claude/i);
     assert.equal(taiga.seen.patches.length, before, "nothing was written, with no login at all");
     assert.deepEqual((await pool.query("SELECT status FROM transition_executions WHERE idempotency_key = 'm3'")).rows, [{ status: "FAILED" }]);
   } finally {
