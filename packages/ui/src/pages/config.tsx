@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CAPABILITY_LABELS, ConnectorLogin, type SystemStatus } from "@nomos/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
+import type { NomosApi } from "../api/nomos-api.ts";
 import { Icon } from "../components/icons.tsx";
 import { SaveState } from "../components/save-status.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -36,8 +37,51 @@ export function Config() {
         <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
           <p className="muted">{database.detail}</p>
         </Panel>
-        <Retention />
+        <Deleted />
       </>
+    )}</Loaded>
+  );
+}
+
+/** #130: the mock where the demo data has retention; elsewhere the not-working box. */
+function Deleted() {
+  const retention = useApi().retention;
+  return retention ? <RetentionMock retention={retention} /> : <Retention />;
+}
+
+function RetentionMock({ retention }: { retention: NonNullable<NomosApi["retention"]> }) {
+  const queries = useQueryClient();
+  const toast = useToast();
+  const query = useQuery({ queryKey: ["retention"], queryFn: () => retention.get(), staleTime: 0 });
+  const [typed, setTyped] = useState<string | null>(null);
+  const [status, setStatus] = useState<"saved" | "saving">("saved");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const reload = () => queries.invalidateQueries();
+  const type = (value: string) => {
+    const days = value.replace(/\D/g, "");
+    setTyped(days);
+    setStatus("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload), 500);
+  };
+  const restore = useMutation({ mutationFn: (key: string) => retention.restore(key), onSuccess: () => { toast("Restored"); return reload(); }, onError: (error) => toast(messageOf(error)) });
+  return (
+    <Loaded query={query}>{({ days, items }) => (
+      <Panel title="Deleted items" actions={<SaveState status={status} />}>
+        <Field label="Keep deleted items for (days)">{(f) => <input {...f} className="level" inputMode="numeric" value={typed ?? String(days)} onChange={(e) => type(e.target.value)} />}</Field>
+        <p className="muted small">0 deletes at once.</p>
+        {items.length === 0 ? <p className="muted">Nothing deleted is being kept.</p> : (
+          <ul className="list" aria-label="Deleted items">
+            {items.map((item) => (
+              <li key={item.key}>
+                <span><strong>{item.name}</strong> <span className="muted small">{item.kind} · deleted {new Date(item.deletedAt).toLocaleString("en-US")} · {item.daysLeft} {item.daysLeft === 1 ? "day" : "days"} left</span></span>
+                <Button disabled={restore.isPending} onClick={() => restore.mutate(item.key)}>Restore</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     )}</Loaded>
   );
 }

@@ -5,7 +5,7 @@ import {
 import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
-import { ApiError, type NomosApi } from "./nomos-api.ts";
+import { ApiError, type DeletedItem, type NomosApi } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -23,6 +23,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
   const library = seedLibrary();
+  // #130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once.
+  let retentionDays = 0;
+  let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
+  const bin = (name: string, kind: DeletedItem["kind"], undo: () => void) => {
+    if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });
+  };
   let chosen: DefaultWorkflow = null;
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
   const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
@@ -102,6 +108,16 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         return template;
       }),
     },
+    retention: {
+      get: () => answer(() => ({ days: retentionDays, items: trash.map(({ key, name, kind, deletedAt, days }) => ({ key, name, kind, deletedAt, daysLeft: Math.max(0, days - Math.floor((Date.parse(now()) - Date.parse(deletedAt)) / 86_400_000)) })) })),
+      setDays: (days) => answer(() => { retentionDays = days; }),
+      restore: (key) => answer(() => {
+        const item = trash.find((t) => t.key === key);
+        if (!item) throw problem(404, "not-found", "Not found", "It is not on the list any more.");
+        item.undo();
+        trash = trash.filter((t) => t !== item);
+      }),
+    },
     library: {
       get: () => answer(() => library),
       publish: (input) => answer(() => {
@@ -123,8 +139,15 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       remove: (id, version) => answer(() => {
         const kept = library.versions.filter((v) => v.id !== id || (version !== undefined && v.version !== version));
         if (kept.length === library.versions.length) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const gone = library.versions.filter((v) => !kept.includes(v));
         library.versions = kept;
-        if (!kept.some((v) => v.id === id)) for (const type of Object.keys(library.cards) as (keyof CardTemplates)[]) if (library.cards[type] === id) library.cards[type] = null;
+        const unchosen = kept.some((v) => v.id === id) ? [] : (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id);
+        for (const type of unchosen) library.cards[type] = null;
+        bin(version ? `${gone[0].name} ${version}` : latestVersions(gone)[0].name, version ? "Template version" : "Template", () => {
+          if (gone.some((g) => library.versions.some((v) => v.id === g.id && v.version === g.version))) throw problem(409, "template-version-taken", "Cannot restore", "That number was published again.");
+          library.versions.push(...gone);
+          for (const type of unchosen) library.cards[type] ??= id;
+        });
         return library;
       }),
     },
@@ -174,6 +197,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         if (p.versions.length === 1) throw problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
         p.versions = p.versions.filter((v) => v !== version).map((v) => (v.basedOn === number ? { ...v, basedOn: null } : v));
         p.lastDeleted = Math.max(p.lastDeleted ?? 0, number);
+        bin(`${p.project.name} ${version.release ? `v${version.release}` : `draft ${number}`}`, "Workflow version", () => { p.versions = [...p.versions, version].sort((a, b) => b.number - a.number); });
         record(p, { type: "configuration", summary: version.release ? `Workflow ${version.release} deleted` : `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
         return version;
       }),

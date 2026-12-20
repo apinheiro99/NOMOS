@@ -4,7 +4,16 @@ import type {
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
+/** #130, mock only: what was deleted and can still come back. */
+export type DeletedItem = { key: string; name: string; kind: "Template" | "Template version" | "Workflow version"; deletedAt: string; daysLeft: number };
+
 export interface NomosApi {
+  /** #130, mock only: the demo data has it, the server does not yet. */
+  retention?: {
+    get(): Promise<{ days: number; items: DeletedItem[] }>;
+    setDays(days: number): Promise<void>;
+    restore(key: string): Promise<void>;
+  };
   projects: {
     list(): Promise<Project[]>;
     /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */

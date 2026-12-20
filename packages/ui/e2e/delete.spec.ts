@@ -1,4 +1,4 @@
-import { expect, test } from "./support.ts";
+import { expect, expectAccessible, test } from "./support.ts";
 
 test("the version in force cannot be deleted and says why; another one is deleted after asking", async ({ page }) => {
   await page.goto("/");
@@ -14,13 +14,27 @@ test("the version in force cannot be deleted and says why; another one is delete
   await expect(remove).toBeDisabled();
 });
 
-test("Config keeps a typed number of days and shows it saving itself, not working yet", async ({ page }) => {
+test("mock: with days set, a deleted template waits in Config and Restore brings it back", async ({ page }) => {
   await page.goto("/#/config");
   const days = page.getByRole("textbox", { name: "Keep deleted items for (days)" });
+  await expect(days).toHaveValue("0");
+  await expect(page.getByText("Nothing deleted is being kept.")).toBeVisible();
   await days.fill("45");
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saving…");
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
-  await expect(days).toHaveValue("45");
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await menu.getByRole("link", { name: "Templates" }).click();
+  await page.getByRole("region", { name: "Library" }).getByRole("button", { name: /^Task description/ }).click();
+  await page.getByRole("button", { name: "Delete template" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete template" }).click();
+  await menu.getByRole("link", { name: "Config" }).click();
+  const list = page.getByRole("list", { name: "Deleted items" });
+  await expect(list).toContainText("45 days left");
+  await expectAccessible(page);
+  await list.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Nothing deleted is being kept.")).toBeVisible();
+  await menu.getByRole("link", { name: "Templates" }).click();
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("task-description");
 });
 
 test("an emptied library shows an empty page that can start again", async ({ page }) => {
