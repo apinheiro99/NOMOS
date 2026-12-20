@@ -14,7 +14,7 @@ import { Inspector } from "./inspector.tsx";
 import { Palette, PaletteSide, droppedTool, type Placeable, type Soon } from "./palette.tsx";
 import { PlannedBoard } from "./planned-board.tsx";
 import { SimulationPanel } from "./simulation-panel.tsx";
-import { Compare, VersionBar, releaseOf, versionName } from "./version-bar.tsx";
+import { Compare, FLOWS, VersionBar, releaseOf, versionName } from "./version-bar.tsx";
 import "./workflow.css";
 
 const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
@@ -34,7 +34,7 @@ type Props = {
   onOpen: (number: number) => void;
 };
 
-const FLOW_TABS = { task: "Tasks", story: "Stories", epic: "Epics", issue: "Issues", versions: "Compare" };
+const FLOW_TABS = { ...FLOWS, versions: "Compare" };
 export type Flow = keyof typeof FLOW_TABS;
 
 export function EditorView({ project, version: opened, directory, onSaved, onReload, flow, onFlow, onOpen }: Props) {

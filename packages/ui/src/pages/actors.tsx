@@ -5,7 +5,7 @@ import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { ActorOptions, Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const PERMISSION = {
@@ -25,7 +25,7 @@ const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satis
 function EpicDefault({ actors }: { actors: Actor[] }) {
   return (
     <div className="soon-field" title="Soon">
-      <Field label="Epics">{(c) => <select {...c}><option value="">Nobody</option><option>Anyone</option>{actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
+      <Field label="Epics">{(c) => <select {...c}><option value="">Nobody</option><option>Anyone</option><ActorOptions actors={actors} /></select>}</Field>
     </div>
   );
 }
@@ -93,7 +93,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
                   <option className="soon-option" disabled>Anyone (soon)</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <ActorOptions actors={directory.actors} />
                 </select>
               )}</Field>
             ))}
@@ -108,7 +108,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
               <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <ActorOptions actors={directory.actors} />
                 </select>
               )}</Field>
             ))}

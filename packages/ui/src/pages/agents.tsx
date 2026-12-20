@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "rea
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
+import { Button, Field, Loaded, Panel, When, issueOf, messageOf } from "../components/ui.tsx";
 
 /** The MCP token of each agent: created here, shown once, revoked here. */
 export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemStatus["connector"]; onTokenDialog?: (open: boolean) => void }) {
@@ -66,7 +66,7 @@ function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => voi
     setSubmitted(true);
     if (parsed.success) save.mutate(parsed.data);
   };
-  const error = (name: "username" | "password") => (submitted && !parsed.success ? parsed.error.issues.find((i) => i.path[0] === name)?.message : undefined);
+  const error = (name: "username" | "password") => (submitted ? issueOf(parsed, name) : undefined);
   return (
     <Dialog title={`Login of ${agent.name}`} onClose={onClose}>
       <form onSubmit={submit} noValidate>

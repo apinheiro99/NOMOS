@@ -2,7 +2,7 @@ import { PillCard } from "../components/rules.tsx";
 import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState } from "react";
-import { Button, Field } from "../components/ui.tsx";
+import { ActorOptions, Button, Field } from "../components/ui.tsx";
 import { useLibrary } from "../api/context.ts";
 import type { Edit } from "./editor.ts";
 import type { Pill } from "@nomos/shared";
@@ -171,7 +171,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
                         {!use.params[param.name] && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
                           <option value={DEFAULT_ACTOR}>Project default</option>
-                          {actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          <ActorOptions actors={actors} />
                         </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : <>
                           {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
                           {published.filter((t) => !document.artifacts.some((a) => a.name === t.name && a.version === t.version)).map((t) => <option key={t.id} value={`lib:${t.id}`}>{t.name} {t.version}</option>)}

@@ -3,10 +3,9 @@ import type { Project, WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
 import { keys, useActors, useVersions } from "../api/context.ts";
 import { Loaded } from "../components/ui.tsx";
-import { useRoute } from "../router.ts";
+import { useRoute, navigate } from "../router.ts";
 import { currentDraft } from "../workflow/current-draft.ts";
 import { EditorView, type Flow } from "../workflow/editor-view.tsx";
-import { navigate } from "../router.ts";
 
 /** The version to edit: the one in the address, unless it was deleted; then the newest work, or else the one in force (its first change starts a new draft). */
 const editable = (versions: readonly WorkflowVersion[], chosen: number | null) =>

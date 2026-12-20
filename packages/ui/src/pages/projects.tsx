@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { keys, useApi, useProjects } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 import { hrefTo, navigate } from "../router.ts";
 
@@ -51,7 +51,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   });
 
   const parsed = NewProject.safeParse(form);
-  const errorOf = (field: keyof NewProject) => (submitted ? parsed.error?.issues.find((i) => i.path[0] === field)?.message : undefined);
+  const errorOf = (field: keyof NewProject) => (submitted ? issueOf(parsed, field) : undefined);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);

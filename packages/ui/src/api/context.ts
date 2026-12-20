@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { released } from "@nomos/shared";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { NomosApi } from "./nomos-api.ts";
 
@@ -78,4 +79,11 @@ export function useLibrary() {
 export function useBuild() {
   const api = useApi();
   return useQuery({ queryKey: ["system", "build"], queryFn: () => api.system.build() });
+}
+
+/** The published versions of each of these projects, newest first: empty until they arrive. */
+export function useReleasedByProject<P extends { id: string }>(projects: readonly P[]) {
+  const api = useApi();
+  const versions = useQueries({ queries: projects.map((p) => ({ queryKey: keys.versions(p.id), queryFn: () => api.workflows.versions(p.id) })) });
+  return projects.map((project, i) => ({ project, versions: released(versions[i].data ?? []) }));
 }
