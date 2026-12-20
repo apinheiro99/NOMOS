@@ -1029,3 +1029,27 @@ test("transition matrix: from every State of a Task the engine offers exactly th
   }
   assert.equal(state.writes, 0);
 }));
+
+test("a success proved later, by the next move or by a person, leaves exactly one pointer", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, stateOf } = await governed(pool);
+  const count = async () => (await pool.query("SELECT 1 FROM notifications")).rowCount;
+  const broken = createExecutions(pool, source, { ...use, notifications: { ...use.notifications, emit: async () => { throw new Error("inbox down"); } } });
+  const move = () => use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "p1");
+  await broken.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "p1");
+  assert.deepEqual([stateOf(1), await count()], ["In Progress", 0]);
+  await move();
+  await move();
+  assert.equal(await count(), 1);
+  assert.equal("handoff" in (await move()), false);
+}));
+
+test("someone else moving the Task to the same status is not credited to an unproven write", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, state, tables, status, open } = await governed(pool);
+  state.move = async () => { throw new Error("connection lost"); };
+  const lost = await use.executions.execute((await pool.query("SELECT id FROM projects")).rows[0].id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "lost");
+  assert.equal(lost.decision, "UNCERTAIN");
+  tables.tasks[0].status = status("In Progress");
+  await use.executions.execute((await pool.query("SELECT id FROM projects")).rows[0].id, { item: 2, to: "Done", actor: "GPT" }, "other");
+  assert.deepEqual(await open(), ["UNCERTAIN"]);
+  assert.equal((await pool.query("SELECT 1 FROM notifications")).rowCount, 0);
+}));

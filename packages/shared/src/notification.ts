@@ -6,7 +6,7 @@ export const Notification = z.object({
   projectId: z.string().min(1),
   /** transition: the inbox row written after a move. assigned: found live in the Connector, when no row waits for it. */
   eventType: z.enum(["transition", "assigned"]),
-  itemKind: z.literal("task"),
+  itemKind: z.enum(["task", "story"]),
   itemRef: z.number().int().positive(),
   fromActor: z.string().min(1),
   toActor: z.string().min(1),
