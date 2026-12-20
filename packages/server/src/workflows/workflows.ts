@@ -1,15 +1,15 @@
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, DefaultWorkflow, WorkflowDocument, WorkflowName, WorkflowVersion } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, released, withStoryFlow, type ConnectorStatus } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
 
-const COLUMNS = "number, name, status, revision, based_on, author, updated_at, activated_at, document";
+const COLUMNS = "number, name, status, release, revision, based_on, author, updated_at, activated_at, document";
 const toVersion = (row: Record<string, unknown>): WorkflowVersion => WorkflowVersion.parse({
-  number: row.number, name: row.name, status: row.status, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
+  number: row.number, name: row.name, status: row.status, release: row.release, revision: row.revision, basedOn: row.based_on, author: row.author, document: row.document,
   updatedAt: (row.updated_at as Date).toISOString(), activatedAt: (row.activated_at as Date | null)?.toISOString() ?? null,
 });
-export const versionImmutable = () => new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited or activated. Create a new draft from it.");
+export const versionImmutable = () => new Problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited. Create a new draft from it.");
 const versionNotFound = (number: number) => new Problem(404, "version-not-found", "Version not found", `There is no version ${number} in this project.`);
 
 /** Adds a draft with the next number, never one already used, and the name of the version it starts from. The caller holds the project row, so two drafts never get the same one. */
@@ -47,6 +47,44 @@ export function createWorkflows(pool: pg.Pool) {
   }
 
   return {
+    /** Gives the draft its number. From here on the document never changes; putting it in force is another step. */
+    async publish(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
+      const release = parseInput(Release, input, "release");
+      return locked(projectId, async (client) => {
+        const all = await this.versions(projectId, client);
+        const version = all.find((v) => v.number === number);
+        if (!version) throw versionNotFound(number);
+        if (version.status !== "draft") throw versionImmutable();
+        const latest = released(all)[0]?.release;
+        if (latest && compareReleases(release, latest) <= 0) throw new Problem(422, "release-not-higher", "Use a higher number", `The number must be above ${latest}.`);
+        // A save does not take the project row: naming the revision keeps an unseen document from being published.
+        const { rows } = await client.query(`UPDATE workflow_versions SET status = 'published', release = $3 WHERE project_id = $1 AND number = $2 AND revision = $4 AND status = 'draft' RETURNING ${COLUMNS}`, [projectId, number, release, revision]);
+        if (rows.length === 0) throw revisionConflict((await this.get(projectId, number)).revision);
+        await recordEvent(client, projectId, {
+          actor: author, type: "configuration", summary: `Workflow ${release} published`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
+          steps: [{ name: "Publish", outcome: "done", detail: `Draft v${number} is version ${release}.` }],
+        });
+        return toVersion(rows[0]);
+      });
+    },
+
+    /** Projects that never had a Stories flow get the default one, in a new draft: what is published or in force stays as it is. */
+    async addStoryFlows(storyStatuses: (projectId: string) => Promise<ConnectorStatus[]>): Promise<void> {
+      const { rows } = await pool.query<{ id: string }>(
+        `SELECT id::text FROM projects p WHERE NOT EXISTS (SELECT 1 FROM workflow_versions v WHERE v.project_id = p.id AND v.document->'states' @> '[{"itemType":"story"}]')`);
+      for (const { id } of rows) {
+        // Without the Connector the States stay unmapped, and the editor says so.
+        const statuses = await storyStatuses(id).catch(() => []);
+        await locked(id, async (client) => {
+          const [newest] = await this.versions(id, client);
+          const document = withStoryFlow(newest.document, statuses);
+          if (document.states.length === newest.document.states.length) return;
+          await insertDraft(client, id, document, newest.number, "NOMOS");
+          await recordEvent(client, id, { actor: "NOMOS", type: "configuration", summary: "Stories flow added", workflowVersion: null, steps: [{ name: "Draft", outcome: "done", detail: "The default Stories flow, in a new draft." }] });
+        });
+      }
+    },
+
     async getDefault(): Promise<DefaultWorkflow> {
       const { rows } = await pool.query("SELECT project_id, number FROM default_workflow");
       return rows.length === 0 ? null : { projectId: rows[0].project_id, number: rows[0].number };

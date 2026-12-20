@@ -17,20 +17,10 @@ export const ChangeList = ({ changes }: { changes: readonly Change[] }) => (
   )
 );
 
-type Props = { project: Project; version: number; disabled?: boolean; onActivated?: () => void };
+type Props = { project: Project; version: number; label: string; onClose: () => void; onActivated?: () => void };
 
-/** Nothing is activated without showing first what changes and what will be written in the Connector. */
-export function ActivateButton({ project, version, disabled, onActivated }: Props) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button weight="primary" disabled={disabled} onClick={() => setOpen(true)}>Activate</Button>
-      {open && <ActivationDialog project={project} version={version} onClose={() => setOpen(false)} onActivated={onActivated} />}
-    </>
-  );
-}
-
-function ActivationDialog({ project, version, onClose, onActivated }: Props & { onClose: () => void }) {
+/** Nothing is put in force without showing first what changes and what will be written in the Connector. */
+export function ActivationDialog({ project, version, label, onClose, onActivated }: Props) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
@@ -41,16 +31,16 @@ function ActivationDialog({ project, version, onClose, onActivated }: Props & { 
     mutationFn: (p: { version: number; revision: number }) => api.activations.activate(project.id, p, key),
     onSuccess: async () => {
       await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.statuses(project.id), keys.storyStatuses(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
-      toast(`Workflow v${version} is active`);
+      toast(`Workflow ${label} is in force`);
       onClose();
       onActivated?.();
     },
   });
   return (
-    <Dialog title={`Activate v${version}`} onClose={onClose}>
+    <Dialog title={`Put ${label} in force`} onClose={onClose}>
       <Loaded query={plan}>{(p) => (
         <div className="body">
-          <p className="muted">{p.replaces ? `Replaces v${p.replaces}. Work already in progress finishes in the version it started.` : "This is the first active version of the project."}</p>
+          <p className="muted">{p.replaces ? `Replaces the version in force. Work already in progress finishes in the version it started.` : "This is the first version in force of the project."}</p>
           <section><h3>What changes</h3><ChangeList changes={p.changes} /></section>
           <section>
             <h3>What is written in the Connector</h3>
@@ -59,7 +49,7 @@ function ActivationDialog({ project, version, onClose, onActivated }: Props & { 
           {activate.isError && <p role="alert">{messageOf(activate.error)}</p>}
           <footer>
             <Button onClick={onClose}>Cancel</Button>
-            <Button weight="primary" disabled={activate.isPending} onClick={() => activate.mutate(p)}>{activate.isPending ? "Activating…" : `Activate v${version}`}</Button>
+            <Button weight="primary" disabled={activate.isPending} onClick={() => activate.mutate(p)}>{activate.isPending ? "Activating…" : "Put in force"}</Button>
           </footer>
         </div>
       )}</Loaded>

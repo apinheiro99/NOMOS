@@ -32,12 +32,14 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
     try {
       let json: unknown;
       if (path === "/projects") json = post ? await mock.projects.create(body as never, key) : await mock.projects.list();
+      else if (path === "/default-workflow") json = await mock.workflows.getDefault();
       else if (path === "/connector-projects") json = await mock.projects.available();
       else if (path === "/connector") json = await mock.system.connect(body as never);
       else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name);
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
       else if (path === "/agents") json = await mock.agents.list();
+      else if (area === "workflow-versions" && action === "publish") json = await mock.workflows.publish(id, Number(number), (body as { release: string }).release, revision);
       else if (area === "workflow-versions" && action === "activate") json = await mock.activations.activate(id, { version: Number(number), revision }, key);
       else if (area === "workflow-versions" && !number) json = post ? await mock.workflows.createDraft(id, (body as { document: never }).document, (body as { basedOn: number }).basedOn) : await mock.workflows.versions(id);
       else if (area === "workflow-versions" && request.method() === "DELETE") json = await mock.workflows.deleteDraft(id, Number(number));

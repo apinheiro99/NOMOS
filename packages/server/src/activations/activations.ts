@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import { hasErrors, planActivation, validateWorkflow, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
+import { hasErrors, nextRelease, planActivation, validateWorkflow, type ActivationPlan, type Drift, type WorkflowVersion } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, revisionConflict } from "../problem.js";
 import type { createProjects } from "../projects/projects.js";
-import { versionImmutable, type createWorkflows } from "../workflows/workflows.js";
+import { type createWorkflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: ReturnType<typeof createWorkflows>; actors: ReturnType<typeof createActors> };
 
@@ -43,14 +43,14 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
           const all = await workflows.versions(projectId, client);
           const version = all.find((v) => v.number === number)!;
           const active = all.find((v) => v.status === "active");
-          if (version.status !== "draft") throw versionImmutable();
+          if (version.status === "active") throw new Problem(409, "version-in-force", "This version is in force already", "Choose another version.");
           if (version.revision !== revision) throw revisionConflict(version.revision);
           if (hasErrors(validateWorkflow(version.document, context))) throw new Problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
           const { connectorWrites, replaces } = planActivation(version, active, statuses, storyStatuses);
           if (connectorWrites.length > 0) throw new Problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${connectorWrites.join("; ")}.`);
           await client.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND status = 'active'", [project.id]);
           // A save does not take the project row: naming the revision keeps an unchecked document from slipping in here.
-          const { rowCount } = await client.query("UPDATE workflow_versions SET status = 'active', activated_at = now() WHERE project_id = $1 AND number = $2 AND revision = $3", [project.id, number, revision]);
+          const { rowCount } = await client.query("UPDATE workflow_versions SET status = 'active', activated_at = now(), release = coalesce(release, $4) WHERE project_id = $1 AND number = $2 AND revision = $3", [project.id, number, revision, nextRelease(all)]);
           if (rowCount === 0) throw revisionConflict((await workflows.get(projectId, number)).revision);
           await client.query("UPDATE connector_bindings SET imported_at = now() WHERE project_id = $1", [project.id]);
           const hash = createHash("sha256").update(JSON.stringify(version.document)).digest("hex");

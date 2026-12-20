@@ -4,7 +4,7 @@ import { STATE_COLOR, ArtifactModels, CardSections, findPill, type ArtifactModel
 
 export type Edit =
   | { type: "set-assign"; transitionId: string; use: PillUse | null }
-  | { type: "add-state"; id: string; x: number; y: number }
+  | { type: "add-state"; id: string; x: number; y: number; itemType?: "task" | "story" }
   | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "color" | "initial" | "terminal" | "active" | "connectorStatus">> }
   | { type: "update-card-sections"; sections: string[] }
   | { type: "move-states"; moves: readonly { id: string; x: number; y: number }[] }
@@ -70,7 +70,7 @@ export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
     case "set-assign":
       return { ...doc, transitions: doc.transitions.map((t) => (t.id !== edit.transitionId ? t : { ...t, effects: [...t.effects.filter((u) => !u.pill.startsWith("assign-")), ...(edit.use ? [edit.use] : [])] })) };
     case "add-state":
-      return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
+      return { ...doc, states: [...doc.states, { id: edit.id, itemType: edit.itemType ?? "task", name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
     case "update-card-sections": {
       // Like the artifacts: the draft never holds what the server refuses.
       const parsed = CardSections.safeParse(edit.sections);

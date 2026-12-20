@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
@@ -55,7 +55,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const contextOf = ({ project, statuses, storyStatuses, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
   const addVersion = (p: ProjectData, document: WorkflowDocument, basedOn: number | null): WorkflowVersion => {
     const version: WorkflowVersion = {
-      number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
+      number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", release: null, revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
     };
     p.versions.unshift(version);
     return version;
@@ -81,7 +81,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
           id: newId(), name, connector: "taiga", connectorProject: source.id, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
         const storyStatuses = "storyStatuses" in source ? source.storyStatuses ?? [] : [];
-        const document = fromTemplate ? bindStates(defaultDocument(), source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId);
+        const document = fromTemplate ? bindStates(defaultDocument(), source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId, storyStatuses);
         const created: ProjectData = { project, statuses: source.statuses, storyStatuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
@@ -98,6 +98,17 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       }),
     },
     workflows: {
+      publish: (projectId, number, release, revision) => answer(() => {
+        const p = find(projectId);
+        const version = findVersion(p, number);
+        if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot change", "Only drafts can be published.");
+        const latest = released(p.versions)[0]?.release;
+        if (latest && compareReleases(Release.parse(release), latest) <= 0) throw problem(422, "release-not-higher", "Use a higher number", `The number must be above ${latest}.`);
+        checkRevision(version.revision, revision);
+        Object.assign(version, { status: "published", release });
+        record(p, { type: "configuration", summary: `Workflow ${release} published`, steps: [{ name: "Publish", outcome: "done", detail: `Draft v${number} is version ${release}.` }] });
+        return version;
+      }),
       getDefault: () => answer(() => chosen),
       setDefault: (projectId, number) => answer(() => {
         if (findVersion(find(projectId), number).status === "draft") throw problem(409, "version-not-eligible", "A draft cannot be the default", "Activate it first: the default is a version that no longer changes.");
@@ -177,7 +188,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       activate: (projectId, { version: number, revision }, key) => answer(() => once(key, () => {
         const p = find(projectId);
         const version = findVersion(p, number);
-        if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot be activated", "Only drafts can be activated. Restore it as a new draft first.");
+        if (version.status === "active") throw problem(409, "version-in-force", "This version is in force already", "Choose another version.");
         checkRevision(version.revision, revision);
         if (hasErrors(validateWorkflow(version.document, contextOf(p)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
         const { replaces, connectorWrites } = plan(p, number);
@@ -185,7 +196,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         const kept = p.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
         p.statuses = [...version.document.states.map((s) => ({ id: s.connectorStatus!, name: s.name, closed: s.terminal })), ...kept];
         for (const v of p.versions) if (v.status === "active") v.status = "archived";
-        Object.assign(version, { status: "active", activatedAt: now() });
+        Object.assign(version, { status: "active", release: version.release ?? nextRelease(p.versions), activatedAt: now() });
         p.project.activeVersion = number;
         p.drift = null;
         record(p, {

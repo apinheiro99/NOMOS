@@ -38,6 +38,7 @@ export function createHttpApi(origin = ""): NomosApi {
       save: ({ revision, template }) => call(StoredTemplate, "/template", { method: "PUT", body: template, revision }),
     },
     workflows: {
+      publish: (id, number, release, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}/publish`, { method: "POST", body: { release }, revision }),
       versions: (id) => call(z.array(WorkflowVersion), `${of(id)}/workflow-versions`),
       saveDraft: (id, number, body, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PUT", body, revision }),
       createDraft: (id, document, basedOn) => call(WorkflowVersion, `${of(id)}/workflow-versions`, { method: "POST", body: { document, basedOn } }),

@@ -59,3 +59,4 @@ button.tool.effect { color: var(--c-effect); }
 .palette .tool > svg { flex: none; }
 .palette .tool > span { overflow: hidden; text-overflow: ellipsis; }
 .tool.soon { border-color: var(--c-control); background: var(--c-soon); }
+.editor.no-drawer { grid-template-rows: auto auto minmax(0, 1fr); }

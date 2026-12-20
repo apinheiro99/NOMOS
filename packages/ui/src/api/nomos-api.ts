@@ -22,6 +22,8 @@ export interface NomosApi {
     save(template: StoredTemplate): Promise<StoredTemplate>;
   };
   workflows: {
+    /** Gives a draft its number X.Y.Z, higher than any before. It can no longer change. */
+    publish(projectId: string, number: number, release: string, revision: number): Promise<WorkflowVersion>;
     /** Newest first. */
     versions(projectId: string): Promise<WorkflowVersion[]>;
     /** Rejects with 412 when `revision` is not the current one. */

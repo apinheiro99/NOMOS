@@ -34,7 +34,9 @@ test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everyth
   await openEmpty(page);
   const names = ["To Do", "In Progress", "Done"];
   for (const [i, name] of names.entries()) {
-    await dropOnCanvas(page, 70 + i * 195, 90 + (i % 2) * 140);
+    // The canvas centres the first State on itself: it is dropped there, so nothing shifts under the next drops.
+    const [x, y] = [[230, 230], [430, 90], [390, 400]][i];
+    await dropOnCanvas(page, x, y);
     await inspector(page).getByLabel("Name").fill(name);
     await inspector(page).getByLabel("Name").press("Enter");
     await expect(state(page, name)).toBeVisible();
@@ -239,23 +241,106 @@ test("a conflict keeps the work and turns it into a new draft", async ({ page })
   await expectAccessible(page);
   await page.getByRole("button", { name: "Keep mine as a new draft" }).click();
   await saved(page);
-  await expect(page.getByText("Draft v2")).toBeVisible();
   await expect(state(page, "State 1")).toBeVisible();
 });
 
-test("activating from the editor shows the plan and opens the active version; the next change starts a draft", async ({ page }) => {
+test("publishing numbers the version, and the next change starts a draft that can be published above it", async ({ page }) => {
   await openEmpty(page);
-  await expect(page.getByRole("button", { name: "Activate" })).toBeDisabled();
+  await palette(page).getByRole("button", { name: "State", exact: true }).click();
+  await saved(page);
+  await page.getByRole("button", { name: "Publish 1.0.0" }).click();
+  await expect(page.getByText("Empty project v1.0.0", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^1\.0\.0/ })).toContainText("latest");
+  await expect(page.getByRole("button", { name: "Publish 1.0.1" })).toBeEnabled();
+  await palette(page).getByRole("button", { name: "State", exact: true }).click();
+  await saved(page);
+  await page.getByRole("button", { name: "Publish 1.1.0" }).click();
+  await expect(page.getByText("Empty project v1.1.0", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "1.0.0", exact: true }).click();
+  await expect(canvas(page).getByLabel(/^State /)).toHaveCount(1);
+});
+
+test("the number can be typed by hand, never lower than the latest", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await page.getByRole("checkbox", { name: "Type the number" }).check();
+  await page.getByRole("textbox", { name: "Version number" }).fill("1.1.0");
+  await expect(page.getByText("Use a number above 1.1.0")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish 1.1.0" })).toBeDisabled();
+  await page.getByRole("textbox", { name: "Version number" }).fill("3.0.0");
+  await page.getByRole("button", { name: "Publish 3.0.0" }).click();
+  await expect(page.getByText("GPT-only delivery v3.0.0", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "All versions" })).toHaveCount(0);
+});
+
+test("the version in force is chosen after seeing the plan, and only three versions are buttons", async ({ page }) => {
+  await openEmpty(page);
   await palette(page).getByRole("button", { name: "State", exact: true }).click();
   await inspector(page).getByLabel("Final: work ends here").check();
-  await page.getByRole("button", { name: "Activate" }).click();
-  const dialog = page.getByRole("dialog", { name: "Activate v1" });
+  await saved(page);
+  await page.getByRole("button", { name: "Publish 1.0.0" }).click();
+  const inForce = page.getByRole("combobox", { name: "In force" });
+  await expect(inForce).toHaveValue("");
+  await inForce.selectOption({ label: "v1.0.0" });
+  const dialog = page.getByRole("dialog", { name: "Put Empty project v1.0.0 in force" });
   await expect(dialog).toContainText('Create status "State 1"');
   await expectAccessible(page);
-  await dialog.getByRole("button", { name: "Activate v1" }).click();
-  await expect(page.getByText("Active v1")).toBeVisible();
+  await dialog.getByRole("button", { name: "Put in force" }).click();
+  await expect(inForce).toHaveValue("1");
+  for (const next of ["1.0.1", "1.0.2", "1.0.3"]) await page.getByRole("button", { name: `Publish ${next}` }).click();
+  await expect(page.getByRole("combobox", { name: "All versions" }).locator("option")).toHaveCount(5);
+  await expect(page.getByRole("button", { name: /^1\.0\.0/ })).toHaveCount(0);
+});
+
+test("compare says what changed in each flow", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await page.getByRole("tab", { name: "Compare" }).click();
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption({ label: "v1.0.0" });
+  await expect(page.getByRole("heading", { name: "What changed up to v1.1.0" })).toBeVisible();
+  await expect(page.getByText("+ Validation → In Progress", { exact: true })).toBeVisible();
+  await expect(page.getByText("No change.")).toHaveCount(3);
+  await expectAccessible(page);
+});
+
+test("a workflow is cloned from a version of another project", async ({ page }) => {
+  await openEmpty(page);
+  await page.getByRole("combobox", { name: "Clone from another project" }).selectOption({ label: "GPT-only delivery v1.1.0" });
+  await expect(page.getByText("Empty project v1.0.0", { exact: true })).toBeVisible();
+  await expect(state(page, "Validation")).toBeVisible();
+});
+
+test("Tasks and Stories have their own canvas", async ({ page }) => {
+  const story = (name: string) => canvas(page).getByLabel(`Story State ${name}`, { exact: true });
+  await page.goto("/#/projects");
+  await page.getByRole("button", { name: "+ Project" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Shop");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(state(page, "To Do")).toBeVisible();
+  await expect(story("Ready")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Stories" }).click();
+  await expect(story("Ready")).toBeVisible();
+  await expect(state(page, "To Do")).toHaveCount(0);
   await palette(page).getByRole("button", { name: "State", exact: true }).click();
-  await expect(page.getByText("Draft v2")).toBeVisible();
+  await expect(story("State 1")).toBeVisible();
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await expect(story("State 1")).toHaveCount(0);
+});
+
+test("Epics and Issues are only shown: rules can be tried and are never saved", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await page.getByRole("tab", { name: "Epics" }).click();
+  await expect(state(page, "Proposed")).toBeVisible();
+  await expect(page.getByText("no rule runs")).toBeVisible();
+  await palette(page).getByRole("button", { name: "All Stories closed" }).click();
+  await transition(page, "Proposed", "Active").focus();
+  await page.keyboard.press("Enter");
+  await expect(inspector(page)).toContainText("All Stories closed");
+  await expectAccessible(page);
+  await page.getByRole("tab", { name: "Issues" }).click();
+  await expect(state(page, "Needs Info")).toBeVisible();
+  await page.getByRole("tab", { name: "Epics" }).click();
+  await transition(page, "Proposed", "Active").focus();
+  await page.keyboard.press("Enter");
+  await expect(inspector(page)).not.toContainText("All Stories closed");
   await saved(page);
 });
 

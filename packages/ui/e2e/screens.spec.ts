@@ -36,12 +36,13 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
   await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Helper" });
   await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue(/.+/);
 
-  await page.getByRole("link", { name: "Versions" }).click();
-  await page.getByRole("button", { name: "Activate" }).click();
-  const plan = page.getByRole("dialog", { name: "Activate v1" });
-  await expect(plan).toContainText("first active version");
-  await plan.getByRole("button", { name: "Activate v1" }).click();
-  await expect(page.getByRole("list", { name: "Versions" })).toContainText("active");
+  await page.getByRole("link", { name: "Workflow" }).click();
+  await page.getByRole("button", { name: "Publish 1.0.0" }).click();
+  await page.getByRole("combobox", { name: "In force" }).selectOption({ label: "v1.0.0" });
+  const plan = page.getByRole("dialog");
+  await expect(plan).toContainText("first version in force");
+  await plan.getByRole("button", { name: "Put in force" }).click();
+  await expect(plan).toHaveCount(0);
   await page.getByRole("link", { name: "Audit" }).click();
   await expect(page.getByRole("list", { name: "Decisions" })).toContainText("Workflow v1 activated");
 });
@@ -53,7 +54,6 @@ test("removing an actor clears the default and turns its assignments into proble
   await expect(page.getByRole("button", { name: "Edit Claude" })).toHaveCount(0);
   await page.getByRole("link", { name: "Workflow" }).click();
   await expect(page.getByRole("button", { name: /points to an actor that left the project/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Activate" })).toBeDisabled();
 });
 
 test("each Execution Type has its own default actor, it is saved, and removing the actor clears it everywhere", async ({ page }) => {
@@ -73,55 +73,17 @@ test("each Execution Type has its own default actor, it is saved, and removing t
   await expect(type("Operation")).toHaveValue("gpt");
 });
 
-test("versions compare and an old one comes back as a new draft", async ({ page }) => {
-  await page.goto("/#/versions/gpt-only");
-  await expect(page.getByText("No difference in behavior.")).toBeVisible();
-  await page.getByRole("combobox", { name: "From" }).selectOption("1");
-  await expect(page.getByText("Validation → In Progress")).toBeVisible();
-  await expectAccessible(page);
-  await page.getByRole("button", { name: "Edit as new draft from v1" }).click();
-  await expect(page.getByText("Draft v4", { exact: true })).toBeVisible();
-  await page.goBack();
-  await expect(page.getByRole("list", { name: "Versions" }).getByRole("listitem").first()).toContainText("v4 from v1");
-});
-
-test("versions get a name, an older draft is still edited and a draft is deleted after confirming", async ({ page }) => {
-  await page.goto("/#/versions/gpt-only");
-  const rows = page.getByRole("list", { name: "Versions" }).getByRole("listitem");
-  await expect(rows.filter({ hasText: "active" }).first()).toContainText("up to 1 active card");
-  await page.getByRole("button", { name: "Rename v2" }).click();
-  await page.getByRole("textbox", { name: "Name" }).fill("One agent");
-  await expectAccessible(page);
-  await page.getByRole("button", { name: "Save name" }).click();
-  await expect(rows.nth(1)).toContainText("v2 One agent");
-
-  // The new draft takes the name, and the older draft v3 still opens.
-  await page.getByRole("button", { name: "Edit as new draft from v2" }).click();
-  await expect(page.getByText("Draft v4", { exact: true })).toBeVisible();
-  await page.goBack();
-  await expect(rows.first()).toContainText("v4 One agent from v2");
-  await page.getByRole("link", { name: "Edit v3" }).click();
-  await expect(page.getByText("Draft v3", { exact: true })).toBeVisible();
-  await page.goBack();
-
-  await expect(page.getByRole("button", { name: "Delete v2" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Delete v4" }).click();
-  await page.getByRole("button", { name: "Delete draft" }).click();
-  await expect(rows).toHaveCount(3);
-  await page.getByRole("button", { name: "Edit as new draft from v2" }).click();
-  await expect(page.getByText("Draft v5", { exact: true })).toBeVisible();
-});
-
 test("drift is visible on the project and activation settles it", async ({ page }) => {
   await page.goto("/#/workflow/gpt-claude");
   const drift = page.getByRole("region", { name: "Connector drift" });
   await expect(drift).toContainText("Governed moves are blocked");
   await expectAccessible(page);
   await drift.getByRole("link", { name: "Review versions" }).click();
-  await page.getByRole("button", { name: "Activate" }).click();
+  await page.getByRole("button", { name: /^Publish / }).click();
+  await page.getByRole("combobox", { name: "In force" }).selectOption({ index: 0 });
   const plan = page.getByRole("dialog");
   await expect(plan).toContainText('Rename status "QA" to "Validation"');
-  await plan.getByRole("button", { name: "Activate v2" }).click();
+  await plan.getByRole("button", { name: "Put in force" }).click();
   await expect(drift).toHaveCount(0);
 });
 
@@ -147,7 +109,7 @@ test("audit filters, pages and settles an uncertain effect once", async ({ page 
 });
 
 test("every screen shows its error and recovers by trying again", async ({ page }) => {
-  for (const screen of ["projects", "workflow", "actors", "versions", "audit", "config"]) {
+  for (const screen of ["projects", "workflow", "actors", "audit", "config"]) {
     await page.goto(`/?scenario=error#/${screen}`);
     await expect(page.getByRole("alert").first()).toContainText("NOMOS is unavailable");
   }
@@ -236,10 +198,9 @@ test("Config edits provisioning only, and the next project is born from the vers
   await panel.getByRole("button", { name: "Save template" }).click();
   await expect(page.getByText("Template saved")).toBeVisible();
 
-  await page.goto("/#/versions/gpt-only");
-  const versions = page.getByRole("list", { name: "Versions" });
-  await versions.getByRole("button", { name: /^Set as default/ }).first().click();
-  await expect(versions.getByText("default for new projects")).toHaveCount(1);
+  const chosen = panel.getByRole("combobox", { name: "Workflow of every new project" });
+  await chosen.selectOption({ label: "GPT-only delivery v1.1.0" });
+  await expect(page.getByText("Workflow of new projects saved")).toBeVisible();
   await expectAccessible(page);
 
   await page.getByRole("link", { name: "Projects" }).click();
