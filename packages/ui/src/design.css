@@ -37,8 +37,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Shell */
 .shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100%; }
 .backdrop { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
-.backdrop path { fill: none; stroke: url(#wave); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 9; animation: drift 40s linear infinite; }
-.backdrop path { opacity: 0.55; }
+.backdrop path { fill: none; stroke: url(#wave); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 9; opacity: 0.55; animation: drift 40s linear infinite; }
 .backdrop path:nth-of-type(even) { opacity: 0.3; animation-direction: reverse; animation-duration: 60s; }
 .backdrop stop:first-child { stop-color: var(--c-accent-strong); }
 .backdrop stop:last-child { stop-color: var(--c-accent-2); }
@@ -146,13 +145,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 
 .chips { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
 .chips li { display: inline-flex; align-items: center; gap: var(--s-2); }
-.swatch { width: 12px; height: 12px; border-radius: 50%; }
 .list input:not([type]) { flex: 1; width: auto; min-width: 160px; max-width: 360px; }
 .list input[type="color"] { width: 48px; padding: var(--s-1); }
 .note-soon { color: var(--c-soon-text); }
 .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
 .diff .new { background: var(--c-added); } .diff .gone { background: var(--c-removed); }
-.row .level { width: auto; }
 .editor:not(.listing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .editor.listing { grid-template-rows: none; height: auto; align-content: start; }
 .flowbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
@@ -164,20 +161,17 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .flowbar > :last-child { margin-left: auto; }
 .panel select.level { width: auto; max-width: 260px; }
 .soon-field select, .soon-field select option { color: var(--c-soon-text); }
-.soon-option, .soon-text { color: var(--c-soon-text); }
+.soon-option { color: var(--c-soon-text); }
 @media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.library { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.library { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-4); align-items: stretch; height: max(420px, calc(100vh - 290px)); margin-bottom: var(--s-4); }
 .names button { display: flex; justify-content: space-between; gap: var(--s-3); width: 100%; padding: 8px var(--s-3); border: 0; border-radius: var(--radius-s); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .names button:hover, .names button[aria-current] { background: var(--c-accent-soft); }
-.library { align-items: stretch; height: max(420px, calc(100vh - 290px)); margin-bottom: var(--s-4); }
 .library > .panel { display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; margin: 0; overflow: auto; scrollbar-width: none; }
 .live { flex: 1; min-height: 120px; overflow: hidden; border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); }
 .live .cm-editor { height: 100%; }
 .live .cm-editor.cm-focused { outline: 0; }
 .live .cm-scroller { overflow: auto; font: inherit; line-height: 1.6; }
-.live .cm-content { padding: var(--s-3); caret-color: var(--c-text); }
+.live .cm-content { padding: var(--s-3); caret-color: var(--c-text); white-space: pre-wrap; word-break: break-word; outline: 0; }
 .live .cm-selectionBackground, .live .cm-focused .cm-selectionBackground { background: var(--c-selection) !important; }
 div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-space: pre-wrap; }
-.diff .new { background: var(--c-diff-new); } .diff .gone { background: var(--c-diff-gone); }
 .live .cm-announced { position: fixed; top: -10000px; }
-.live .cm-content { white-space: pre-wrap; word-break: break-word; outline: 0; }
