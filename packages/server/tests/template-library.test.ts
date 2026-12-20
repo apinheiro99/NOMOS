@@ -45,6 +45,16 @@ test("the library is born with the files, and a published version never changes"
   assert.equal((await use.templates.library()).versions.length, TEMPLATE_CATALOG.length + 1);
 }));
 
+test("headings are the ones a card or an artifact can actually have", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  // A bold line inside fenced code is an example, not a section; the spaces inside the marks are not part of the name.
+  await use.templates.publish({ ...draft, text: "** Goal **\nSay it.\n```\n**Example**\n```\n**Proof**\nShow it." });
+  assert.deepEqual((await use.templates.cardSections()).task, ["Goal", "Proof"]);
+  // A workflow refuses a section name above 60 characters, so the library does too.
+  await assert.rejects(use.templates.publish({ ...draft, version: "3.0.0", text: `**${"a".repeat(61)}**\nx` }), { code: "invalid-template" });
+}));
+
 test("two people publishing the same number: one wins", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
   await use.templates.library();

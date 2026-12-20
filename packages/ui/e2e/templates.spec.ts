@@ -117,3 +117,23 @@ test("a published template can be required in the workflow, and a newer one repl
   await choice.selectOption({ label: "Implementation Blueprint copy 1.0.0" });
   await expect(choice.locator("option:checked")).toHaveText("Implementation Blueprint copy 1.0.0");
 });
+
+test("a template whose name differs only in letter case replaces the one in the workflow", async ({ page }) => {
+  await pick(page, "Implementation Blueprint");
+  await page.getByRole("textbox", { name: "Name" }).fill("BLUEPRINT");
+  await page.getByRole("button", { name: /^Publish / }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "BLUEPRINT" })).toBeVisible();
+  const published = (await page.getByRole("button", { name: / latest$/ }).textContent())!.replace("latest", "").trim();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
+  await page.locator(".react-flow").first().getByLabel("Transition To Do to In Progress", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  if ((await inspector.getByRole("combobox", { name: "Template" }).count()) === 0) {
+    const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
+    await require.locator("summary").click();
+    await require.getByRole("button", { name: "Template", exact: true }).click();
+  }
+  const choice = inspector.getByRole("combobox", { name: "Template" });
+  await choice.selectOption({ label: `BLUEPRINT ${published}` });
+  await expect(choice.locator("option:checked")).toHaveText(`BLUEPRINT ${published}`);
+});

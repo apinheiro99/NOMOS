@@ -21,7 +21,8 @@ const hidden = (view: EditorView): DecorationSet => {
 const livePreview = ViewPlugin.fromClass(class {
   decorations: DecorationSet;
   constructor(view: EditorView) { this.decorations = hidden(view); }
-  update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.focusChanged || u.viewportChanged) this.decorations = hidden(u.view); }
+  // The parser works in the background: its progress redraws too.
+  update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.focusChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = hidden(u.view); }
 }, { decorations: (p) => p.decorations });
 
 const style = HighlightStyle.define([

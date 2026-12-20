@@ -24,11 +24,14 @@ function sectionsOf(text: string) {
     const mark = FENCE.exec(line)?.[1];
     if (fence === null && mark) fence = mark;
     else if (fence !== null && mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
-    else if (fence === null && HEADING.test(line.trim())) { found.push({ name: line.trim().slice(2, -2), body: [] }); continue; }
+    else if (fence === null && HEADING.test(line.trim())) { found.push({ name: line.trim().slice(2, -2).trim(), body: [] }); continue; }
     (found.at(-1)?.body ?? before).push(line);
   }
   return { before, found };
 }
+
+/** The sections a template text asks for, with what is written under each. */
+export const templateSections = (text: string) => sectionsOf(text).found.filter((s) => s.name).map((s) => ({ name: s.name, body: s.body.join("\n").trim() }));
 
 const EXECUTION_TYPE = "Execution Type";
 
