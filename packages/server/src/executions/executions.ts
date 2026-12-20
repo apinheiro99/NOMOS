@@ -13,6 +13,8 @@ type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows;
 /** type: the Task or the Story with that number. A Task is the default. */
 type Request = { item: number; to: string; actor: string; artifact?: ArtifactInput; type?: GovernedItem };
 type Live = ConnectorTask | ConnectorStory;
+/** A status change the Connector reported, with statuses by name, as it gives them. */
+export type StatusMove = { entity: "task" | "userstory"; ref: number; from: string; to: string; at: string };
 /** The identity NOMOS signs with when it moves something by itself. It is not an actor of the project and grants nothing to anybody. */
 const SYSTEM = "NOMOS";
 /** UNCERTAIN: the Connector did not say whether it wrote. It must not be repeated. */
@@ -124,6 +126,14 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     return { returnTo, returned: last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor)) };
   }
 
+  /** Who the effects of a Transition give the item to: the last one that assigns. Undefined when none does, or when it cannot be named. */
+  const assigneeOf = (transition: WorkflowDocument["transitions"][number], directory: ActorDirectory, type: GovernedItem, executionType: ExecutionType | null | undefined, recipient?: Actor, returned?: Actor) =>
+    transition.effects.flatMap((e) => e.pill === "assign-actor"
+      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : e.params.actor))]
+      : e.pill === "assign-recipient" ? [recipient]
+      : e.pill === "assign-author" ? [returned]
+      : []).at(-1);
+
   /** Why a move is refused, or null. The preview and the move both ask here; the preview has no artifact yet. */
   function refusalOf({ document, directory, tasks, stories, gone }: Loaded, open: Open[], history: History, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
     if (gone.length > 0) {
@@ -178,11 +188,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const before = history.map((r) => r.artifact);
     const recipient = transition.effects.some((e) => e.pill === "assign-recipient") ? recipientOf(directory.actors, artifact as ArtifactInput | undefined) : undefined;
     const { returned } = returnedAuthor(document, directory, history, from, to);
-    const assignee = transition.effects.flatMap((e) => e.pill === "assign-actor"
-      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : e.params.actor))!]
-      : e.pill === "assign-recipient" ? [recipient!]
-      : e.pill === "assign-author" ? [returned!]
-      : []).at(-1);
+    const assignee = assigneeOf(transition, directory, type, executionType, recipient, returned);
     const blocked = transition.effects.find((e) => e.pill === "set-blocked")?.params.value;
     const model = requiredArtifact(document, transition);
     let written: ReturnType<typeof writeArtifact> | undefined;
@@ -273,7 +279,64 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     return done;
   }
 
+  /** A status changed in the Connector by hand: the item goes to whoever the Transition gives it to, by the same effects as a governed move. Only the assignee is written, never the status.
+   *  What cannot be decided (no Transition, nobody to name, a write that failed) is journalled for a person. */
+  async function repair(projectId: string, event: StatusMove): Promise<void> {
+    const type: GovernedItem = event.entity === "userstory" ? "story" : "task";
+    const { project, document, number, directory } = await load(projectId);
+    const statuses = await (type === "story" ? projects.liveStoryStatuses(projectId) : projects.liveStatuses(projectId));
+    const stateNamed = (name: string) => statesOf(document, type).find((s) => s.connectorStatus === statuses.find((c) => c.name === name)?.id);
+    const from = stateNamed(event.from), to = stateNamed(event.to);
+    if (!from || !to) return;
+    // The echo of a move NOMOS wrote: it already carried its assignee.
+    const echo = await pool.query(`SELECT 1 FROM (SELECT from_state, to_state, status, started_at FROM transition_executions WHERE project_id = $1 AND item_type = $2 AND item_ref = $3 ORDER BY id DESC LIMIT 1) last
+      WHERE from_state = $4 AND to_state = $5 AND status <> 'FAILED' AND started_at BETWEEN $6::timestamptz - interval '60 seconds' AND $6::timestamptz + interval '5 seconds'`, [projectId, type, event.ref, from.name, to.name, event.at]);
+    if (echo.rowCount) return;
+    await withProjectLock(pool, projectId, async (client) => {
+      // Read again under the lock. An item that has moved on is the business of the later event.
+      const item = (await (type === "story" ? projects.liveStories(project.connectorProject) : projects.liveTasks(project.connectorProject))).find((t) => t.ref === event.ref);
+      if (!item || item.status !== to.connectorStatus) return;
+      const journal = (outcome: "done" | "fail", detail: string) => withTransaction(client, () => recordEvent(client, projectId, {
+        actor: SYSTEM, type: "transition", summary: `${type === "story" ? "Story" : "Task"} #${item.ref}: ${from.name} → ${to.name} outside NOMOS`, workflowVersion: number,
+        result: outcome === "done" ? "allow" : "deny", steps: [{ name: "Assign Actor", outcome, detail }],
+      }));
+      const transition = transitionOf(document, from, to);
+      if (!transition) return journal("fail", `The workflow has no Transition from ${from.name} to ${to.name}. Check who the item is assigned to.`);
+      // A move that assigns nobody, such as into a final State, keeps the assignee it has.
+      if (!transition.effects.some((e) => ["assign-actor", "assign-recipient", "assign-author"].includes(e.pill))) return;
+      const executionType = await executionTypeFor(project, document, type, item, from, to);
+      const { returned } = returnedAuthor(document, directory, await historyOf(client, projectId, type, item.ref), from, to);
+      // A recipient is named by the artifact of the move, and a manual move has none.
+      const assignee = assigneeOf(transition, directory, type, executionType, undefined, returned);
+      if (!assignee?.account) return journal("fail", `NOMOS cannot tell who ${to.name} is for. Assign the item in ${source.name}.`);
+      if (item.owner === assignee.account) return;
+      const change = { status: item.status, owner: assignee.account };
+      try {
+        await (type === "story" ? source.moveStory(project.connectorProject, item as ConnectorStory, change) : source.moveTask(project.connectorProject, item as ConnectorTask, change));
+      } catch (error) {
+        return journal("fail", `${source.name} did not confirm the assignment to ${assignee.name}: ${(error as Error).message}`);
+      }
+      await journal("done", `Assigned to ${assignee.name}.`);
+    });
+  }
+
   return {
+    /** A status change seen by the webhook, in every NOMOS project of that Connector project that has a workflow in force. A busy project is tried again: the delivery does not come back. */
+    async statusMoved(connectorProject: string, event: StatusMove): Promise<void> {
+      for (const project of await projects.list()) {
+        if (project.connectorProject !== connectorProject || project.connector !== source.connector || project.activeVersion === null) continue;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await repair(project.id, event);
+            break;
+          } catch (error) {
+            if (!(error instanceof ProjectLockBusyError) || attempt === 5) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+        }
+      }
+    },
+
     /** A person settles an uncertain move, once. It reads the Connector but never writes in it. */
     async resolve(projectId: string, eventId: string, body: unknown, key: string | undefined) {
       if (!key || key.length > 200) throw idempotencyKeyRequired();

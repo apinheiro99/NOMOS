@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import type pg from "pg";
 import { DEFAULT_WORKFLOW, descriptionContract, ExecutionType, type ArtifactInput } from "@nomos/shared";
@@ -1028,4 +1031,69 @@ test("transition matrix: from every State of a Task the engine offers exactly th
     for (const to of states.filter((s) => !drawn.includes(s.name))) assert.equal((await send(1, to.name, `matrix-${key++}`)).decision, "DENY", `${from.name} → ${to.name}`);
   }
   assert.equal(state.writes, 0);
+}));
+
+test("a status moved by hand gets the assignee of its Transition once; echoes and final States are left alone", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, status, patches, move } = await governed(pool);
+  await ownAccounts(use, id, tables);
+  const connectorProject = String(tables.projects[0].id);
+  const userId = (name: string) => tables.users.find((u) => u.username === name)!.id;
+  const moved = (from: string, to: string, at = new Date()) => use.executions.statusMoved(connectorProject, { entity: "task", ref: 1, from, to, at: at.toISOString() });
+  const put = (name: string, username: string) => { tables.tasks[0].status = status(name); tables.tasks[0].assigned_to_extra_info = { username }; };
+  const journal = async () => (await use.audit.list(id, { type: "transition" })).items.filter((e) => e.actor === "NOMOS");
+
+  // The echo of a governed move, even with the assignee changed since, writes nothing.
+  tables.tasks[0].assigned_to_extra_info = { username: "claude" };
+  assert.equal((await move(1, "In Progress")).decision, "ALLOW");
+  tables.tasks[0].assigned_to_extra_info = { username: "owner" };
+  await moved("To Do", "In Progress");
+  assert.equal(state.writes, 1);
+
+  // By hand, Human Decision -> Validation with the person still on it.
+  put("Validation", "owner");
+  await moved("Human Decision", "Validation");
+  assert.equal(state.writes, 2);
+  const repair = patches.at(-1)!;
+  assert.equal(repair.status, status("Validation"));
+  assert.equal(repair.comment, undefined);
+  assert.ok([userId("claude"), userId("gpt")].includes(repair.assigned_to as number));
+  assert.equal((await journal())[0].result, "allow");
+
+  // Already right: nothing. A final State keeps who it has. A stale event changes nothing.
+  put("Validation", repair.assigned_to === userId("gpt") ? "gpt" : "claude");
+  await moved("Human Decision", "Validation");
+  put("Done", "owner");
+  await moved("Validation", "Done");
+  await moved("Human Decision", "Validation");
+  assert.deepEqual([state.writes, (await journal()).length], [2, 1]);
+
+  // No such Transition: reported, not written.
+  put("In Progress", "owner");
+  await moved("Done", "In Progress");
+  assert.deepEqual([state.writes, (await journal())[0].result], [2, "deny"]);
+}));
+
+test("the webhook reconciles a manual move once, whatever the number of deliveries", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, state, tables, status, patches } = await governed(pool);
+  const dir = await mkdtemp(path.join(tmpdir(), "nomos-webhook-"));
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_WEBHOOK_DIR: dir }), () => createNomosServer(), undefined, use);
+  try {
+    tables.tasks[0].status = status("Validation");
+    const body = JSON.parse(await readFile(path.resolve(import.meta.dirname, "fixtures/taiga-webhook/task-status.json"), "utf8"));
+    body.date = new Date().toISOString();
+    body.data = { ...body.data, ref: 1, project: { id: tables.projects[0].id }, status: { name: "Validation" } };
+    body.change.diff = { status: { from: "Human Decision", to: "Validation" } };
+    const post = () => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/taiga-webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.status);
+    // The default actor of a Task here is nobody until the project names one.
+    const { revision, actors, defaults, executionDefaults } = await use.actors.get((await use.projects.list())[0].id);
+    await use.actors.save((await use.projects.list())[0].id, { actors: actors.map((a) => (a.id === "claude" ? { ...a, account: "claude" } : a)), defaults: { ...defaults, task: "claude" }, executionDefaults }, revision, "test");
+    tables.users.push({ id: 8, username: "claude", project: tables.projects[0].id });
+    assert.deepEqual([await post(), await post()], [204, 204]);
+    for (let i = 0; i < 100 && state.writes === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([state.writes, patches[0]?.assigned_to], [1, 8]);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true });
+  }
 }));
