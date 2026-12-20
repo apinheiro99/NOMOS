@@ -20,6 +20,7 @@ export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decisio
   /** Set on the answer of the Task that closed the last Task of its Story: what NOMOS did to the Story. */
   promotion?: { item: number; from: string; to: string; decision: "ALLOW" | "DENY" | "UNCERTAIN" };
   steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
+type History = { artifact: WrittenArtifact; actor: string }[];
 type Open = { id: string; item_type: GovernedItem; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; status: "PENDING" | "UNCERTAIN" };
 const OPEN = "SELECT id, item_type, item_ref, item_version, from_state, to_state, to_status, answer, status FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id";
 
@@ -106,6 +107,33 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     });
   }
 
+  /** The artifacts written on an item by moves that happened, oldest first. */
+  const historyOf = async (db: pg.Pool | pg.PoolClient, projectId: string, type: GovernedItem, item: number) =>
+    (await db.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [projectId, item, type])).rows;
+
+  /** Who wrote the last artifact the move sends the item back to. `returnTo` is undefined when the move sends it back to nobody. */
+  function returnedAuthor(document: WorkflowDocument, directory: ActorDirectory, history: History, from: WorkflowState, to: WorkflowState) {
+    const returnTo = transitionOf(document, from, to)?.effects.find((e) => e.pill === "assign-author")?.params.artifact;
+    const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
+    return { returnTo, returned: last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor)) };
+  }
+
+  /** Why a move is refused, or null. The preview and the move both ask here; the preview has no artifact yet. */
+  function refusalOf({ document, directory, tasks, stories }: Loaded, open: Open[], history: History, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
+    if (verdict.decision === "DENY") return { reason: verdict.reason };
+    const { returnTo, returned } = returnedAuthor(document, directory, history, from, to);
+    if (returnTo !== undefined && !returned) {
+      const reason = `No artifact of ${document.artifacts.find((a) => a.id === returnTo)?.name ?? returnTo} by an actor of this project is on the item, so there is nobody to send it back to.`;
+      return { reason, step: { name: "Assign Author", detail: reason } };
+    }
+    const pending = open.find((o) => o.item_type === type && o.item_ref === item.ref);
+    if (pending) return { reason: "The result of the previous move of this item is still unknown. Look at it in Audit before moving it again.", step: { name: "Previous move", detail: `${pending.from_state} → ${pending.to_state} is not settled.` } };
+    const full = overLimit(document, tasks, open, from, to);
+    if (full) return { reason: full, step: { name: "Active limit", detail: full } };
+    const notStarted = startRefusal(document, stories, type, item, from, to);
+    return notStarted ? { reason: notStarted, step: { name: "Story started", detail: notStarted } } : null;
+  }
+
   /** Writes whose end nobody saw: what the Connector shows now proves those it can. A write still not shown may land later, so it waits as UNCERTAIN for a person. */
   async function reconcile(client: pg.PoolClient, projectId: string, live: Pick<Loaded, "tasks" | "stories">): Promise<Open[]> {
     const { rows } = await client.query<Open>(OPEN, [projectId]);
@@ -136,12 +164,10 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const answer = (decision: ExecutionAnswer["decision"], why: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
       ({ decision, reason: why, item: item_ref, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
     const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
-    const history = (await client.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item_ref, type])).rows;
+    const history = await historyOf(client, id, type, item_ref);
     const before = history.map((r) => r.artifact);
     const recipient = transition.effects.some((e) => e.pill === "assign-recipient") ? recipientOf(directory.actors, artifact as ArtifactInput | undefined) : undefined;
-    const returnTo = transition.effects.find((e) => e.pill === "assign-author")?.params.artifact;
-    const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
-    const returned = last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor));
+    const { returned } = returnedAuthor(document, directory, history, from, to);
     const assignee = transition.effects.flatMap((e) => e.pill === "assign-actor"
       ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : e.params.actor))!]
       : e.pill === "assign-recipient" ? [recipient!]
@@ -311,15 +337,18 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     /** Where an item can go now, for this actor. It writes nothing. */
     async transitions(projectId: string, { item, actor, type = "task" }: Omit<Request, "to">) {
       const live = await load(projectId);
-      const { document, number, directory, tasks, stories } = live;
+      const { document, number, directory, tasks } = live;
       const found = find(live, type, item), from = stateOf(document, type, found), who = pick(directory.actors, actor, "actor");
+      const { rows } = await pool.query<Open>(OPEN, [projectId]);
+      const open = rows.filter((o) => (o.item_type === "story" ? live.stories : tasks).find((t) => t.ref === o.item_ref)?.status !== o.to_status);
+      const history = await historyOf(pool, projectId, type, item);
       return {
         item, subject: found.subject, state: from.name, owner: found.owner, workflowVersion: number,
         transitions: await Promise.all(destinationsOf(document, from.id).map(async (to) => {
-          const { decision, reason } = judge(document, directory, type, found, tasks, from, to, who, undefined, await executionTypeFor(live.project, document, type, found, from, to));
-          const full = decision === "ALLOW" ? overLimit(document, tasks, [], from, to) ?? startRefusal(document, stories, type, found, from, to) : null;
+          const verdict = judge(document, directory, type, found, tasks, from, to, who, undefined, await executionTypeFor(live.project, document, type, found, from, to));
+          const refused = refusalOf(live, open, history, type, found, from, to, verdict);
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
-          return { to: to.name, ...(full ? { decision: "DENY", reason: full } : { decision, reason }), ...(model && { artifact: asked(model) }) };
+          return { to: to.name, ...(refused ? { decision: "DENY", reason: refused.reason } : { decision: verdict.decision, reason: verdict.reason }), ...(model && { artifact: asked(model) }) };
         })),
       };
     },
@@ -362,31 +391,20 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           const open = await reconcile(client, id, live);
           // What an earlier Task still owes its Story is paid first; the Story is read again if that moved it.
           if ((await sweep(client, id, live).catch((error: Error) => void process.stderr.write(`nomos executions: Story readiness not recovered: ${error.message}\n`)))?.length) live = await load(id);
-          const { document, number, directory, tasks, stories } = live;
+          const { document, number, directory, tasks } = live;
           const repeated = (await client.query<{ answer: ExecutionAnswer }>("SELECT answer FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, key])).rows[0];
           if (repeated) return repeated.answer;
 
           const found = find(live, type, item), from = stateOf(document, type, found);
           const to = pick(statesOf(document, type), wanted, "state"), who = pick(directory.actors, actor, "actor");
-          const history = (await client.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [id, item, type])).rows;
+          const history = await historyOf(client, id, type, item);
           const executionType = await executionTypeFor(live.project, document, type, found, from, to);
           const verdict = judge(document, directory, type, found, tasks, from, to, who, artifact ?? null, executionType);
           const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
             ({ decision, reason, item, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
           const passed = verdict.steps.filter((s) => s.outcome !== "planned") as ExecutionAnswer["steps"];
-          const pending = open.find((o) => o.item_type === type && o.item_ref === item);
-          const full = overLimit(document, tasks, open, from, to);
-          const notStarted = startRefusal(document, stories, type, found, from, to);
-          const target = transitionOf(document, from, to);
-          const returnTo = target?.effects.find((e) => e.pill === "assign-author")?.params.artifact;
-          const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
-          const returned = last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor));
-          const noAuthor = returnTo !== undefined && !returned ? `No artifact of ${document.artifacts.find((a) => a.id === returnTo)?.name ?? returnTo} by an actor of this project is on the item, so there is nobody to send it back to.` : null;
-          const refusal = verdict.decision === "DENY" ? answer("DENY", verdict.reason, passed)
-            : noAuthor ? answer("DENY", noAuthor, [...passed, { name: "Assign Author", outcome: "fail", detail: noAuthor }])
-            : pending ? answer("DENY", "The result of the previous move of this item is still unknown. Look at it in Audit before moving it again.", [...passed, { name: "Previous move", outcome: "fail", detail: `${pending.from_state} → ${pending.to_state} is not settled.` }])
-            : full ? answer("DENY", full, [...passed, { name: "Active limit", outcome: "fail", detail: full }])
-            : notStarted ? answer("DENY", notStarted, [...passed, { name: "Story started", outcome: "fail", detail: notStarted }]) : null;
+          const refused = refusalOf(live, open, history, type, found, from, to, verdict);
+          const refusal = refused && answer("DENY", refused.reason, refused.step ? [...passed, { ...refused.step, outcome: "fail" }] : passed);
           if (refusal) {
             await withTransaction(client, () => recordEvent(client, id, { actor: who.name, type: "transition", result: "deny", summary: `${type === "story" ? "Story" : "Task"} #${item}: ${from.name} → ${to.name}`, workflowVersion: number, steps: refusal.steps }));
             return refusal;
