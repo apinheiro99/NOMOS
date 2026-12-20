@@ -18,7 +18,7 @@
    "to": "In Progress",
    "expect": "DENY",
    "artifact": true,
-   "why": "no owner"
+   "why": "no assignee"
   },
   {
    "card": "delivery",
@@ -68,6 +68,14 @@
    "card": "delivery",
    "actor": "GPT",
    "to": "In Progress",
+   "expect": "DENY",
+   "artifact": true,
+   "why": "not the assignee"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "In Progress",
    "expect": "ALLOW",
    "artifact": true,
    "assigned": "Claude"
@@ -81,14 +89,14 @@
   },
   {
    "card": "delivery",
-   "actor": "GPT",
+   "actor": "Claude",
    "to": "Done",
    "expect": "DENY",
    "why": "no Validation Approval"
   },
   {
    "card": "delivery",
-   "actor": "GPT",
+   "actor": "Claude",
    "to": "Done",
    "expect": "ALLOW",
    "artifact": true
@@ -153,7 +161,8 @@
    "card": "unowned",
    "actor": "Claude",
    "to": "Cancelled",
-   "expect": "ALLOW"
+   "expect": "DENY",
+   "why": "nobody moves a card without an assignee"
   }
  ]
 }

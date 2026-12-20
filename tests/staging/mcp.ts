@@ -45,6 +45,12 @@ const ok = async <T>(call: Call, name: string, args: Record<string, unknown>) =>
 };
 const refused = async (call: Call, name: string, args: Record<string, unknown>, code: string) => assert.equal((await call<{ code: string }>(name, args)).code, code, name);
 
+/** Only the assignee moves a card, and who creates its type is the first one: the account of each actor named here, and who creates a Task. */
+async function cardsGoTo(call: Call, project_id: string, accounts: Record<string, string>, task: string | null, executionDefaults?: Record<string, string>) {
+  const dir = await ok<Directory>(call, "nomos_list_actors", { project_id });
+  await ok(call, "nomos_save_actors", { project_id, revision: dir.revision, actors: dir.actors.map((a) => ({ ...a, account: accounts[a.id] ?? a.account })), defaults: { ...dir.defaults, task }, executionDefaults: { ...dir.executionDefaults, ...executionDefaults } });
+}
+
 /** The two agents of the template, each with a fresh token. */
 async function agents() {
   const calls: Record<string, Call> = {};
@@ -125,11 +131,14 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     await assert.rejects(api("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "incorrect" }), /422 agent-login-refused/);
     assert.equal((await api<{ account: string | null }[]>("GET", "/agents")).find((a) => a.name === "Claude")!.account, null);
     assert.equal((await api<{ account: string }>("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "disposable" })).account, "claude");
+    // Claude creates and so holds its new Tasks; who implements them is GPT, so the start of one changes hands.
+    await cardsGoTo(claudeCall, project.id, { claude: "claude" }, "claude", { Implementation: "gpt" });
   });
 
   await t.test("Claude creates a Task in Taiga and moves it to In Progress, and Taiga records the move in the name of Claude", async () => {
     const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
-    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, description: TASK_DESCRIPTION, assigned_to: me.id });
+    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, description: TASK_DESCRIPTION });
+    assert.equal((await ok<Task & { assigned_to: number }>(claudeCall, "taiga_tasks_get", { id: task.id })).assigned_to, me.id);
     const move = (key: string, artifact?: unknown) => ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-${key}`, artifact });
     // To Do → In Progress asks for an Implementation Blueprint.
     assert.equal((await move("no-artifact")).decision, "DENY");
@@ -140,7 +149,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const allowed = await move("move", { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) });
     assert.equal(allowed.decision, "ALLOW");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
-    // The Task was of Claude's own account. The receiver is the default actor, whose account in the template is the one of the Connector: one write changes both.
+    // The Task was of Claude's own account. The receiver is GPT, whose account is the one of the Connector: one write changes both.
     const moved = await ok<Task & { assigned_to: number }>(claudeCall, "taiga_tasks_get", { id: task.id });
     assert.notEqual(moved.assigned_to, me.id);
     const history = await ok<{ comment?: string; user?: { username?: string }; values_diff?: Record<string, unknown> }[]>(claudeCall, "taiga_task_history", { id: task.id });
@@ -225,9 +234,8 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.deepEqual(saved.executionDefaults, executionDefaults);
     assert.deepEqual(saved.defaults, dir.defaults, "the defaults of Story and Issue did not change");
 
-    const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
     for (const type of TYPES) {
-      const card = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${type}`, description: TASK_DESCRIPTION.replace("**Execution Type**\nImplementation", `**Execution Type**\n${type}`), assigned_to: me.id });
+      const card = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${type}`, description: TASK_DESCRIPTION.replace("**Execution Type**\nImplementation", `**Execution Type**\n${type}`) });
       const asked = (await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(claudeCall, "nomos_get_transitions", { project_id: project.id, item: card.ref, actor: "Claude" })).transitions.find((x) => x.to === "In Progress")!.artifact!;
       const moved = await ok<{ decision: string; steps: { name: string; detail: string }[] }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: card.ref, to: "In Progress", idempotency_key: `e2e-${number}-type-${type}`, artifact: { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) } });
       assert.equal(moved.decision, "ALLOW", type);
@@ -278,9 +286,13 @@ test("the default workflow allows and refuses what the scenario file says", asyn
   const draft = await ok<Version>(claude, "nomos_get_workflow", { project_id: project.id });
   await ok(claude, "nomos_activate_workflow", { project_id: project.id, version: 1, revision: draft.revision, idempotency_key: `e2e-${number}-flow-v1` });
   const taiga = Number((await ok<{ connectorProject: string }>(claude, "nomos_get_project", { project_id: project.id })).connectorProject);
-  const me = await ok<{ id: number }>(claude, "taiga_users_me", {});
+  const roles = await ok<{ id: number; slug: string }[]>(claude, "taiga_roles_list", { project: taiga });
+  await ok(claude, "taiga_memberships_create", { project: taiga, role: (roles.find((r) => r.slug === "product-owner") ?? roles[0]).id, username: "claude" });
   const cards: Record<string, Task> = {};
-  for (const [name, card] of Object.entries(scenario.cards)) cards[name] = await ok<Task>(claude, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION, ...(card.owned ? { assigned_to: me.id } : {}) });
+  for (const [name, card] of Object.entries(scenario.cards)) {
+    await cardsGoTo(claude, project.id, { claude: "claude" }, card.owned ? "claude" : null);
+    cards[name] = await ok<Task>(claude, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION });
+  }
   const statusOf = async (card: Task) => (await ok<Task>(claude, "taiga_tasks_get", { id: card.id })).status;
 
   for (const [index, step] of scenario.steps.entries()) {
