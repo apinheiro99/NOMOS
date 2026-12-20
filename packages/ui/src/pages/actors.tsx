@@ -5,7 +5,7 @@ import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { ActorOptions, Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { ActorOptions, Badge, Button, Field, Loaded, Panel, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const PERMISSION = {
@@ -78,7 +78,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
               <div><strong>{a.name}</strong><div className="muted small">{a.kind === "agent" ? "Agent" : "Person"} · account {a.account}</div></div>
               {Permission.options.filter((p) => a.permissions.includes(p)).map((p) => <Badge key={p} tone={p === "administrator" ? "accent" : "neutral"}>{p}</Badge>)}
               <Button weight="tertiary" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}>Edit</Button>
-              <Button weight="tertiary" aria-label={`Remove ${a.name}`} onClick={() => setRemoving(a)}>Remove</Button>
+              <DeleteButton label={`Remove ${a.name}`} onClick={() => setRemoving(a)} />
             </li>
           ))}
         </ul>

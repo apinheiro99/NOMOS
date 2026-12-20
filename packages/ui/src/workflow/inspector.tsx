@@ -2,7 +2,7 @@ import { PillCard } from "../components/rules.tsx";
 import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState } from "react";
-import { ActorOptions, Button, Field } from "../components/ui.tsx";
+import { ActorOptions, Button, Field, DeleteButton } from "../components/ui.tsx";
 import { useLibrary } from "../api/context.ts";
 import type { Edit } from "./editor.ts";
 import type { Pill } from "@nomos/shared";
@@ -80,10 +80,10 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
       <h2>State</h2>
       <NameField key={state.name} name={state.name} onCommit={(name) => update({ name })} />
       <Field label="Color">{(control) => <input {...control} type="color" value={state.color} onChange={(e) => update({ color: e.target.value })} />}</Field>
-      <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`}>{(control) => (
+      <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`} error={statuses && state.connectorStatus && !statuses.some((s) => s.id === state.connectorStatus) ? "This column no longer exists. Choose another." : undefined}>{(control) => (
         <select {...control} value={state.connectorStatus ?? ""} onChange={(e) => update({ connectorStatus: e.target.value || null })}>
           <option value="">Create on activation</option>
-          {state.connectorStatus && !statuses?.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus}>{statuses ? "Missing status" : "Status not loaded"}</option>}
+          {state.connectorStatus && !statuses?.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus} hidden={Boolean(statuses)}>{statuses ? "" : "Status not loaded"}</option>}
           {statuses?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}</Field>
@@ -95,7 +95,7 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
       </fieldset>
       <Outline title={outgoing.length ? "Goes to" : "Goes nowhere yet"} items={outgoing.map((t) => ({ id: t.id, label: nameOf(document, t.to) }))} onSelect={(id) => onSelect({ type: "transition", id })} />
       <Chooser label="Connect to" action="+ Transition" options={free.map((s) => ({ value: s.id, label: s.name }))} onChoose={(to) => onConnect(state.id, to)} />
-      <Button weight="destructive" onClick={onDelete}>Delete State</Button>
+      <div><DeleteButton label="Delete State" onClick={onDelete} /></div>
     </>
   );
 }
@@ -189,7 +189,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
           </div>
         );
       })}
-      <Button weight="destructive" onClick={onDelete}>Delete Transition</Button>
+      <div><DeleteButton label="Delete Transition" onClick={onDelete} /></div>
     </>
   );
 }

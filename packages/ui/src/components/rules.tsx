@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons.tsx";
-import { Button } from "./ui.tsx";
+import { DeleteButton } from "./ui.tsx";
 
 export type RuleKind = "guard" | "effect" | "git";
 const iconOf = (kind: RuleKind): IconName => (kind === "git" ? "versions" : kind);
@@ -31,7 +31,7 @@ export function HeldBanner({ kind, name, onCancel }: { kind: RuleKind; name: str
 /** One rule of a Transition, in the inspector. */
 export const PillCard = ({ kind, name, onRemove, children }: { kind: RuleKind; name: string; onRemove: () => void; children?: ReactNode }) => (
   <div className={`pill-card stack ${kind}`}>
-    <div className="row spread"><strong className="row"><Icon name={iconOf(kind)} />{name}</strong><Button weight="tertiary" aria-label={`Remove ${name}`} onClick={onRemove}>Remove</Button></div>
+    <div className="row spread"><strong className="row"><Icon name={iconOf(kind)} />{name}</strong><DeleteButton label={`Remove ${name}`} onClick={onRemove} /></div>
     {children}
   </div>
 );

@@ -8,7 +8,7 @@ const toEnd = async (page: Page) => {
   await editor(page).click();
   await page.keyboard.press("Control+End");
 };
-const version = (page: Page) => page.getByRole("combobox", { name: "Version", exact: true });
+const version = (page: Page, number: string) => page.getByRole("button", { name: new RegExp(`^${number.replaceAll(".", "\\.")}( latest)?$`) });
 const pick = (page: Page, name: string) => library(page).getByRole("button", { name }).click();
 
 test.beforeEach(async ({ page }) => {
@@ -36,7 +36,7 @@ test("the editor shows Markdown marks only on the line of the cursor", async ({ 
 
 test("publishing suggests the number, keeps the old version, compares and lets the person type one", async ({ page }) => {
   await pick(page, "Task Description");
-  await expect(page.getByRole("button", { name: /^Publish / })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Publish \d/ })).toBeDisabled();
   await editor(page).click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" More words.");
@@ -49,14 +49,14 @@ test("publishing suggests the number, keeps the old version, compares and lets t
   await expect(page.getByRole("button", { name: "Publish 1.2.0" })).toBeEnabled();
   await page.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Breaks old texts" });
   await page.getByRole("button", { name: "Publish 2.0.0" }).click();
-  await expect(page.getByRole("combobox", { name: "Version", exact: true }).locator("option:checked")).toHaveText("2.0.0 (latest)");
+  await expect(version(page, "2.0.0")).toHaveAttribute("aria-current", "true");
   await toEnd(page);
   await expect(editor(page)).toContainText("Risks");
-  await version(page).selectOption("1.1.0");
+  await version(page, "1.1.0").click();
   await toEnd(page);
   await expect(editor(page)).toContainText("Execution Notes");
   await expect(editor(page)).not.toContainText("Risks");
-  await version(page).selectOption("2.0.0");
+  await version(page, "2.0.0").click();
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.1.0");
   await expect(page.locator(".diff .new").filter({ hasText: "**Risks**" })).toBeVisible();
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("");
@@ -73,20 +73,22 @@ test("changes can be discarded", async ({ page }) => {
   await expect(editor(page)).not.toContainText("zzz");
 });
 
-test("one selector lists every version, and the users show on hover or focus", async ({ page }) => {
+test("two newest versions as buttons, the others in a list, and the users to the side", async ({ page }) => {
   await pick(page, "Implementation Blueprint");
-  await expect(version(page).locator("option")).toHaveCount(6);
+  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(5);
   await library(page).getByRole("button", { name: "Implementation Blueprint" }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("Used by 20:");
-  await expect(page.getByRole("tooltip")).toContainText("and 14 more");
-  await version(page).focus();
-  await expect(page.getByRole("tooltip")).toContainText("Used by 18:");
+  await expect(page.getByRole("tooltip")).toContainText("Used by 20");
+  await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveCount(20);
+  await page.getByRole("tooltip").hover();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await version(page, "1.4.2").focus();
+  await expect(page.getByRole("tooltip")).toContainText("Used by 18");
 });
 
 test("a new template and a copy are born at 1.0.0, and the round setting stays", async ({ page }) => {
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
-  await expect(version(page).locator("option:checked", { hasText: "1.0.0 (latest)" })).toHaveCount(1);
+  await expect(version(page, "1.0.0")).toBeVisible();
   await page.getByLabel("Starts a round of work").click();
   await expect(page.getByLabel("Starts a round of work")).toBeChecked();
   await page.getByRole("button", { name: "Add template" }).click();
@@ -127,9 +129,9 @@ test("a published template can be required in the workflow, and a newer one repl
 test("a template whose name differs only in letter case replaces the one in the workflow", async ({ page }) => {
   await pick(page, "Implementation Blueprint");
   await page.getByRole("textbox", { name: "Name" }).fill("BLUEPRINT");
-  await page.getByRole("button", { name: /^Publish / }).click();
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
   await expect(page.getByRole("heading", { level: 2, name: "BLUEPRINT" })).toBeVisible();
-  const published = await version(page).inputValue();
+  const published = (await page.getByRole("button", { name: / latest$/ }).textContent())!.replace("latest", "").trim();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
   await page.locator(".react-flow").first().getByLabel("Transition To Do to In Progress", { exact: true }).focus();
   await page.keyboard.press("Enter");
@@ -172,7 +174,7 @@ test("leaving a draft asks first, and Keep editing or Escape keeps every word", 
   const menu = page.getByRole("navigation", { name: "Main" });
   const leaving = [
     () => pick(page, "Implementation Blueprint"),
-    () => version(page).selectOption("1.0.0"),
+    () => version(page, "1.0.0").click(),
     () => page.getByRole("button", { name: "Add template" }).click(),
     () => page.getByRole("button", { name: "Copy as new template" }).click(),
     () => menu.getByRole("link", { name: "Workflow" }).click(),
@@ -256,5 +258,5 @@ test("a used template lists many users, and moves them to the replacement", asyn
   await whole.getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Workflow Request 1.1.0" });
   await whole.getByRole("button", { name: "Delete template" }).click();
   await library(page).getByRole("button", { name: /^Workflow Request/ }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("Used by 2:");
+  await expect(page.getByRole("tooltip")).toContainText("Used by 2");
 });

@@ -75,13 +75,18 @@ test("each Execution Type has its own default actor, it is saved, and removing t
   await expect(type("Operation")).toHaveValue("gpt");
 });
 
-test("drift is visible on the project and activation settles it", async ({ page }) => {
+test("a column that is gone is warned, opens its State and activation settles it", async ({ page }) => {
   await page.goto("/#/workflow/gpt-claude");
   const drift = page.getByRole("region", { name: "Connector drift" });
-  await expect(drift).toContainText("this workflow cannot move cards");
+  await expect(drift).toContainText("The column linked to Validation no longer exists in Taiga");
+  await expect(drift).toContainText("In Progress is linked to the column Doing");
   await expectAccessible(page);
-  await drift.getByRole("link", { name: "Review versions" }).click();
-  await page.getByRole("button", { name: /^Publish / }).click();
+  await drift.getByRole("link", { name: "Fix Validation" }).click();
+  const column = page.getByRole("region", { name: "Inspector" }).getByRole("combobox", { name: /^Status in Taiga/ });
+  await expect(column).toHaveAttribute("aria-invalid", "true");
+  await column.selectOption({ label: "QA" });
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
   await page.getByRole("combobox", { name: "In force" }).selectOption({ index: 0 });
   const plan = page.getByRole("dialog");
   await expect(plan).toContainText('Rename status "QA" to "Validation"');

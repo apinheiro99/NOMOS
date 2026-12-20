@@ -100,6 +100,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .banner { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--c-warn); border-radius: var(--radius); background: var(--c-surface); }
 .banner svg { flex: none; color: var(--c-warn); }
 .banner > div { margin-right: auto; }
+.banner.quiet { padding-block: var(--s-2); border-color: var(--c-border); }
 .skeleton { display: grid; gap: var(--s-3); }
 .skeleton span { height: 18px; border-radius: var(--radius-s); background: var(--c-elevated); animation: pulse 1.4s ease-in-out infinite; }
 .skeleton span:nth-child(2) { width: 80%; }
@@ -152,7 +153,10 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .note-soon { color: var(--c-soon-text); }
 .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
 .diff .new { background: var(--c-added); } .diff .gone { background: var(--c-removed); }
-.editor:not(.listing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.editor:not(.listing) { grid-template-rows: auto minmax(0, 1fr) auto; }
+.history { display: flex; align-items: center; gap: var(--s-1); }
+.flowbar .tabs { gap: 0; }
+.flowbar .versionbar .level { max-width: 110px; }
 .editor.listing { grid-template-rows: none; height: auto; align-content: start; }
 .flowbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .versionbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
@@ -186,12 +190,17 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .names button:hover, .names button[aria-current] { background: var(--c-accent-soft); }
 .library-head > input.library-name { flex: 1; width: auto; min-width: 0; border-color: transparent; background: none; font-size: var(--text-l); font-weight: 700; text-overflow: ellipsis; }
 .library-head > input.library-name:hover, .library-head > input.library-name:focus { border-color: var(--c-control); }
-.library-head > select { width: auto; flex: none; max-width: 132px; }
+.library-head > select, .library-head .strip > select { width: auto; flex: none; max-width: 132px; }
+.library-head .strip { flex: none; flex-wrap: nowrap; gap: var(--s-1); }
 .library-head > .icon-button { min-width: 36px; }
 .library-head > .button { flex: none; white-space: nowrap; }
-.tip { position: fixed; z-index: 30; max-width: 320px; padding: var(--s-2) var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); font-size: var(--text-s); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
+.anchor { display: contents; }
+.users-popover { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); font-size: var(--text-s); text-align: left; overflow-wrap: anywhere; }
+.users-popover ul { min-height: 0; overflow-y: auto; }
+.menu { position-area: bottom span-left; position-try-fallbacks: flip-block; inset: auto; margin: var(--s-1) 0 0; padding: var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); color: var(--c-text); }
+.menu:popover-open { display: grid; justify-items: start; gap: var(--s-3); }
 .by-type { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-5); padding-block: var(--s-2); }
-.by-type h2 { font-size: var(--text-m); margin-right: auto; }
+.by-type h2 { font-size: var(--text-m); }
 .by-type label { display: flex; align-items: center; gap: var(--s-2); }
 .by-type select { width: auto; max-width: 190px; }
 /* A narrow window: the header and the publish controls still hold one row each. */
@@ -200,7 +209,8 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
   .library-editor .row, .library-head { gap: var(--s-2); }
   .library-editor .button:not(.icon-button) { padding-inline: var(--s-2); }
   .library-editor .row .level { max-width: 128px; }
-  .library-head > select { max-width: 124px; }
+  .library-head .badge { display: none; }
+  .library-head .strip .button { padding-inline: var(--s-1); }
   .library-head > select[aria-label="Compare with"] { width: 92px; }
 }
 @media (max-width: 820px) {
@@ -218,3 +228,13 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .live .cm-selectionBackground, .live .cm-focused .cm-selectionBackground { background: var(--c-selection) !important; }
 div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-space: pre-wrap; }
 .live .cm-announced { position: fixed; top: -10000px; }
+
+/* Drop-down lists: a limited height with its own scroll, however many options. Browsers without it keep their own list, which scrolls by itself. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { align-items: center; gap: var(--s-2); white-space: nowrap; overflow: hidden; }
+  ::picker(select) { max-height: min(320px, 50vh); overflow-y: auto; padding: var(--s-1); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); color: var(--c-text); }
+  option { min-height: 0; padding: 6px var(--s-2); border-radius: 4px; white-space: nowrap; }
+  option:checked, option:hover, option:focus-visible { background: var(--c-accent-soft); }
+  option::checkmark { display: none; }
+}

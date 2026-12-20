@@ -5,7 +5,7 @@ import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, us
 import { ActivationDialog } from "../components/activation.tsx";
 import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Panel, messageOf } from "../components/ui.tsx";
+import { DeleteButton, Field, Panel, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { navigate } from "../router.ts";
 
@@ -87,7 +87,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   return (
     <div className="versionbar">
       <VersionStrip versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />
-      <PublishBar latest={latest} suggested={suggested} disabled={busy || !saved} onPublish={(r) => void publish(r)} />
+      <PublishBar latest={latest} suggested={suggested} disabled={busy || !saved} onPublish={(r) => void publish(r)} menu={
       <select className="level" aria-label="Clone from another project" value="" disabled={busy || !saved || !statuses || !storyStatuses} onChange={(e) => {
         const [i, n] = e.target.value.split(":").map(Number);
         const source = theirs[i].versions.find((v) => v.number === n)!;
@@ -97,11 +97,12 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
         <option value="" disabled>Clone from…</option>
         {theirs.map(({ project: p, versions }, i) => <optgroup key={p.id} label={p.name}>{versions.map((v) => <option key={v.number} value={`${i}:${v.number}`}>{p.name} v{v.release}</option>)}</optgroup>)}
       </select>
+      } />
       <label>In force<select className="level" value={inForce?.number ?? ""} onChange={(e) => setChoosing(list.find((v) => v.number === Number(e.target.value))!)}>
         {!inForce && <option value="" disabled>None</option>}
         {list.map((v) => <option key={v.number} value={v.number}>v{v.release}</option>)}
       </select></label>
-      {shown && <Button weight="destructive" disabled={busy || !saved || kept !== null} title={kept ?? `Delete v${shown.release}`} aria-label={`Delete v${shown.release}`} onClick={() => setDeleting(shown)}>Delete</Button>}
+      {shown && <DeleteButton label={`Delete v${shown.release}`} title={kept ?? `Delete v${shown.release}`} disabled={busy || !saved || kept !== null} onClick={() => setDeleting(shown)} />}
       {deleting && (
         <ConfirmDialog title={`Delete ${versionName(project, deleting.release)}?`} action="Delete version" onConfirm={() => void remove(deleting)} onClose={() => setDeleting(null)}>
           <p>This version will be deleted. The audit history stays.</p>

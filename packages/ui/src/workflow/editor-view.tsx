@@ -13,6 +13,7 @@ import { DraftSaver, type SaveStatus } from "./draft-saver.ts";
 import { editorReducer, freeSpot, startHistory, touches, type Edit } from "./editor.ts";
 import { Inspector } from "./inspector.tsx";
 import { Palette, PaletteSide, droppedTool, type Placeable, type Soon } from "./palette.tsx";
+import { usePickedState } from "./pick-state.ts";
 import { PlannedBoard } from "./planned-board.tsx";
 import { SimulationPanel } from "./simulation-panel.tsx";
 import { Compare, FLOWS, VersionBar, releaseOf, versionName } from "./version-bar.tsx";
@@ -157,14 +158,22 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     onFlow(document.states.find((s) => s.id === stateId)?.itemType ?? "task");
     setSelection(target);
   };
+  usePickedState((id) => show({ type: "state", id }));
   const errors = problems.filter((p) => p.severity === "error").length;
   return (
     <div className={`editor ${flow === "versions" ? "listing" : ""} ${flow === "epic" || flow === "issue" ? "no-drawer" : ""}`}>
-      <div className="toolbar">
-        <p className="row"><strong>{versionName(project, releaseOf(save.version, versions))}</strong><SaveState status={save.status} /></p>
-        <Button weight="tertiary" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" />Undo</Button>
-        <Button weight="tertiary" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" />Redo</Button>
-        <Button onClick={() => setTab("simulation")}>Simulate</Button>
+      <div className="stack">
+      <div className="flowbar">
+        <Tabs label="Flows" panel={undefined} current={flow} onChange={(f) => { onFlow(f); setSelection(null); setHeld(null); }} tabs={FLOW_TABS} />
+        <div className="history">
+          <Button className="icon-button" weight="tertiary" aria-label="Undo" title="Undo" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" /></Button>
+          <Button className="icon-button" weight="tertiary" aria-label="Redo" title="Redo" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" /></Button>
+          <Button weight="tertiary" onClick={() => setTab("simulation")}>Simulate</Button>
+          <SaveState status={save.status} />
+          <span className="sr-only">{versionName(project, releaseOf(save.version, versions))}</span>
+        </div>
+        <VersionBar project={project} current={save.version} document={document} saved={save.status === "saved"} onOpen={onOpen} />
+      </div>
         {statuses.isError && (
           <div className="banner" role="alert">
             <Icon name="warning" />
@@ -179,11 +188,6 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
             <Button weight="destructive" onClick={onReload}>Discard mine and reload</Button>
           </div>
         )}
-      </div>
-
-      <div className="flowbar">
-        <Tabs label="Flows" panel={undefined} current={flow} onChange={(f) => { onFlow(f); setSelection(null); setHeld(null); }} tabs={FLOW_TABS} />
-        <VersionBar project={project} current={save.version} document={document} saved={save.status === "saved"} onOpen={onOpen} />
       </div>
 
       {flow === "versions" ? <Compare project={project} current={save.version} document={document} /> : flow === "epic" || flow === "issue" ? (

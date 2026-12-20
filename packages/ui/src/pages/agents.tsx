@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "rea
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Loaded, Panel, When, issueOf, messageOf } from "../components/ui.tsx";
+import { Button, Field, Loaded, Panel, When, issueOf, messageOf, DeleteButton } from "../components/ui.tsx";
 
 /** The MCP token of each agent: created here, shown once, revoked here. */
 export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemStatus["connector"]; onTokenDialog?: (open: boolean) => void }) {
@@ -76,7 +76,7 @@ function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => voi
         {(save.isError || remove.isError) && <p role="alert">{messageOf(save.error ?? remove.error)}</p>}
         <footer>
           <Button onClick={onClose}>Cancel</Button>
-          {agent.account && <Button weight="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove</Button>}
+          {agent.account && <DeleteButton label="Remove" disabled={remove.isPending} onClick={() => remove.mutate()} />}
           <Button type="submit" weight="primary" disabled={save.isPending}>Save</Button>
         </footer>
       </form>

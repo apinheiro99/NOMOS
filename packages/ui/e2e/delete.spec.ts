@@ -3,7 +3,7 @@ import { expect, expectAccessible, test } from "./support.ts";
 test("the version in force cannot be deleted and says why; another one is deleted after asking", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
-  await page.getByRole("button", { name: /^Publish / }).click();
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
   const remove = page.getByRole("button", { name: /^Delete v/ });
   await expect(remove).toBeEnabled();
   const name = (await remove.getAttribute("aria-label"))!.replace("Delete ", "");
@@ -28,7 +28,7 @@ test("mock: with days set, a deleted template waits in Config and Restore brings
   await page.getByRole("dialog").getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Story description 1.0.0" });
   await page.getByRole("dialog").getByRole("button", { name: "Delete template" }).click();
   await menu.getByRole("link", { name: "Workflow" }).click();
-  await page.getByRole("button", { name: /^Publish / }).click();
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
   await page.getByRole("button", { name: /^Delete v/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete version" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();

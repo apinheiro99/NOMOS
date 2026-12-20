@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useId, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
+import { Icon } from "./icons.tsx";
 import { ApiError } from "../api/nomos-api.ts";
 
 type Weight = "primary" | "secondary" | "tertiary" | "destructive";
@@ -8,8 +9,13 @@ export const Button = ({ weight = "secondary", className = "", ...props }: Butto
   <button type="button" className={`button ${weight} ${className}`} {...props} />
 );
 
-export const LinkButton = ({ weight = "secondary", href, children }: { weight?: Weight; href: string; children: ReactNode }) => (
-  <a className={`button ${weight}`} href={href}>{children}</a>
+/** Every delete and remove in NOMOS looks like this. */
+export const DeleteButton = ({ label, title = label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) => (
+  <Button weight="destructive" className="icon-button" aria-label={label} title={title} {...props}><Icon name="trash" /></Button>
+);
+
+export const LinkButton = ({ weight = "secondary", href, onClick, children }: { weight?: Weight; href: string; onClick?: () => void; children: ReactNode }) => (
+  <a className={`button ${weight}`} href={href} onClick={onClick}>{children}</a>
 );
 
 export function Panel({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {

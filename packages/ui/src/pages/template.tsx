@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { Button, Field, Loaded, Panel, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const LISTS = {
@@ -80,7 +80,7 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
             <input aria-label={`Name ${i + 1}`} maxLength={60} value={item.name} onChange={(e) => change(item.id, { name: e.target.value })} />
             <input type="color" aria-label={`Color of ${item.name || i + 1}`} value={item.color} onChange={(e) => change(item.id, { color: e.target.value })} />
             {item.closed !== undefined && <label className="check"><input type="checkbox" checked={item.closed} onChange={(e) => change(item.id, { closed: e.target.checked })} />Closed<span className="sr-only"> {item.name}</span></label>}
-            <Button weight="tertiary" aria-label={`Remove ${item.name || i + 1}`} disabled={items.length === 1} onClick={() => put(items.filter((x) => x.id !== item.id))}>Remove</Button>
+            <DeleteButton label={`Remove ${item.name || i + 1}`} disabled={items.length === 1} onClick={() => put(items.filter((x) => x.id !== item.id))} />
           </li>
         ))}
       </ul>

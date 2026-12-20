@@ -49,7 +49,6 @@ test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everyth
   };
   await connect("To Do", "In Progress");
   await connect("In Progress", "Done");
-  await connect("Done", "In Progress");
 
   await page.getByRole("tab", { name: /Problems/ }).click();
   await expect(page.getByText("No problems.")).toBeVisible();
@@ -60,6 +59,9 @@ test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everyth
   const middle = { x: (a!.x + a!.width / 2 + b!.x + b!.width / 2) / 2 - area!.x, y: (a!.y + a!.height / 2 + b!.y + b!.height / 2) / 2 - area!.y };
   await (await rule(page, "Require", "Require Assignee")).dragTo(canvas(page), { targetPosition: middle });
   await expect(inspector(page).getByRole("button", { name: "Remove Require Assignee" })).toBeVisible();
+
+  // The way back comes last: its line runs close to the one the pill is dropped on.
+  await connect("Done", "In Progress");
 
   await page.getByRole("button", { name: "Simulate" }).click();
   await page.getByRole("button", { name: "Run simulation" }).click();
@@ -94,6 +96,8 @@ test("journey with the keyboard alone", async ({ page }) => {
   await press("+ Transition"); // Done → To Do, the first choice
   await expect(transition(page, "Done", "To Do")).toBeAttached();
 
+  // A list opens with the arrow, moves with the arrow and takes the choice with Enter.
+  const choose = async () => { for (const key of ["ArrowDown", "ArrowDown", "Enter"]) await page.keyboard.press(key); };
   const select = async (name: string) => {
     await state(page, name).focus();
     await page.keyboard.press("Enter");
@@ -101,7 +105,7 @@ test("journey with the keyboard alone", async ({ page }) => {
   };
   await select("In Progress");
   await inspector(page).getByLabel("Connect to").focus();
-  await page.keyboard.press("ArrowDown");
+  await choose();
   await press("+ Transition");
   await expect(transition(page, "In Progress", "Done")).toBeAttached();
   await select("To Do");
@@ -118,7 +122,7 @@ test("journey with the keyboard alone", async ({ page }) => {
   await press("Run simulation");
   await expect(result(page)).toContainText("DENY");
   await page.getByRole("combobox", { name: "Owner", exact: true }).focus();
-  await page.keyboard.press("ArrowDown");
+  await choose();
   await press("Run simulation");
   await expect(result(page)).toContainText("ALLOW");
 
@@ -218,6 +222,7 @@ test("publishing numbers the version, and the next change starts a draft that ca
 
 test("the number can be typed by hand, never lower than the latest", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
+  await page.getByRole("button", { name: "Publish options" }).click();
   await page.getByRole("checkbox", { name: "Type the number" }).check();
   await page.getByRole("textbox", { name: "Version number" }).fill("1.1.0");
   await expect(page.getByText("Use a number above 1.1.0")).toBeVisible();
@@ -225,7 +230,7 @@ test("the number can be typed by hand, never lower than the latest", async ({ pa
   await page.getByRole("textbox", { name: "Version number" }).fill("3.0.0");
   await page.getByRole("button", { name: "Publish 3.0.0" }).click();
   await expect(page.getByText("GPT-only delivery v3.0.0", { exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "All versions" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(2);
 });
 
 test("the version in force is chosen after seeing the plan, and only three versions are buttons", async ({ page }) => {
@@ -243,7 +248,7 @@ test("the version in force is chosen after seeing the plan, and only three versi
   await dialog.getByRole("button", { name: "Put in force" }).click();
   await expect(inForce).toHaveValue("1");
   for (const next of ["1.0.1", "1.0.2", "1.0.3"]) await page.getByRole("button", { name: `Publish ${next}` }).click();
-  await expect(page.getByRole("combobox", { name: "All versions" }).locator("option")).toHaveCount(5);
+  await expect(page.getByRole("combobox", { name: "Older versions" }).locator("option")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^1\.0\.0/ })).toHaveCount(0);
 });
 
@@ -259,6 +264,7 @@ test("compare says what changed in each flow", async ({ page }) => {
 
 test("a workflow is cloned from a version of another project", async ({ page }) => {
   await openEmpty(page);
+  await page.getByRole("button", { name: "Publish options" }).click();
   await page.getByRole("combobox", { name: "Clone from another project" }).selectOption({ label: "GPT-only delivery v1.1.0" });
   await expect(page.getByText("Empty project v1.0.0", { exact: true })).toBeVisible();
   await expect(state(page, "Validation")).toBeVisible();

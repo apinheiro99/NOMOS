@@ -134,11 +134,12 @@ export const seed = (): ProjectData[] => {
     },
     {
       project: project("gpt-claude", "GPT + Claude delivery", 1),
-      statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)),
+      // Changed in Taiga: the column of Validation is gone and a new one, QA, appeared; the one of In Progress got a new name.
+      statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, id: "qa", name: "QA" } : s.name === "In Progress" ? { ...s, name: "Doing" } : s)),
       storyStatuses: [],
       versions: [version(2, "draft", gptClaude, 10), version(1, "active", gptClaude, 5)],
       directory: directory(["GPT", "Claude"]), audit: [],
-      drift: { detectedAt: at(10, 20), differences: ['Status "Validation" was renamed to "QA" in Taiga.'] },
+      drift: { detectedAt: at(10, 20), differences: ['The column linked to Validation no longer exists in Taiga.'] },
     },
     { project: project("empty", "Empty project", null), statuses: [], storyStatuses: [], versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
   ];
