@@ -213,3 +213,14 @@ test("a saved workflow keeps the reference it names: not the twin of its content
   assert.deepEqual([kept.templateId, kept.version, kept.name, kept.sections, kept.fieldRules], [first.templateId, first.version, undefined, undefined, undefined]);
   assert.equal(saved.document.artifacts[0].name, first.name);
 }));
+
+test("replacing a used version points the workflow at the chosen id, never at a template alike", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.projects.create({ name: "P", start: "template" }, "k", "test");
+  const first = (await artifactsOf(pool))[0] as { id: string; templateId: string; version: string };
+  await twin(pool, first.templateId, first.version, "aaa-twin");
+  await twin(pool, first.templateId, first.version, "zzz-chosen");
+  await use.templates.remove(first.templateId, first.version, { id: "zzz-chosen", version: first.version });
+  const after = (await artifactsOf(pool))[0];
+  assert.deepEqual([after.id, after.templateId, after.version, after.name, after.sections], [first.id, "zzz-chosen", first.version, undefined, undefined]);
+}));
