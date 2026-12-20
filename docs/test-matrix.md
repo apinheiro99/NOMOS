@@ -19,6 +19,7 @@ What is proved about each configuration of a workflow, and where. "Staging" runs
 | New project from an existing Taiga project | staging | server (`connector-project-taken`) |
 | New project from the template | staging | server |
 | Publish and put in force | staging (UI and MCP) | agent without `administrator`: staging |
+| Brand new installation (first-run guide) | staging | n/a |
 | Draft, rename, delete draft | staging (MCP) | staging (`permission-denied`, `version-used`) |
 | Save actors | staging | staging |
 
@@ -70,3 +71,7 @@ Story transitions: none end to end.
 - A workflow other than the default one (States, Transitions or rules drawn by the test), and rules changed between versions.
 - Stories, promotion of a Story, the owner deciding in Human Decision, notifications, webhooks from Taiga, Audit settlement of an unknown result.
 - "Assignee only" does not exist yet.
+
+## Running it
+
+In CI the job "Staging E2E" runs `npm run test:staging`. The same command runs against any disposable stack: a NOMOS server, the Taiga of `deploy/prod/compose.test-taiga.yaml` on its network, and the variables `NOMOS_STAGING_URL`, `NOMOS_EXPECTED_BUILD` and `NOMOS_E2E_PROJECT`. It changes the template and creates agents and projects: never point it at a real installation.
