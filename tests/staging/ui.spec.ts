@@ -1,4 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+// The draft of a new project becomes version 1.0.0 and is put in force.
+async function publishAndActivate(page: Page) {
+  await page.getByRole("button", { name: "Publish 1.0.0" }).click();
+  await page.getByRole("combobox", { name: "In force" }).selectOption({ label: "v1.0.0" });
+  const plan = page.getByRole("dialog");
+  await plan.getByRole("button", { name: "Put in force" }).click();
+  await expect(plan).toHaveCount(0);
+}
 
 test("the UI opens, the menu navigates and the version is the one of this pipeline", async ({ page }) => {
   await page.goto("/");
@@ -38,11 +47,9 @@ test.describe("with a real Taiga", () => {
     await dialog.getByLabel("Connector project").selectOption({ label: name });
     await dialog.getByRole("button", { name: "Create project" }).click();
 
-    await expect(page.getByText("Draft v1")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish 1.0.0" })).toBeVisible();
     for (const status of ["New", "In progress", "Ready for test", "Closed", "Needs Info"]) await expect(page.getByRole("group", { name: status }).or(page.getByText(status, { exact: true })).first()).toBeVisible();
-    await page.getByRole("button", { name: "Activate", exact: true }).click();
-    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
-    await expect(page.getByText("Active v1")).toBeVisible();
+    await publishAndActivate(page);
     // The second page was never touched: it follows by itself.
     await expect(watcher.getByRole("listitem").filter({ hasText: name }).getByText("v1 active")).toBeVisible({ timeout: 20_000 });
     await watcher.close();
@@ -55,10 +62,8 @@ test.describe("with a real Taiga", () => {
     await page.getByRole("button", { name: "+ Project" }).first().click();
     await dialog.getByLabel("Name").fill(`${name} born`);
     await dialog.getByRole("button", { name: "Create project" }).click();
-    await expect(page.getByText("Draft v1")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "Publish 1.0.0" })).toBeVisible({ timeout: 60_000 });
     for (const status of ["To Do", "Request", "Validation", "Human Decision", "Cancelled"]) await expect(page.getByLabel(`State ${status}`, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Activate", exact: true }).click();
-    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
-    await expect(page.getByText("Active v1")).toBeVisible();
+    await publishAndActivate(page);
   });
 });
