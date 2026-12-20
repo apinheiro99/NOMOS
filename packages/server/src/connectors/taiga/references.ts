@@ -2,8 +2,7 @@ import type { TaigaClient } from "./client.js";
 import { IDENTITY, IdentityIntegrityError, UUID_RE, uuidAttributeId, type IdentityKind } from "./identity.js";
 
 // Canonical references inside governed artifacts. Agents write `Task #874`; the MCP persists `Task <uuid> (#874)`.
-// This is the ONLY place that recognises, resolves and rewrites typed references, and `renderGovernedArtifact` is the ONLY way a governed
-// artifact is rendered for persistence (the three writers: transition, request_create, request_answer). Untyped `#123` is never interpreted.
+// This is the ONLY place that recognises, resolves and rewrites typed references. Untyped `#123` is never interpreted.
 
 const WORD: Record<IdentityKind, string> = { task: "Task", issue: "Issue", userstory: "Story", epic: "Epic" };
 // Natural variants (any case, plural, "User Story") -> kind. Output is always the singular canonical word.
