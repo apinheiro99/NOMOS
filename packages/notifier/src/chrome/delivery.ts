@@ -7,7 +7,6 @@ const COOLDOWN_MS = 60_000;
 /** After a failed send, do not retype in the chat for this long. A busy GPT or a person typing is not a failure. */
 const FAIL_BACKOFF_MS = 90_000;
 const TRANSIENT = ["gpt_busy", "composer_not_empty"];
-const DRAIN = " Read all your pending NOMOS notifications and mark as read the ones you handled.";
 
 /** Everything that must survive a restart of the service worker. No token here. */
 export type State = {
@@ -50,7 +49,7 @@ export async function poll({ load, save, inbox, tab, run, now = Date.now }: Deli
       if (now() - lastFailAt < FAIL_BACKOFF_MS) throw new Error("waiting: the last send failed");
       const current = await tab(route.tabId);
       if (!sameConversation(route.conversationPath, current.url)) throw new Error("the tab left the conversation: register it again");
-      const result = await run(route.tabId, text + DRAIN);
+      const result = await run(route.tabId, text);
       if (!result.success) {
         if (!TRANSIENT.includes(result.reason ?? "")) lastFailAt = now();
         throw new Error(`not sent: ${result.reason}`);

@@ -30,7 +30,7 @@ test("one wake for all pending pointers, and a restarted worker does not repeat 
   await round();
   await round(); // every round rebuilds everything from storage, like a restarted service worker
   assert.equal(world.sent.length, 1);
-  assert.match(world.sent[0], /#5 .*all your pending/);
+  assert.match(world.sent[0], /waiting for you.*mark them read/);
   world.clock += 6 * 60_000;
   await round();
   assert.equal(world.sent.length, 2);
