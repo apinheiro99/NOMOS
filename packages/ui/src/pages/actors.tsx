@@ -3,7 +3,7 @@ import { Actor, ExecutionType, ItemType, Permission, type ActorDirectory, type P
 import { useState, type FormEvent } from "react";
 import { keys, useActors, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
-import { Dialog } from "../components/dialog.tsx";
+import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
@@ -117,15 +117,9 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
       </Panel>
       {editing && <ActorDialog actor={editing} saving={save.isPending} onSave={put} onClose={() => setEditing(null)} />}
       {removing && (
-        <Dialog title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <div className="body">
-            <p>They stop being a default actor. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
-            <footer>
-              <Button autoFocus onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button weight="destructive" disabled={save.isPending} onClick={() => remove(removing.id)}>Remove actor</Button>
-            </footer>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending} onConfirm={() => remove(removing.id)} onClose={() => setRemoving(null)}>
+          <p>They stop being a default actor. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
+        </ConfirmDialog>
       )}
     </>
   );

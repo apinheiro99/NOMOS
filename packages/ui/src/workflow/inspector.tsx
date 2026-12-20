@@ -1,7 +1,7 @@
+import { PillCard } from "../components/rules.tsx";
 import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { newId } from "../new-id.ts";
-import { useState, type ReactNode } from "react";
-import { Icon } from "../components/icons.tsx";
+import { useState } from "react";
 import { Button, Field } from "../components/ui.tsx";
 import { useLibrary } from "../api/context.ts";
 import type { Edit } from "./editor.ts";
@@ -225,10 +225,3 @@ function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "documen
     </>
   );
 }
-
-const PillCard = ({ kind, name, onRemove, children }: { kind: "guard" | "effect" | "git"; name: string; onRemove: () => void; children?: ReactNode }) => (
-  <div className={`pill-card stack ${kind}`}>
-    <div className="row spread"><strong className="row"><Icon name={kind === "git" ? "versions" : kind} />{name}</strong><Button weight="tertiary" aria-label={`Remove ${name}`} onClick={onRemove}>Remove</Button></div>
-    {children}
-  </div>
-);

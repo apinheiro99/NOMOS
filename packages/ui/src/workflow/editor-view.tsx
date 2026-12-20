@@ -1,8 +1,9 @@
 import { validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { useApi, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
-import { Dialog } from "../components/dialog.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
 import { Icon } from "../components/icons.tsx";
+import { HeldBanner } from "../components/rules.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
@@ -143,11 +144,6 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   };
   const addPillToSelected = (pill: Placeable) => { if (selected?.type === "transition") place(pill, selected.id); else setHeld(pill); };
   useEffect(() => { if (held && selected?.type === "transition") { place(held, selected.id); setHeld(null); } });
-  useEffect(() => {
-    const cancel = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setHeld(null); };
-    addEventListener("keydown", cancel);
-    return () => removeEventListener("keydown", cancel);
-  }, []);
   // Planned rules are only shown: the canvas counts them, the document never holds them.
   const marks = (transitionId: string, guard: boolean) => planned.filter((p) => p.transitionId === transitionId && guard === (p.item.slot === "guard")).map((p) => ({ id: p.key, pill: p.item.name, version: 1, params: {} }));
   const drawn = { ...visible, transitions: visible.transitions.map((t) => ({ ...t, guards: [...t.guards, ...marks(t.id, true)], effects: [...t.effects, ...marks(t.id, false)] })) };
@@ -198,13 +194,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         <Palette capabilities={project.capabilities} stories={flow === "story"} onAddState={() => addState(freeSpot(visible))} onAddPill={addPillToSelected} />
         </PaletteSide>
         <div className="stage">
-        {held && (
-          <div className={`held ${held.kind}`} role="status">
-            <Icon name={held.kind === "git" ? "versions" : held.kind} />
-            <span>Click a Transition to add <strong>{held.name}</strong></span>
-            <button type="button" className="held-close" aria-label="Cancel" title="Cancel (Esc)" onClick={() => setHeld(null)}>×</button>
-          </div>
-        )}
+        {held && <HeldBanner kind={held.kind} name={held.name} onCancel={() => setHeld(null)} />}
         <WorkflowCanvas key={flow}
           document={drawn} selected={selected} broken={broken} onSelect={setSelection} onMove={(moves) => edit({ type: "move-states", moves })} onConnect={connect} onDelete={requestDelete}
           onDropTool={(data, at, transitionId) => {
@@ -237,24 +227,20 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
       </>}
 
       {deleting && (
-        <Dialog title={`Delete ${document.states.find((s) => s.id === deleting)?.name}?`} onClose={() => setDeleting(null)}>
+        <ConfirmDialog title={`Delete ${document.states.find((s) => s.id === deleting)?.name}?`} action="Delete State" onConfirm={() => { edit({ type: "remove-state", id: deleting }); setDeleting(null); }} onClose={() => setDeleting(null)}>
           <DeletePreview names={document.transitions.filter((t) => touches(t, deleting)).map((t) => `${document.states.find((s) => s.id === t.from)?.name} → ${document.states.find((s) => s.id === t.to)?.name}`)} />
-          <footer>
-            <Button autoFocus onClick={() => setDeleting(null)}>Cancel</Button>
-            <Button weight="destructive" onClick={() => { edit({ type: "remove-state", id: deleting }); setDeleting(null); }}>Delete State</Button>
-          </footer>
-        </Dialog>
+        </ConfirmDialog>
       )}
     </div>
   );
 }
 
 const DeletePreview = ({ names }: { names: string[] }) => (
-  <div className="body">
+  <>
     <p>{names.length === 0 ? "Nothing else is affected." : "These Transitions go with it, with their Guards and Effects:"}</p>
     {names.length > 0 && <ul className="list">{names.map((n) => <li key={n}>{n}</li>)}</ul>}
     <p className="muted">You can undo this.</p>
-  </div>
+  </>
 );
 
 function Tabs<T extends string>({ label, panel, current, onChange, tabs }: { label: string; panel: string | undefined; current: T; onChange: (tab: T) => void; tabs: Record<T, string> }) {
