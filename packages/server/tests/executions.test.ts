@@ -1029,3 +1029,19 @@ test("transition matrix: from every State of a Task the engine offers exactly th
   }
   assert.equal(state.writes, 0);
 }));
+
+test("a deleted Story column refuses the Story promotion: nothing is written in the Connector or the journal", needsDatabase, () => withDatabase(async (pool) => {
+  const { state, tables, patches, moveStory, storyIs } = await withStory(pool);
+  const columns = tables["userstory-statuses"];
+  columns.find((s) => s.name === "Ready")!.name = "Waiting"; // only the name differs: no block
+  const at = columns.findIndex((s) => s.name === "In Progress");
+  const [gone] = columns.splice(at, 1);
+  const refused = await moveStory("In Progress", "g1");
+  assert.equal(refused.decision, "DENY");
+  assert.match(refused.reason, /column linked to In Progress no longer exists/);
+  assert.deepEqual([state.writes, patches.length, storyIs()], [0, 0, "Waiting"]);
+  assert.equal((await pool.query("SELECT 1 FROM transition_executions WHERE status <> 'FAILED'")).rowCount, 0);
+  columns.splice(at, 0, gone);
+  assert.equal((await moveStory("In Progress", "g2")).decision, "ALLOW");
+  assert.equal(storyIs(), "In Progress");
+}));
