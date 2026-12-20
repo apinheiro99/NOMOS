@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { bump, bindStates, diffWorkflows, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
-import { keys, useApi, useProjects, useReleasedByProject, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ActivationDialog } from "../components/activation.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Field, Panel, messageOf } from "../components/ui.tsx";
+import { Button, Field, Panel, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { navigate } from "../router.ts";
 
@@ -39,6 +40,8 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   const storyStatuses = useStoryStatuses(project.id).data;
   const [choosing, setChoosing] = useState<WorkflowVersion | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<WorkflowVersion | null>(null);
+  const byDefault = useDefaultWorkflow().data;
   const publish = async (release: string, source?: WorkflowDocument) => {
     setBusy(true);
     let cloned: number | null = null;
@@ -61,6 +64,26 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   };
   const suggested = !list[0] ? "major" : diffWorkflows(list.find((v) => v.release === base)!.document, document).length === 0 ? "patch" : "minor";
   const inForce = list.find((v) => v.number === project.activeVersion);
+  const shown = list.find((v) => v.release === base);
+  const kept = !shown ? null
+    : shown.number === project.activeVersion ? "It is in force: put another version in force to delete it."
+    : byDefault?.projectId === project.id && byDefault.number === shown.number ? "It is the default for new projects: choose another default on the Template page to delete it."
+    : versions.length === 1 ? "It is the only version of the project." : null;
+  const remove = async (version: WorkflowVersion) => {
+    setDeleting(null);
+    setBusy(true);
+    try {
+      await api.workflows.deleteVersion(project.id, version.number);
+      await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      toast(`${versionName(project, version.release)} deleted`);
+      const left = versions.filter((v) => v.number !== version.number);
+      onOpen((left.find((v) => v.number === current.number) ?? left.find((v) => v.number === project.activeVersion) ?? left[0]).number);
+    } catch (error) {
+      toast(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="versionbar">
       <VersionStrip versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />
@@ -78,6 +101,13 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
         {!inForce && <option value="" disabled>None</option>}
         {list.map((v) => <option key={v.number} value={v.number}>v{v.release}</option>)}
       </select></label>
+      {shown && <Button weight="destructive" disabled={busy || !saved || kept !== null} onClick={() => setDeleting(shown)}>Delete v{shown.release}</Button>}
+      {kept && <span className="muted small">{kept}</span>}
+      {deleting && (
+        <ConfirmDialog title={`Delete ${versionName(project, deleting.release)}?`} action="Delete version" onConfirm={() => void remove(deleting)} onClose={() => setDeleting(null)}>
+          <p>This version will be deleted for good. The audit history stays, and projects created from it keep their copy.</p>
+        </ConfirmDialog>
+      )}
       {choosing && <ActivationDialog project={project} version={choosing.number} label={versionName(project, choosing.release)} onClose={() => setChoosing(null)} onActivated={() => onOpen(choosing.number)} />}
     </div>
   );

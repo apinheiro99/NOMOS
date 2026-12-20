@@ -120,6 +120,13 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         library.cards = CardTemplates.parse(cards);
         return library;
       }),
+      remove: (id, version) => answer(() => {
+        const kept = library.versions.filter((v) => v.id !== id || (version !== undefined && v.version !== version));
+        if (kept.length === library.versions.length) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        library.versions = kept;
+        if (!kept.some((v) => v.id === id)) for (const type of Object.keys(library.cards) as (keyof CardTemplates)[]) if (library.cards[type] === id) library.cards[type] = null;
+        return library;
+      }),
     },
     workflows: {
       publish: (projectId, number, release, revision) => answer(() => {
@@ -159,14 +166,15 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         record(p, { type: "configuration", summary: `Workflow v${number} renamed`, steps: [{ name: "Rename", outcome: "done", detail: version.name ?? "No name" }] });
         return version;
       }),
-      deleteDraft: (projectId, number) => answer(() => {
+      deleteVersion: (projectId, number) => answer(() => {
         const p = find(projectId);
         const version = findVersion(p, number);
-        if (version.status !== "draft") throw problem(409, "version-used", "This version cannot be deleted", "It is or was in force, so it stays in the history. Only drafts can be deleted.");
+        if (version.status === "active") throw problem(409, "version-in-force", "This version cannot be deleted", "It is in force. Put another version in force first.");
+        if (chosen?.projectId === projectId && chosen.number === number) throw problem(409, "version-default", "This version cannot be deleted", "It is the default for new projects. Choose another default first.");
         if (p.versions.length === 1) throw problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
         p.versions = p.versions.filter((v) => v !== version).map((v) => (v.basedOn === number ? { ...v, basedOn: null } : v));
         p.lastDeleted = Math.max(p.lastDeleted ?? 0, number);
-        record(p, { type: "configuration", summary: `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
+        record(p, { type: "configuration", summary: version.release ? `Workflow ${version.release} deleted` : `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
         return version;
       }),
     },

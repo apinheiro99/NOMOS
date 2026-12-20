@@ -76,8 +76,8 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(async () => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_rename_workflow", "Name a workflow version, in force or not. The workflow itself does not change.",
     { project_id, actor: acting, version, name: WorkflowName.shape.name.describe("null: no name") }, (a) => answer(async () => workflows.rename(a.project_id, a.version, { name: a.name }, (await me(a.project_id, a.actor, "administrator")).name)));
-  server.tool("nomos_delete_draft", "Delete a workflow draft for good. A version that is or was in force cannot be deleted.",
-    { project_id, actor: acting, version }, (a) => answer(async () => workflows.deleteDraft(a.project_id, a.version, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_delete_version", "Delete a workflow version for good, draft or published. The version in force and the default for new projects cannot be deleted.",
+    { project_id, actor: acting, version }, (a) => answer(async () => workflows.deleteVersion(a.project_id, a.version, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_publish_workflow", "Publish a draft as version X.Y.Z, higher than any before. It can never change after that; it is not in force until you activate it.",
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), release: z.string().describe("X.Y.Z") }, (a) => answer(async () => workflows.publish(a.project_id, a.version, a.release, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_activate_workflow", "Put a workflow version in force: a draft, a published one or one that was in force before. It can never change after that.",

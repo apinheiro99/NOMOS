@@ -42,7 +42,7 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
       else if (area === "workflow-versions" && action === "publish") json = await mock.workflows.publish(id, Number(number), (body as { release: string }).release, revision);
       else if (area === "workflow-versions" && action === "activate") json = await mock.activations.activate(id, { version: Number(number), revision }, key);
       else if (area === "workflow-versions" && !number) json = post ? await mock.workflows.createDraft(id, (body as { document: never }).document, (body as { basedOn: number }).basedOn) : await mock.workflows.versions(id);
-      else if (area === "workflow-versions" && request.method() === "DELETE") json = await mock.workflows.deleteDraft(id, Number(number));
+      else if (area === "workflow-versions" && request.method() === "DELETE") json = await mock.workflows.deleteVersion(id, Number(number));
       else if (area === "workflow-versions" && request.method() === "PATCH") json = await mock.workflows.rename(id, Number(number), (body as { name: string }).name);
       else if (area === "workflow-versions") json = await mock.workflows.saveDraft(id, Number(number), body as never, revision);
       else if (area === "actors") json = request.method() === "PUT" ? await mock.actors.save(id, { ...(body as object), revision } as never) : await mock.actors.get(id);

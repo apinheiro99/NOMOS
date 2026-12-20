@@ -23,11 +23,11 @@ export function createTemplates(pool: pg.Pool) {
     await client.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) VALUES ($1, $2, $3, $4, $5, $6)", [v.id, v.version, v.type, v.name, v.text, JSON.stringify(v.fieldRules)]);
   }
 
-  /** The library. The files that ship with NOMOS only fill an empty one. */
+  /** The library. The files that ship with NOMOS fill it once: what is deleted afterwards stays deleted. */
   async function library(): Promise<TemplateLibrary> {
-    if ((await pool.query("SELECT 1 FROM template_versions LIMIT 1")).rowCount === 0) {
+    if ((await pool.query("SELECT 1 FROM template_library_seed")).rowCount === 0) {
       await locked(async (client) => {
-        if ((await client.query("SELECT 1 FROM template_versions LIMIT 1")).rowCount !== 0) return;
+        if ((await client.query("INSERT INTO template_library_seed DEFAULT VALUES ON CONFLICT DO NOTHING")).rowCount === 0) return;
         const seed = seedLibrary();
         for (const v of seed.versions) {
           await insertVersion(client, v);
@@ -59,6 +59,19 @@ export function createTemplates(pool: pg.Pool) {
         if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
         if (latestVersions(rows).some((r) => r.id !== draft.id && r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
         await insertVersion(client, { ...draft, startsRound: false, fieldRules: sectionRules(draft.text, latest?.field_rules) });
+      });
+      return library();
+    },
+    /** Deletes the rows of one version, or of the whole template. Workflows keep the copy they took. */
+    async remove(id: string, version?: string): Promise<TemplateLibrary> {
+      await library();
+      await locked(async (client) => {
+        const { rowCount } = await client.query("DELETE FROM template_versions WHERE id = $1 AND ($2::text IS NULL OR version = $2)", [id, version ?? null]);
+        if (rowCount === 0) throw unknown();
+        if ((await client.query("SELECT 1 FROM template_versions WHERE id = $1 LIMIT 1", [id])).rowCount !== 0) return;
+        // The last version is gone, so the template is: nothing keeps pointing at it.
+        await client.query("DELETE FROM template_rounds WHERE id = $1", [id]);
+        await client.query("UPDATE card_templates SET template_id = NULL WHERE template_id = $1", [id]);
       });
       return library();
     },

@@ -42,6 +42,7 @@ export function createHttpApi(origin = ""): NomosApi {
       publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
       setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
+      remove: (id, version) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE" }),
     },
     workflows: {
       publish: (id, number, release, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}/publish`, { method: "POST", body: { release }, revision }),
@@ -52,7 +53,7 @@ export function createHttpApi(origin = ""): NomosApi {
       getDefault: () => call(DefaultWorkflow, "/default-workflow"),
       setDefault: (id, number) => call(DefaultWorkflow, `${of(id)}/workflow-versions/${number}/default`, { method: "PUT" }),
       clearDefault: () => call(DefaultWorkflow, "/default-workflow", { method: "DELETE" }),
-      deleteDraft: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
+      deleteVersion: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
     },
     actors: {
       get: (id) => call(ActorDirectory, `${of(id)}/actors`),

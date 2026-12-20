@@ -160,7 +160,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .versionbar .row { flex-wrap: wrap; }
 .flowbar > :last-child { margin-left: auto; }
 .panel select.level { width: auto; max-width: 260px; }
-.soon-field select, .soon-field select option { color: var(--c-soon-text); }
+.soon-field input, .soon-field select, .soon-field select option { color: var(--c-soon-text); }
 .soon-option { color: var(--c-soon-text); }
 @media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .library { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-4); align-items: stretch; height: max(420px, calc(100vh - 290px)); margin-bottom: var(--s-4); }

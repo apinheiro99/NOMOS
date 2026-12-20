@@ -94,9 +94,9 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const draft = await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id });
     assert.deepEqual([draft.number, draft.name], [3, "Delivery"]);
     await refused(gpt, "nomos_rename_workflow", { project_id: project.id, version: 2, name: "Mine" }, "permission-denied");
-    await refused(gpt, "nomos_delete_draft", { project_id: project.id, version: 3 }, "permission-denied");
-    await ok(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 3 });
-    await refused(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 2 }, "version-used");
+    await refused(gpt, "nomos_delete_version", { project_id: project.id, version: 3 }, "permission-denied");
+    await ok(claudeCall, "nomos_delete_version", { project_id: project.id, version: 3 });
+    await refused(claudeCall, "nomos_delete_version", { project_id: project.id, version: 2 }, "version-in-force");
     assert.equal((await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id })).number, 4);
   });
 

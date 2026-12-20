@@ -92,6 +92,9 @@ test("the API reads, publishes and chooses", needsDatabase, () => withDatabase(a
     assert.equal((await send("POST", "/templates", draft)).status, 409);
     assert.equal((await send("PUT", "/templates/task-description/starts-round", { startsRound: true })).status, 200);
     assert.equal((await send("PUT", "/card-templates", { epic: null, story: null, task: null, issue: null })).body.cards.task, null);
+    assert.equal((await send("DELETE", "/templates/task-description/versions/2.0.0")).status, 200);
+    assert.equal((await send("DELETE", "/templates/task-description")).status, 200);
+    assert.equal((await send("DELETE", "/templates/task-description")).status, 404);
   } finally {
     server.close();
   }
@@ -107,4 +110,30 @@ test("Task and Story cards follow a chosen description other than the one NOMOS 
   assert.deepEqual([story, task], ["our-story", "our-task"]);
   const sections = await restarted.templates.cardSections();
   assert.deepEqual([sections.story, sections.task], [["Need"], ["Change"]]);
+}));
+
+test("delete removes the rows: one version, or the whole template, which leaves its card type as None", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.publish(draft);
+  await use.templates.setStartsRound("task-description", { startsRound: true });
+  const count = async (table: string) => (await pool.query(`SELECT 1 FROM ${table} WHERE id = 'task-description'`)).rowCount;
+
+  const one = await use.templates.remove("task-description", "2.0.0");
+  assert.equal(one.versions.some((v) => v.version === "2.0.0" && v.id === "task-description"), false);
+  assert.equal(one.cards.task, "task-description");
+  await assert.rejects(use.templates.remove("task-description", "2.0.0"), { code: "template-not-found" });
+
+  const gone = await use.templates.remove("task-description");
+  assert.equal(gone.versions.some((v) => v.id === "task-description"), false);
+  assert.equal(gone.cards.task, null);
+  assert.deepEqual([await count("template_versions"), await count("template_rounds")], [0, 0]);
+  assert.equal((await use.templates.cardSections()).task, null);
+  await assert.rejects(use.templates.remove("task-description"), { code: "template-not-found" });
+}));
+
+test("an emptied library stays empty, also after a restart", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  for (const id of new Set((await use.templates.library()).versions.map((v) => v.id))) await use.templates.remove(id);
+  const { use: restarted } = await setup(pool);
+  assert.deepEqual(await restarted.templates.library(), { versions: [], cards: { epic: null, story: null, task: null, issue: null } });
 }));

@@ -28,6 +28,8 @@ export interface NomosApi {
     publish(draft: TemplateDraft): Promise<TemplateLibrary>;
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
     setCards(cards: CardTemplates): Promise<TemplateLibrary>;
+    /** One version, or the whole template. */
+    remove(id: string, version?: string): Promise<TemplateLibrary>;
   };
   workflows: {
     /** Gives a draft its number X.Y.Z, higher than any before. It can no longer change. */
@@ -45,7 +47,7 @@ export interface NomosApi {
     setDefault(projectId: string, number: number): Promise<DefaultWorkflow>;
     clearDefault(): Promise<DefaultWorkflow>;
     /** Rejects with 409 when the version is or was in force, or is the only one. */
-    deleteDraft(projectId: string, number: number): Promise<WorkflowVersion>;
+    deleteVersion(projectId: string, number: number): Promise<WorkflowVersion>;
   };
   actors: {
     get(projectId: string): Promise<ActorDirectory>;

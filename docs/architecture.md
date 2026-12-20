@@ -836,7 +836,7 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
-Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões imutáveis): o inspector de uma Transition escolhe `Artifact Required` entre os modelos do draft e os publicados na biblioteca, e escolher um publicado o copia para o draft (o de mesmo nome é atualizado). Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): o inspector de uma Transition escolhe `Artifact Required` entre os modelos do draft e os publicados na biblioteca, e escolher um publicado o copia para o draft (o de mesmo nome é atualizado). Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
 
 ### 6.4 Catálogo de pills
 
@@ -1508,7 +1508,14 @@ Toda escrita de descrição por Task ou Story (create e update que enviam `descr
 Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono em `@nomos/shared` (`version.ts`: formato, comparação e próximo número). Um número novo é sempre maior que o último publicado.
 
 - **Workflow.** Uma versão nasce `draft` (editável; só o formato do documento é conferido ao salvar). **Publicar** valida o documento (`validateWorkflow`, sobre o Connector e os atores do projeto), recusa a lista de erros e, se passar, dá o número: o documento não muda mais. **Pôr em vigor** é outro passo, confere de novo e arquiva a anterior; um draft ativado direto recebe o próximo minor. Só uma versão que deixou de ser draft pode ser o Default de novos projetos.
-- **Template.** Cada publicação é uma versão imutável da biblioteca (mesmo id, número maior, nome único sem diferenciar maiúsculas). Não há draft nem "em vigor": o contrato de card usa a versão mais nova, e o Workflow copia o Artifact Model para o draft (seção 6.3).
+- **Template.** Cada publicação é uma versão que não se edita na biblioteca (mesmo id, número maior, nome único sem diferenciar maiúsculas). Não há draft nem "em vigor": o contrato de card usa a versão mais nova, e o Workflow copia o Artifact Model para o draft (seção 6.3).
+
+### 14.2 Apagar Templates e versões de Workflow
+
+Apagar é apagar: as linhas saem do banco, sem marca de exclusão. A tela sempre pede confirmação. O número de uma versão de Workflow apagada nunca volta; a auditoria não é tocada e continua legível.
+
+- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). Sem nenhuma versão, o tipo de item que o usava fica em **None**. Workflows mantêm a cópia que fizeram. Os textos que vêm com o NOMOS entram na biblioteca uma única vez (`template_library_seed`): o que foi apagado não volta, nem com a biblioteca vazia.
+- **Versão de Workflow.** Rascunho, publicada ou arquivada (`DELETE .../workflow-versions/:n`, MCP `nomos_delete_version`), com o registro de ativação dela. Recusado para a versão em vigor, para o Default de novos projetos e para a única versão do projeto.
 
 ## 15. Segurança e boundaries
 

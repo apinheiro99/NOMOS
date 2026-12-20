@@ -53,22 +53,22 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal((await api.projects.list()).find((p) => p.id === id)?.activeVersion, active.number);
   });
 
-  test(`${name}: any version has a name, only a draft is deleted and a number never comes back`, options, async () => {
+  test(`${name}: any version has a name, the one in force is not deleted and a number never comes back`, options, async () => {
     const api = await create();
     const { id } = await project(api, "import");
     const [draft] = await api.workflows.versions(id);
-    await rejectsWith(409, () => api.workflows.deleteDraft(id, draft.number));
+    await rejectsWith(409, () => api.workflows.deleteVersion(id, draft.number));
     const active = await api.activations.activate(id, await api.activations.plan(id, draft.number), "activate-1");
     const named = await api.workflows.rename(id, active.number, " Delivery ");
     assert.deepEqual(named, { ...active, name: "Delivery" });
     const next = await api.workflows.createDraft(id, active.document, active.number);
     const last = await api.workflows.createDraft(id, next.document, next.number);
     assert.equal(last.name, "Delivery");
-    await api.workflows.deleteDraft(id, next.number);
+    await api.workflows.deleteVersion(id, next.number);
     assert.equal((await api.workflows.versions(id))[0].basedOn, null);
-    await api.workflows.deleteDraft(id, last.number);
+    await api.workflows.deleteVersion(id, last.number);
     assert.equal((await api.workflows.createDraft(id, active.document, null)).number, last.number + 1);
-    await rejectsWith(409, () => api.workflows.deleteDraft(id, active.number));
+    await rejectsWith(409, () => api.workflows.deleteVersion(id, active.number));
     await rejectsWith(404, () => api.workflows.rename(id, next.number, "Gone"));
     assert.equal((await api.workflows.rename(id, active.number, " ")).name, null);
     const events = (await api.audit.list(id, { type: "configuration" })).items.map((e) => e.summary);

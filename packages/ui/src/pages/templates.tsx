@@ -33,42 +33,56 @@ function Library({ library }: { library: TemplateLibrary }) {
   const [compare, setCompare] = useState("");
   const [draft, setDraft] = useState<{ name: string; text: string } | null>(null);
   const newest = latestVersions(library.versions);
-  const id = newest.some((t) => t.id === open.id) ? open.id : newest[0].id;
+  const id = newest.some((t) => t.id === open.id) ? open.id : newest[0]?.id;
   const versions = library.versions.filter((t) => t.id === id).sort((a, b) => compareReleases(b.version, a.version));
-  const current = versions.find((t) => t.version === open.version) ?? versions[0];
+  const current: TemplateVersion | undefined = versions.find((t) => t.version === open.version) ?? versions[0];
   const older = versions.find((v) => v.version === compare);
   const shown = draft ?? current;
   const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setCompare(""); };
-  const dirty = draft !== null && (draft.name !== current.name || draft.text !== current.text);
+  const dirty = draft !== null && (draft.name !== current?.name || draft.text !== current.text);
   // What the person was doing when the draft stood in the way.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const unlessDirty = (go: () => void) => (dirty ? setLeaving(() => go) : go());
-  const pick = (to: string, version: string) => { if (to !== current.id || version !== current.version) unlessDirty(() => show(to, version)); };
+  const pick = (to: string, version: string) => { if (to !== current?.id || version !== current.version) unlessDirty(() => show(to, version)); };
   useLeaveGuard(dirty, (go) => setLeaving(() => go));
-  const suggested = draft && headings(draft.text).join() !== headings(current.text).join() ? "minor" : "patch";
-  const lines = shown.text.split("\n"), before = older?.text.split("\n") ?? [];
-  const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
+  /** What is being deleted: one version of the open template, or the whole of it. */
+  const [deleting, setDeleting] = useState<"version" | "template" | null>(null);
   const free = (wanted: string) => {
     let name = wanted;
     for (let n = 2; newest.some((t) => t.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${wanted} ${n}`;
     return name;
   };
-  const create = (from: TemplateVersion, copy: boolean) => publish({ id: newId(), type: from.type, name: free(copy ? `${from.name} copy` : "New template"), version: "1.0.0", text: copy ? from.text : "**First heading**\nWhat to write here." });
+  const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
+  const create = (type: TemplateVersion["type"], from?: TemplateVersion) => publish({ id: newId(), type, name: free(from ? `${from.name} copy` : "New template"), version: "1.0.0", text: from?.text ?? "**First heading**\nWhat to write here." });
+  const remove = () => {
+    const version = deleting === "version" ? current.version : undefined;
+    setDeleting(null);
+    change.mutate(() => api.library.remove(current.id, version), { onSuccess: () => { show(current.id, ""); toast(`${current.name}${version ? ` ${version}` : ""} deleted`); } });
+  };
+  const list = (
+    <Panel title="Library" actions={current && <Button weight="primary" onClick={() => unlessDirty(() => create(current.type))}>+ Template</Button>}>
+      {(["artifact", "description"] as const).map((type) => (
+        <div key={type} className="stack">
+          <h3 className="small muted">{KINDS[type]}</h3>
+          <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
+            <li key={t.id}><button type="button" aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}><span>{t.name}</span> <span className="muted small">{t.version}</span></button></li>
+          ))}</ul>
+          {!newest.some((t) => t.type === type) && <div className="row"><Button weight="tertiary" onClick={() => unlessDirty(() => create(type))}>+ {type === "artifact" ? "Template for moves" : "Card description"}</Button></div>}
+        </div>
+      ))}
+    </Panel>
+  );
+  if (!current || !shown) return <div className="library">{list}<Panel title="No template"><p className="muted">The library is empty. What was deleted does not come back.</p></Panel></div>;
+  const chosenFor = CARDS.filter(([type]) => library.cards[type] === current.id).map(([, label]) => label);
+  const suggested = draft && headings(draft.text).join() !== headings(current.text).join() ? "minor" : "patch";
+  const lines = shown.text.split("\n"), before = older?.text.split("\n") ?? [];
   return (
     <>
       <div className="library">
-        <Panel title="Library" actions={<Button weight="primary" onClick={() => unlessDirty(() => create(current, false))}>+ Template</Button>}>
-          {(["artifact", "description"] as const).map((type) => (
-            <div key={type} className="stack">
-              <h3 className="small muted">{KINDS[type]}</h3>
-              <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
-                <li key={t.id}><button type="button" aria-current={t.id === current.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}><span>{t.name}</span> <span className="muted small">{t.version}</span></button></li>
-              ))}</ul>
-            </div>
-          ))}
-        </Panel>
-        <Panel title={shown.name} actions={<Button onClick={() => unlessDirty(() => create(current, true))}>Copy as new template</Button>}>
+        {list}
+        <Panel title={shown.name} actions={<><Button onClick={() => unlessDirty(() => create(current.type, current))}>Copy as new template</Button><Button weight="destructive" disabled={change.isPending} onClick={() => setDeleting("template")}>Delete template</Button></>}>
           <VersionStrip versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)} />
+          {versions.length > 1 && <div className="row"><Button weight="tertiary" disabled={change.isPending} onClick={() => setDeleting("version")}>Delete version {current.version}</Button></div>}
           <div className="row">
             <Field label="Name">{(c) => <input {...c} value={shown.name} maxLength={60} onChange={(e) => setDraft({ name: e.target.value, text: shown.text })} />}</Field>
             {versions.length > 1 && <Field label="Compare with">{(c) => <select {...c} value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Nothing</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version}>{v.version}</option>)}</select>}</Field>}
@@ -98,6 +112,13 @@ function Library({ library }: { library: TemplateLibrary }) {
           ))}
         </div>
       </Panel>
+      {deleting && (
+        <ConfirmDialog title={deleting === "version" ? `Delete ${current.name} ${current.version}?` : `Delete ${current.name}?`} action={deleting === "version" ? "Delete version" : "Delete template"} disabled={change.isPending} onConfirm={remove} onClose={() => setDeleting(null)}>
+          <p>{deleting === "version" ? "This version" : `The template and its ${versions.length === 1 ? "only version" : `${versions.length} versions`}`} will be deleted for good. Workflows keep their own copies.</p>
+          {deleting === "template" && chosenFor.length > 0 && <p>It is the card description of {chosenFor.join(" and ")}: that type is left as <strong>None</strong>.</p>}
+          {dirty && <p>Your unpublished changes are lost too.</p>}
+        </ConfirmDialog>
+      )}
       {leaving && (
         <ConfirmDialog title="Discard unpublished changes?" action="Discard changes" cancel="Keep editing" onClose={() => setLeaving(null)} onConfirm={() => { setLeaving(null); setDraft(null); setReset(reset + 1); leaving(); }}>
           <p>Your changes to <strong>{current.name} {current.version}</strong> are not published. If you discard them, they cannot be recovered.</p>

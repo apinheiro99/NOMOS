@@ -218,3 +218,20 @@ test("nothing is asked when the draft equals what is published", async ({ page }
   await pick(page, "Implementation Blueprint");
   await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
 });
+
+test("a version and a whole template are deleted after asking, and a chosen description is left as None", async ({ page }) => {
+  await pick(page, "Task Description");
+  const versions = page.getByRole("button", { name: /^Delete version / });
+  await versions.click();
+  const one = page.getByRole("dialog", { name: /^Delete Task description 1\./i });
+  await expect(one.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await one.getByRole("button", { name: "Delete version" }).click();
+  await expect(one).toBeHidden();
+  await page.getByRole("button", { name: "Delete template" }).click();
+  const whole = page.getByRole("dialog", { name: "Delete Task Description?" });
+  await expect(whole).toContainText("card description of Tasks: that type is left as None");
+  await expectAccessible(page);
+  await whole.getByRole("button", { name: "Delete template" }).click();
+  await expect(library(page).getByRole("button", { name: /^Task Description/ })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("");
+});

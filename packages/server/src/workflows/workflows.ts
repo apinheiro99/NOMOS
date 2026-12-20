@@ -161,18 +161,19 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
       });
     },
 
-    /** Only a draft goes away. A version that was in force is history, and its number is never used again. */
-    async deleteDraft(projectId: string, number: number, author: string): Promise<WorkflowVersion> {
+    /** Deletes the row for good; its number is never used again. The audit keeps what it says about it. */
+    async deleteVersion(projectId: string, number: number, author: string): Promise<WorkflowVersion> {
       return locked(projectId, async (client) => {
         const all = await this.versions(projectId, client);
         const version = all.find((v) => v.number === number);
         if (!version) throw versionNotFound(number);
-        if (version.status !== "draft") throw new Problem(409, "version-used", "This version cannot be deleted", "It is or was in force, so it stays in the history. Only drafts can be deleted.");
+        if (version.status === "active") throw new Problem(409, "version-in-force", "This version cannot be deleted", "It is in force. Put another version in force first.");
+        if ((await client.query("SELECT 1 FROM default_workflow WHERE project_id = $1 AND number = $2", [projectId, number])).rowCount !== 0) throw new Problem(409, "version-default", "This version cannot be deleted", "It is the default for new projects. Choose another default first.");
         if (all.length === 1) throw new Problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
         await client.query("DELETE FROM workflow_versions WHERE project_id = $1 AND number = $2", [projectId, number]);
         await client.query("UPDATE projects SET last_deleted_version = greatest(last_deleted_version, $2) WHERE id = $1", [projectId, number]);
         await recordEvent(client, projectId, {
-          actor: author, type: "configuration", summary: `Workflow draft v${number} deleted`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
+          actor: author, type: "configuration", summary: version.release ? `Workflow ${version.release} deleted` : `Workflow draft v${number} deleted`, workflowVersion: all.find((v) => v.status === "active")?.number ?? null,
           steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }],
         });
         return version;

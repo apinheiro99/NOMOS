@@ -23,7 +23,6 @@ test("publish: the number only goes up, a published version never changes and ca
   const one = await use.workflows.publish(id, 1, "1.0.0", 1, "test");
   assert.deepEqual([one.status, one.release], ["published", "1.0.0"]);
   await assert.rejects(use.workflows.saveDraft(id, 1, one.document, one.revision, "test"), { code: "version-immutable" });
-  await assert.rejects(use.workflows.deleteDraft(id, 1, "test"), { code: "version-used" });
   await assert.rejects(use.workflows.publish(id, 1, "2.0.0", 1, "test"), { code: "version-immutable" });
   const two = await use.workflows.createDraft(id, one.document, 1, "test");
   assert.equal(two.release, null);
@@ -102,4 +101,29 @@ test("migration 0020 numbers what was in force and leaves drafts without a numbe
   for (const [number, status] of [[1, "archived"], [2, "active"], [3, "draft"]]) await pool.query("INSERT INTO workflow_versions (project_id, number, status, author, document) VALUES ($1, $2, $3, 'x', '{}')", [id, number, status]);
   await migrate(pool);
   assert.deepEqual((await pool.query("SELECT release FROM workflow_versions ORDER BY number")).rows.map((r) => r.release), ["1.0.0", "1.1.0", null]);
+}));
+
+test("delete removes a version for good, except the one in force and the default of new projects; history keeps reading", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const { id } = await use.projects.create(imported, "k", "test");
+  const one = await use.workflows.publish(id, 1, "1.0.0", 1, "test");
+  await use.activations.activate(id, 1, 1, "a", "test");
+  for (const [number, release] of [[2, "1.1.0"], [3, "1.2.0"]] as const) {
+    await use.workflows.createDraft(id, one.document, 1, "test");
+    await use.workflows.publish(id, number, release, 1, "test");
+  }
+  await use.activations.activate(id, 2, 1, "b", "test");
+  await use.workflows.setDefault(id, 3, "test");
+  await assert.rejects(use.workflows.deleteVersion(id, 2, "test"), { code: "version-in-force" });
+  await assert.rejects(use.workflows.deleteVersion(id, 3, "test"), { code: "version-default" });
+  const before = (await use.audit.list(id, {})).items;
+
+  // Version 1 was in force: it goes, and so does its row.
+  assert.equal((await use.workflows.deleteVersion(id, 1, "test")).release, "1.0.0");
+  assert.equal((await pool.query("SELECT 1 FROM workflow_versions WHERE number = 1")).rowCount, 0);
+  assert.deepEqual((await use.workflows.versions(id)).map((v) => [v.number, v.basedOn]), [[3, null], [2, null]]);
+  const after = (await use.audit.list(id, {})).items;
+  assert.deepEqual(after.slice(1), before);
+  assert.equal(after[0].summary, "Workflow 1.0.0 deleted");
 }));

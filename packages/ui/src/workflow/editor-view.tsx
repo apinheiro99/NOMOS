@@ -2,6 +2,7 @@ import { validateWorkflow, type ActorDirectory, type Pill, type Project, type Ta
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { useApi, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
+import { SaveState } from "../components/save-status.tsx";
 import { Icon } from "../components/icons.tsx";
 import { HeldBanner } from "../components/rules.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -17,7 +18,6 @@ import { SimulationPanel } from "./simulation-panel.tsx";
 import { Compare, FLOWS, VersionBar, releaseOf, versionName } from "./version-bar.tsx";
 import "./workflow.css";
 
-const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
 
 const isNewer = (a: WorkflowVersion, b: WorkflowVersion) => a.number > b.number || (a.number === b.number && (a.revision > b.revision || a.status !== b.status));
 
@@ -161,7 +161,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   return (
     <div className={`editor ${flow === "versions" ? "listing" : ""} ${flow === "epic" || flow === "issue" ? "no-drawer" : ""}`}>
       <div className="toolbar">
-        <p className="row"><strong>{versionName(project, releaseOf(save.version, versions))}</strong><span role="status" aria-label="Save status" className="muted">{STATUS[save.status]}</span></p>
+        <p className="row"><strong>{versionName(project, releaseOf(save.version, versions))}</strong><SaveState status={save.status} /></p>
         <Button weight="tertiary" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" />Undo</Button>
         <Button weight="tertiary" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" />Redo</Button>
         <Button onClick={() => setTab("simulation")}>Simulate</Button>

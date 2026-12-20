@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CAPABILITY_LABELS, ConnectorLogin, type SystemStatus } from "@nomos/shared";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
 import { Icon } from "../components/icons.tsx";
+import { SaveState } from "../components/save-status.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { AgentsPanel } from "./agents.tsx";
@@ -35,8 +36,31 @@ export function Config() {
         <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
           <p className="muted">{database.detail}</p>
         </Panel>
+        <Retention />
       </>
     )}</Loaded>
+  );
+}
+
+/** Not working yet: the number lives only on this screen, saving is only shown, and delete stays immediate. */
+function Retention() {
+  const [days, setDays] = useState("0");
+  const [status, setStatus] = useState<"saved" | "saving">("saved");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const type = (value: string) => {
+    setDays(value.replace(/\D/g, ""));
+    setStatus("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setStatus("saved"), 500);
+  };
+  return (
+    <Panel title="Deleted items" actions={<SaveState status={status} />}>
+      <div className="soon-field" title="Soon">
+        <Field label="Keep deleted items for (days)">{(f) => <input {...f} className="level" inputMode="numeric" value={days} onChange={(e) => type(e.target.value)} />}</Field>
+      </div>
+      <p className="note-soon small">Soon: today what is deleted is gone at once.</p>
+    </Panel>
   );
 }
 

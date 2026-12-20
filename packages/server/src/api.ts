@@ -54,6 +54,8 @@ const ROUTES: Route[] = [
   ["GET", /^\/templates$/, 200, (use) => use.templates.library()],
   ["POST", /^\/templates$/, 201, async (use, { req }) => use.templates.publish(await readBody(req))],
   ["PUT", /^\/templates\/([^/]+)\/starts-round$/, 200, async (use, { req, params: [id] }) => use.templates.setStartsRound(id, await readBody(req))],
+  ["DELETE", /^\/templates\/([^/]+)$/, 200, (use, { params: [id] }) => use.templates.remove(id)],
+  ["DELETE", /^\/templates\/([^/]+)\/versions\/([^/]+)$/, 200, (use, { params: [id, version] }) => use.templates.remove(id, version)],
   ["PUT", /^\/card-templates$/, 200, async (use, { req }) => use.templates.setCards(await readBody(req))],
   ["GET", /^\/template$/, 200, (use) => use.templates.get()],
   ["PUT", /^\/template$/, 200, async (use, { req }) => {
@@ -74,7 +76,7 @@ const ROUTES: Route[] = [
     return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
   }],
   ["PATCH", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => use.workflows.rename(id, Number(number), await readBody(req), AUTHOR)],
-  ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteDraft(id, Number(number), AUTHOR)],
+  ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteVersion(id, Number(number), AUTHOR)],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/publish$/, 200, async (use, { req, params: [id, number] }) => use.workflows.publish(id, Number(number), (await readBody(req) as { release?: unknown }).release, ifMatch(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
