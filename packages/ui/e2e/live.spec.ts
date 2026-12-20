@@ -95,7 +95,7 @@ test("an open form is not touched by a change elsewhere, and saving shows the co
   await serve(page, mock);
   await page.clock.install();
   await page.goto("/#/actors/gpt-only");
-  await page.getByRole("button", { name: "Add actor" }).click();
+  await page.getByRole("button", { name: "+ Actor" }).click();
   const dialog = page.getByRole("dialog", { name: "Add actor" });
   await dialog.getByLabel("Name").fill("Newcomer");
   await dialog.getByLabel("Account in Taiga").fill("newcomer");
@@ -175,14 +175,14 @@ test("A fresh NOMOS guides through Connector, agent token and project, and resum
   // Leaving in the middle and coming back continues at the first missing step.
   await page.reload();
   await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
-  await guide.getByRole("button", { name: "New token" }).click();
+  await guide.getByRole("button", { name: "+ Token" }).click();
   await page.getByLabel("Agent", { exact: true }).fill("Claude");
   await page.getByRole("button", { name: "Create token" }).click();
   await expect(page.getByRole("textbox", { name: "Command for Claude Code" })).toHaveValue(/claude mcp add .*\/mcp --header "Authorization: Bearer nomos_/);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(guide.getByRole("heading", { name: "Step 3 of 3: Create or import the first project" })).toBeVisible();
 
-  await guide.getByRole("button", { name: "New project" }).click();
+  await guide.getByRole("button", { name: "+ Project" }).click();
   await page.getByLabel("Name").fill("First");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(guide).toHaveCount(0);

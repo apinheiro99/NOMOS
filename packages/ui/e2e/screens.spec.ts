@@ -2,7 +2,7 @@ import { expect, expectAccessible, test } from "./support.ts";
 
 test("a person sets up a whole project: create, draw, actors, activate", async ({ page }) => {
   await page.goto("/#/projects");
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("button", { name: "+ Project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   await dialog.getByLabel("An existing Taiga project, with its statuses").check();
   await dialog.getByRole("button", { name: "Create project" }).click();
@@ -20,12 +20,12 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
     await canvas.getByLabel(`State ${name}`, { exact: true }).click();
     const connect = page.getByRole("combobox", { name: "Connect to" });
     await connect.selectOption({ label: name === "To Do" ? "In Progress" : "Done" });
-    await page.getByRole("button", { name: "Add Transition" }).click();
+    await page.getByRole("button", { name: "+ Transition" }).click();
   }
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
 
   await page.getByRole("link", { name: "Actors" }).click();
-  await page.getByRole("button", { name: "Add actor" }).click();
+  await page.getByRole("button", { name: "+ Actor" }).click();
   const actor = page.getByRole("dialog", { name: "Add actor" });
   await actor.getByRole("button", { name: "Save actor" }).click();
   await expect(actor).toContainText("Give the actor a name");
@@ -190,7 +190,7 @@ test("an agent token is created in Config, shown once and revoked", async ({ pag
     await page.getByRole("textbox", { name: /^Agent/ }).fill(name);
     await page.getByRole("button", { name: "Create token" }).click();
   };
-  const open = panel.getByRole("button", { name: "New token" });
+  const open = panel.getByRole("button", { name: "+ Token" });
   await open.click();
   await submit(" ");
   await expect(page.getByRole("dialog")).toContainText("Enter the name of the agent");
@@ -243,7 +243,7 @@ test("Config edits provisioning only, and the next project is born from the vers
   await expectAccessible(page);
 
   await page.getByRole("link", { name: "Projects" }).click();
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("button", { name: "+ Project" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   await dialog.getByLabel("Name").fill("Shop");
   await dialog.getByRole("button", { name: "Create project" }).click();
@@ -255,7 +255,7 @@ test("Config edits provisioning only, and the next project is born from the vers
 
 test("dialogs close with Escape and give the focus back", async ({ page }) => {
   await page.goto("/#/projects");
-  const open = page.getByRole("button", { name: "New project" });
+  const open = page.getByRole("button", { name: "+ Project" });
   await open.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();

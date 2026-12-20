@@ -71,7 +71,7 @@ test("the text carries the move, the author and the round; the next ones answer 
   assert.equal(writeArtifact(plan, input({ One: "a", Two: "b" }), move([first.artifact, second.artifact], "id3")).artifact.round, 2);
 });
 
-test("the pill Artifact Required asks for its model, and points only to one that exists", () => {
+test("the pill Template asks for its model, and points only to one that exists", () => {
   const document = DEFAULT_WORKFLOW;
   const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
   const ask = (artifact?: ArtifactInput | null) => simulate(document, directory, { stateId: "to-do", toId: "in-progress", ownerId: "claude", actorId: "claude", itemType: "task", artifact });

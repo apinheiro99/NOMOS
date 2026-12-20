@@ -10,7 +10,7 @@ import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
 import { DraftSaver, type SaveStatus } from "./draft-saver.ts";
 import { editorReducer, freeSpot, startHistory, touches, type Edit } from "./editor.ts";
 import { Inspector } from "./inspector.tsx";
-import { Palette, droppedTool } from "./palette.tsx";
+import { Palette, PaletteSide, droppedTool, type Placeable, type Soon } from "./palette.tsx";
 import { SimulationPanel } from "./simulation-panel.tsx";
 import "./workflow.css";
 
@@ -117,7 +117,29 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     edit({ type: "add-pill", transitionId, kind: pill.kind, use: { id: newId(), pill: pill.id, version: pill.version, params: {} } });
     setSelection({ type: "transition", id: transitionId });
   };
-  const addPillToSelected = (pill: Pill) => { if (selected?.type === "transition") addPill(pill, selected.id); };
+  // A rule clicked with no Transition selected is held until one is clicked.
+  const [held, setHeld] = useState<Placeable | null>(null);
+  const [planned, setPlanned] = useState<{ key: string; transitionId: string; item: Soon }[]>([]);
+  const place = (pill: Placeable, transitionId: string) => {
+    const transition = document.transitions.find((t) => t.id === transitionId);
+    if (!transition) return toast(`Drop ${pill.name} on a Transition`);
+    if ("soon" in pill) {
+      setPlanned((all) => [...all, { key: newId(), transitionId, item: pill }]);
+      return setSelection({ type: "transition", id: transitionId });
+    }
+    if (pill.item && document.states.find((s) => s.id === transition.from)?.itemType !== pill.item) return toast(`${pill.name} belongs to Stories`);
+    addPill(pill, transitionId);
+  };
+  const addPillToSelected = (pill: Placeable) => { if (selected?.type === "transition") place(pill, selected.id); else setHeld(pill); };
+  useEffect(() => { if (held && selected?.type === "transition") { place(held, selected.id); setHeld(null); } });
+  useEffect(() => {
+    const cancel = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setHeld(null); };
+    addEventListener("keydown", cancel);
+    return () => removeEventListener("keydown", cancel);
+  }, []);
+  // Planned rules are only shown: the canvas counts them, the document never holds them.
+  const marks = (transitionId: string, guard: boolean) => planned.filter((p) => p.transitionId === transitionId && guard === p.item.name.startsWith("Require ")).map((p) => ({ id: p.key, pill: p.item.name, version: 1, params: {} }));
+  const drawn = { ...document, transitions: document.transitions.map((t) => ({ ...t, guards: [...t.guards, ...marks(t.id, true)], effects: [...t.effects, ...marks(t.id, false)] })) };
   const requestDelete = () => {
     if (selected?.type === "transition") edit({ type: "remove-transition", id: selected.id });
     else if (selected) setDeleting(selected.id);
@@ -148,17 +170,28 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
       </div>
 
       <div className="workbench">
-        <Palette capabilities={project.capabilities} stories={document.states.some((s) => s.itemType === "story")} canAddPill={selected?.type === "transition"} onAddState={() => addState(freeSpot(document))} onAddPill={addPillToSelected} />
+        <PaletteSide>
+        <Palette capabilities={project.capabilities} stories={document.states.some((s) => s.itemType === "story")} onAddState={() => addState(freeSpot(document))} onAddPill={addPillToSelected} />
+        </PaletteSide>
+        <div className="stage">
+        {held && (
+          <div className={`held ${held.kind}`} role="status">
+            <Icon name={held.kind === "git" ? "versions" : held.kind} />
+            <span>Click a Transition to add <strong>{held.name}</strong></span>
+            <button type="button" className="held-close" aria-label="Cancel" title="Cancel (Esc)" onClick={() => setHeld(null)}>×</button>
+          </div>
+        )}
         <WorkflowCanvas
-          document={document} selected={selected} broken={broken} onSelect={setSelection} onMove={(moves) => edit({ type: "move-states", moves })} onConnect={connect} onDelete={requestDelete}
+          document={drawn} selected={selected} broken={broken} onSelect={setSelection} onMove={(moves) => edit({ type: "move-states", moves })} onConnect={connect} onDelete={requestDelete}
           onDropTool={(data, at, transitionId) => {
             const tool = droppedTool(data);
             if (tool?.kind === "state") addState(at);
-            else if (tool && transitionId) addPill(tool.pill, transitionId);
+            else if (tool && transitionId) place(tool.pill, transitionId);
             else if (tool) toast(`Drop ${tool.pill.name} on a Transition`);
           }}
         />
-        <Inspector document={document} project={project} statuses={statuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} />
+        </div>
+        <Inspector document={document} project={project} statuses={statuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} planned={planned} onDropPlanned={(key) => setPlanned((all) => all.filter((p) => p.key !== key))} />
       </div>
 
       <section className="drawer" aria-label="Checks">

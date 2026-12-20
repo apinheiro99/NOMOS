@@ -62,7 +62,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
 
   return (
     <>
-      <Panel title="People and agents" actions={<Button weight="primary" onClick={() => setEditing({ id: newId(), name: "", kind: "agent", account: "", permissions: ["read", "execute"] })}>Add actor</Button>}>
+      <Panel title="People and agents" actions={<Button weight="primary" onClick={() => setEditing({ id: newId(), name: "", kind: "agent", account: "", permissions: ["read", "execute"] })}>+ Actor</Button>}>
         <ul className="list">
           {directory.actors.map((a) => (
             <li key={a.id}>

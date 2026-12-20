@@ -83,7 +83,7 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
           </li>
         ))}
       </ul>
-      <div className="row"><Button onClick={add}>Add to {LISTS[list].toLowerCase()}</Button></div>
+      <div className="row"><Button onClick={add}>+ {LISTS[list]}</Button></div>
       <fieldset className="fieldset">
         <legend>Account in Taiga of each actor</legend>
         <p className="muted small">An actor with an account becomes a member of every new project. Leave it empty to use the account NOMOS connects with.</p>

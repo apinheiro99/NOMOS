@@ -88,7 +88,7 @@ test("Stories have States of their own: each list is checked alone, and a Transi
   assert.ok(codes(doc(both.states, [edge("a", "b", { guards: [pill("tasks-closed")] }), edge("a-story", "done")]), withStories).includes("pill-item"));
 });
 
-test("Tasks Closed asks a Story to have no open Task, and says what it will need when it is only asked what exists", () => {
+test("All Tasks closed asks a Story to have no open Task, and says what it will need when it is only asked what exists", () => {
   const stories = doc([state("a"), state("b"), state("s1", { itemType: "story" }), state("s2", { itemType: "story", terminal: true })], [edge("s1", "s2", { guards: [pill("tasks-closed")] })]);
   const ask = (patch: Partial<Parameters<typeof simulate>[2]>) => simulate(stories, directory, { stateId: "s1", toId: "s2", actorId: "x", itemType: "story", ownerId: null, ...patch });
   assert.equal(ask({ openTasks: [] }).decision, "ALLOW");

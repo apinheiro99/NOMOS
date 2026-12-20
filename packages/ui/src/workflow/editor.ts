@@ -3,6 +3,7 @@ import { STATE_COLOR, ArtifactModels, CardSections, findPill, type ArtifactModel
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
 export type Edit =
+  | { type: "set-assign"; transitionId: string; use: PillUse | null }
   | { type: "add-state"; id: string; x: number; y: number }
   | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "color" | "initial" | "terminal" | "active" | "connectorStatus">> }
   | { type: "update-card-sections"; sections: string[] }
@@ -66,6 +67,8 @@ function followSections(next: ArtifactModel, patch: Partial<ArtifactModel>): Par
 /** Applies one edit. An edit that changes nothing returns the very same document, so it never becomes an undo step. */
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
+    case "set-assign":
+      return { ...doc, transitions: doc.transitions.map((t) => (t.id !== edit.transitionId ? t : { ...t, effects: [...t.effects.filter((u) => !u.pill.startsWith("assign-")), ...(edit.use ? [edit.use] : [])] })) };
     case "add-state":
       return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
     case "update-card-sections": {

@@ -36,19 +36,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100%; }
-.backdrop { position: fixed; inset: auto 0 0; z-index: -1; width: 100%; height: 46vh; pointer-events: none; }
+.backdrop { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
 .backdrop path { fill: none; stroke: url(#wave); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 9; animation: drift 40s linear infinite; }
-.backdrop path:last-of-type { opacity: 0.5; animation-direction: reverse; }
+.backdrop path { opacity: 0.55; }
+.backdrop path:nth-of-type(even) { opacity: 0.3; animation-direction: reverse; animation-duration: 60s; }
 .backdrop stop:first-child { stop-color: var(--c-accent-strong); }
 .backdrop stop:last-child { stop-color: var(--c-accent-2); }
 @keyframes drift { to { stroke-dashoffset: -360; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-.sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--s-5); height: 100vh; padding: var(--s-5) var(--s-3) var(--s-4); background: var(--c-surface); border-right: 1px solid var(--c-border); backdrop-filter: blur(8px); }
+.sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--s-5); height: 100vh; padding: var(--s-5) var(--s-3) var(--s-4); background: var(--c-surface); border-right: 1px solid var(--c-border); }
 .brand { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-2); font-size: var(--text-l); font-weight: 700; letter-spacing: 0.08em; }
 .sidebar nav { flex: 1; }
 .sidebar nav ul { display: grid; gap: var(--s-1); }
 .sidebar nav a { display: flex; align-items: center; gap: var(--s-3); padding: 9px var(--s-3); border-radius: var(--radius-s); color: var(--c-muted); text-decoration: none; }
+.sidebar nav a.soon { background: var(--c-soon); }
 .sidebar nav a:hover { color: var(--c-text); background: var(--c-elevated); }
 .sidebar nav a[aria-current] { color: var(--c-text); background: var(--c-accent-soft); box-shadow: inset 3px 0 var(--c-accent); font-weight: 600; }
 .build { padding: 0 var(--s-3); overflow-wrap: anywhere; }
@@ -61,7 +63,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 main { display: grid; gap: var(--s-4); align-content: start; flex: 1; min-height: 0; }
 
 /* Building blocks */
-.panel { min-width: 0; padding: var(--s-4) var(--s-5); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius); backdrop-filter: blur(8px); }
+.panel { min-width: 0; padding: var(--s-4) var(--s-5); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius); }
 .panel > header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-3); flex-wrap: wrap; }
 .grid { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .row { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }

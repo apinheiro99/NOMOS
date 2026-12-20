@@ -794,7 +794,7 @@ test("Request: the recipient is chosen by the requester, the card returns to who
   tables.tasks[0].status = status("In Progress");
   const ask = (actor: string, to: string, k: string, recipient: string) => use.executions.execute(id, { item: 1, to, actor, artifact: { ...fill("workflow-request"), sections: { ...fill("workflow-request").sections, "Recipient actor": recipient } } }, k);
   const answer = (actor: string, k: string) => use.executions.execute(id, { item: 1, to: "In Progress", actor, artifact: fill("request-resume") }, k);
-  const assigned = (a: { steps: { name: string; detail: string }[] }) => a.steps.find((s) => s.name === "Assign Actor" || s.name.startsWith("Assign"))?.detail;
+  const assigned = (a: { steps: { name: string; detail: string }[] }) => a.steps.find((s) => s.name === "Assign To" || s.name.startsWith("Assign"))?.detail;
 
   // A recipient outside the project is refused and nothing moves.
   const bad = await ask("Claude", "Request", "r0", "nobody");

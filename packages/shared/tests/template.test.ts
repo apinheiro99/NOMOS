@@ -49,7 +49,7 @@ test("stored data with the old name of the administrator permission is read with
   assert.equal(actor("admin").success, false);
 });
 
-test("Actor Required and Set Blocked: valid and invalid params, a reserved Transition, and workflows without them unchanged", () => {
+test("Only This Actor Moves and Set Blocked: valid and invalid params, a reserved Transition, and workflows without them unchanged", () => {
   const document = bound();
   const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
   const known = context(directory.actors);
@@ -87,7 +87,7 @@ test("the default template governs Stories with the same document: Start, Readin
   assert.deepEqual([ask("story-validation", "story-done", []), ask("story-validation", "story-done", [3]), ask("story-in-progress", "story-done", [])], ["ALLOW", "DENY", "DENY"]);
 });
 
-test("actor × transition: with Actor Required only the named actor takes each edge of the pilot", () => {
+test("actor × transition: with Only This Actor Moves only the named actor takes each edge of the pilot", () => {
   const document = bound();
   const directory = templateDirectory(DEFAULT_TEMPLATE, "someone");
   const only: Record<string, string> = { "to-do--in-progress": "gpt", "in-progress--validation": "claude", "validation--done": "gpt", "validation--in-progress": "gpt" };

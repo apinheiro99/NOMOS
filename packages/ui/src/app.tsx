@@ -68,7 +68,7 @@ function Sidebar({ current, projectId }: { current: NavItem; projectId: string |
       <div className="brand"><img src="/favicon.svg" width="32" height="32" alt="" />NOMOS</div>
       <nav aria-label="Main">
         <ul>
-          {NAV.map((n) => <li key={n.id}><a href={hrefTo(n.id, projectId)} aria-current={n === current ? "page" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
+          {NAV.map((n) => <li key={n.id}><a href={hrefTo(n.id, projectId)} aria-current={n === current ? "page" : undefined} className={n.soon ? "soon" : undefined} title={n.soon ? "Soon" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
         </ul>
       </nav>
       <p className="build muted small" aria-label="Server version">{build.data?.build ?? "Version unknown"}</p>

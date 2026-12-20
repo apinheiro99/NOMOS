@@ -11,7 +11,7 @@ import { hrefTo, navigate } from "../router.ts";
 export function Projects() {
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
-  const create = <Button weight="primary" onClick={() => setCreating(true)}>New project</Button>;
+  const create = <Button weight="primary" onClick={() => setCreating(true)}>+ Project</Button>;
   return (
     <>
       <Loaded query={projects}>{(list) => list.length === 0 ? <EmptyState title="No projects yet" action={create}>A project connects one Connector project to the workflow that governs it.</EmptyState> : (

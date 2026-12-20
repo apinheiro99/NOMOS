@@ -26,7 +26,7 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
     },
   });
   return (
-    <Panel title="Agents that use MCP" actions={<Button onClick={() => setCreating(true)}>New token</Button>}>
+    <Panel title="Agents that use MCP" actions={<Button onClick={() => setCreating(true)}>+ Token</Button>}>
       <Loaded query={agents}>{(list) => list.length === 0 ? <p className="muted">No agent has its own token yet.</p> : (
         <ul className="list">
           {list.map((a) => (
