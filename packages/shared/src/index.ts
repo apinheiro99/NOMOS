@@ -5,6 +5,7 @@ export { ARTIFACT_TEMPLATES, LATEST_ARTIFACT_TEMPLATES, TEMPLATE_CATALOG, latest
 export * from "./changes.ts";
 export * from "./description.ts";
 export * from "./executions.ts";
+export * from "./library.ts";
 export * from "./notification.ts";
 export * from "./audit.ts";
 export * from "./pills.ts";

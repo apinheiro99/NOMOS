@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, rank, sectionRules, seedLibrary,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
@@ -22,6 +22,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = [];
+  const library = seedLibrary();
   let chosen: DefaultWorkflow = null;
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
   const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
@@ -95,6 +96,25 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         checkRevision(template.revision, input.revision);
         template = { revision: input.revision + 1, template: ProjectTemplate.parse(input.template) };
         return template;
+      }),
+    },
+    library: {
+      get: () => answer(() => library),
+      publish: (input) => answer(() => {
+        const draft = TemplateDraft.parse(input);
+        const latest = latestVersions(library.versions.filter((v) => v.id === draft.id))[0];
+        if (latest && rank(draft.version) <= rank(latest.version)) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+        if (latestVersions(library.versions).some((v) => v.id !== draft.id && v.name.toLowerCase() === draft.name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
+        library.versions.push({ ...draft, fieldRules: sectionRules(draft.text, latest?.fieldRules), startsRound: latest?.startsRound ?? false });
+        return library;
+      }),
+      setStartsRound: (id, startsRound) => answer(() => {
+        for (const v of library.versions) if (v.id === id) v.startsRound = startsRound;
+        return library;
+      }),
+      setCards: (cards) => answer(() => {
+        library.cards = CardTemplates.parse(cards);
+        return library;
       }),
     },
     workflows: {

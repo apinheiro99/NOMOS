@@ -24,5 +24,8 @@
   --c-guard: #f2b829;
   --c-effect: #00b8d9;
   --c-git: #ff6b5e;
+  --c-selection: rgba(124, 108, 255, 0.4);
+  --c-diff-new: rgba(46, 204, 113, 0.18);
+  --c-diff-gone: rgba(255, 102, 122, 0.18);
   --c-backdrop: rgba(3, 5, 12, 0.72);
 }

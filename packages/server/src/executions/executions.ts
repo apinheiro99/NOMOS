@@ -6,9 +6,10 @@ import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/pr
 import { Problem, idempotencyKeyRequired, parseInput, pick } from "../problem.js";
 import type { ConnectorStory, ConnectorTask, ProjectSource, createProjects } from "../projects/projects.js";
 import type { Notifications } from "../notifications/notifications.js";
+import type { Templates } from "../templates/templates.js";
 import type { Workflows } from "../workflows/workflows.js";
 
-type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors>; notifications: Notifications };
+type Deps = { projects: ReturnType<typeof createProjects>; workflows: Workflows; actors: ReturnType<typeof createActors>; notifications: Notifications; templates: Templates };
 /** type: the Task or the Story with that number. A Task is the default. */
 type Request = { item: number; to: string; actor: string; artifact?: ArtifactInput; type?: GovernedItem };
 type Live = ConnectorTask | ConnectorStory;
@@ -37,7 +38,7 @@ const openTasksOf = (document: WorkflowDocument, tasks: ConnectorTask[], story: 
 /** What the version in force asks of the author. */
 const asked = ({ name, version, sections, fieldRules }: ArtifactModel) => ({ name, version, sections, fieldRules });
 
-export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors, notifications }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
+export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors, notifications, templates }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
   async function load(projectId: string) {
     const project = await projects.get(projectId);
     if (project.activeVersion === null) throw new Problem(409, "no-active-workflow", "No workflow in force", "Activate a workflow of this project first.");
@@ -325,8 +326,9 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
     /** The sections every card of the project is written with. Read before creating a card. */
     async contract(projectId: string) {
-      const { document, number } = await load(projectId);
-      return { workflowVersion: number, sections: document.cardSections };
+      const { number } = await load(projectId);
+      const cards = await templates.cardSections();
+      return { workflowVersion: number, sections: cards.task ?? [], storySections: cards.story ?? [] };
     },
 
     /** Everything an agent needs to act on a Task from a pointer: the stable card, the live state and the Execution Packet of the open round. All of it is read now from the Connector and NOMOS; nothing here is stored or copied. */
@@ -342,7 +344,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const text = starts && comments.find((c) => c.includes(`Artifact: ${starts.id}`));
       return {
         item, subject: task.subject, state: state.name, owner: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.name ?? task.owner, version: task.version, workflowVersion: number,
-        card: { sections: document.cardSections, description },
+        card: { sections: (await templates.cardSections()).task ?? [], description },
         artifacts: destinationsOf(document, state.id).flatMap((to) => {
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === state.id && t.to === to.id)!);
           return model ? [{ to: to.name, ...asked(model) }] : [];

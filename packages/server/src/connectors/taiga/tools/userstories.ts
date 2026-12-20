@@ -2,10 +2,12 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
-import { badDescription, bulkRefused, descriptionField } from "./description.js";
+import { badDescription, bulkRefused, descriptionField, type CardContracts } from "./description.js";
+import { descriptionContract } from "@nomos/shared";
 import { listPage, pageArg } from "./pagination.js";
 
-export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
+export function registerUserStoryTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+  const sections = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
     "taiga_userstories_list",
     "List user stories with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
@@ -47,7 +49,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("User story subject"),
-      description: descriptionField("story", "The card description, required."),
+      description: descriptionField("The card description, required.", sections),
       assigned_to: z.number().optional(),
       assigned_users: z.array(z.number()).optional(),
       blocked_note: z.string().optional(),
@@ -66,7 +68,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
-      const invalid = badDescription("story", params.description);
+      const invalid = badDescription("story", params.description, sections);
       if (invalid) return invalid;
       const data = await withUuid(client, "userstory", await client.post("/userstories", params));
       return {
@@ -119,7 +121,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("User Story ID"),
       subject: z.string().optional(),
-      description: descriptionField("story", "Send it only to change it; the new text is checked as a whole.").optional(),
+      description: descriptionField("Send it only to change it; the new text is checked as a whole.", sections).optional(),
       assigned_to: z.number().optional(),
       assigned_users: z.array(z.number()).optional(),
       status: z.number().optional(),
@@ -134,7 +136,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient) {
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("story", body.description);
+        const invalid = badDescription("story", body.description, sections);
         if (invalid) return invalid;
       }
       const data = await client.patch(`/userstories/${id}`, body);

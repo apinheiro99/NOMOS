@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { ApiProblem } from "@nomos/shared";
 
 const TYPES: Record<string, string> = {
@@ -56,11 +56,14 @@ export async function serveUi(root: string, pathname: string, req: IncomingMessa
   if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405, { ...SECURITY_HEADERS, allow: "GET, HEAD" }).end();
   try {
     const body = await readFile(path.join(root, name));
+    // The editor writes its own <style>: the page gets a new nonce each time it is served.
+    const nonce = name === "index.html" ? randomBytes(16).toString("base64") : null;
     res.writeHead(200, {
       ...SECURITY_HEADERS,
+      ...(nonce && { "content-security-policy": `${SECURITY_HEADERS["content-security-policy"]}; style-src 'self' 'nonce-${nonce}'` }),
       "content-type": TYPES[path.extname(name)] ?? "application/octet-stream",
       "cache-control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
-    }).end(req.method === "HEAD" ? undefined : body);
+    }).end(req.method === "HEAD" ? undefined : nonce ? body.toString().replace("</head>", `<meta name="csp-nonce" content="${nonce}"></head>`) : body);
   } catch {
     const missingBuild = name === "index.html";
     res.writeHead(missingBuild ? 503 : 404, { ...SECURITY_HEADERS, "content-type": "text/plain" }).end(missingBuild ? "The UI is not built. Run: npm run build" : "Not found");

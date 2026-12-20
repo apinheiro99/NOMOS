@@ -1,11 +1,11 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { bindStates, findPill, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
+import { bump, bindStates, findPill, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
 import { keys, useApi, useProjects, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ActivationDialog } from "../components/activation.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Field, Panel, messageOf } from "../components/ui.tsx";
-import { PublishBar, VersionStrip, bump } from "../components/versioning.tsx";
+import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { navigate } from "../router.ts";
 
 /** The number of a version, or of the published one it started from. `null`: nothing was published yet. */

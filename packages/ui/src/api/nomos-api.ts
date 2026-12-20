@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
+  ActivationPlan, ActorDirectory, CardTemplates, TemplateDraft, TemplateLibrary, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
   StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -20,6 +20,14 @@ export interface NomosApi {
     get(): Promise<StoredTemplate>;
     /** Rejects with 412 when the template changed since it was read. */
     save(template: StoredTemplate): Promise<StoredTemplate>;
+  };
+  /** The texts agents fill in. A published version never changes. */
+  library: {
+    get(): Promise<TemplateLibrary>;
+    /** Rejects with 409 when the number is not above the latest, or another template has the name. */
+    publish(draft: TemplateDraft): Promise<TemplateLibrary>;
+    setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
+    setCards(cards: CardTemplates): Promise<TemplateLibrary>;
   };
   workflows: {
     /** Gives a draft its number X.Y.Z, higher than any before. It can no longer change. */

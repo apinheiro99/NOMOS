@@ -1,9 +1,9 @@
-import { DEFAULT_ACTOR, PILLS, findPill, type Actor, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { DEFAULT_ACTOR, PILLS, findPill, headings, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../components/icons.tsx";
 import { Button, Field } from "../components/ui.tsx";
-import { ArtifactsEditor } from "./artifacts-editor.tsx";
+import { useLibrary } from "../api/context.ts";
 import type { Edit } from "./editor.ts";
 import type { Pill } from "@nomos/shared";
 
@@ -57,18 +57,7 @@ function FlowInspector({ document, onSelect, onEdit }: Props) {
       <p className="muted small">States marked as active count against the limit.</p>
       {document.states.length > 0 && <Outline title="States" items={document.states.map((s) => ({ id: s.id, label: s.name }))} onSelect={(id) => onSelect({ type: "state", id })} />}
       {document.transitions.length > 0 && <Outline title="Transitions" items={document.transitions.map((t) => ({ id: t.id, label: `${nameOf(document, t.from)} → ${nameOf(document, t.to)}` }))} onSelect={(id) => onSelect({ type: "transition", id })} />}
-      <ArtifactsEditor document={document} onEdit={onEdit} />
-      <CardSectionsField key={document.cardSections.join("\n")} sections={document.cardSections} onCommit={(sections) => onEdit({ type: "update-card-sections", sections })} />
     </>
-  );
-}
-
-/** The sections of every card, one per line, committed when leaving the field. */function CardSectionsField({ sections, onCommit }: { sections: string[]; onCommit: (sections: string[]) => void }) {
-  const [value, setValue] = useState(sections.join("\n"));
-  return (
-    <Field label="Card sections, one per line">{(control) => (
-      <textarea {...control} rows={9} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => onCommit(value.split("\n").map((line) => line.trim()).filter(Boolean))} />
-    )}</Field>
   );
 }
 
@@ -144,6 +133,20 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
 export const ASSIGN_PILLS = ["assign-actor", "assign-recipient", "assign-author"];
 
 function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
+  const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []);
+  /** A published template is copied into the workflow; one with the same name there is replaced by the newer text. */
+  const choose = (use: PillUse, name: string, chosen: string) => {
+    let value = chosen;
+    const template = published.find((t) => `lib:${t.id}` === chosen);
+    if (template) {
+      // Names are unique in a workflow whatever their letter case.
+      const existing = document.artifacts.find((a) => a.name.toLowerCase() === template.name.toLowerCase());
+      value = existing?.id ?? newId();
+      if (!existing) onEdit({ type: "add-artifact", id: value });
+      onEdit({ type: "update-artifact", id: value, patch: { name: template.name, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
+    }
+    onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [name]: value } });
+  };
   return (
     <>
       <h2>Transition</h2>
@@ -164,13 +167,16 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
               return (
                 <PillCard key={use.id} kind={kind} name={pill?.name ?? use.pill} onRemove={() => onEdit({ type: "remove-pill", transitionId: transition.id, id: use.id })}>
                   {pill?.params.map((param) => (
-                    <Field key={param.name} label={param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
-                      <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [param.name]: e.target.value } })}>
+                    <Field key={param.name} label={param.kind === "artifact" ? "Template" : param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
+                      <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => choose(use, param.name, e.target.value)}>
                         {!use.params[param.name] && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
                           <option value={DEFAULT_ACTOR}>Project default</option>
                           {actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : <>
+                          {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+                          {published.filter((t) => !document.artifacts.some((a) => a.name === t.name && a.version === t.version)).map((t) => <option key={t.id} value={`lib:${t.id}`}>{t.name} {t.version}</option>)}
+                        </>}
                       </select>
                     )}</Field>
                   ))}

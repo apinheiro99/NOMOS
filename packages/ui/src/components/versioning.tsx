@@ -1,8 +1,6 @@
+import { bump, rank } from "@nomos/shared";
 import { useState } from "react";
 import { Badge, Button } from "./ui.tsx";
-
-export const rank = (v: string) => v.split(".").reduce((n, p) => n * 1000 + Number(p), 0);
-export const bump = (v: string, level: string) => { const [a, b, c] = v.split(".").map(Number); return level === "major" ? `${a + 1}.0.0` : level === "minor" ? `${a}.${b + 1}.0` : `${a}.${b}.${c + 1}`; };
 
 /** The three newest as buttons, every version in the list. `versions` comes newest first. */
 export function VersionStrip({ versions, current, onPick }: { versions: string[]; current: string; onPick: (v: string) => void }) {
