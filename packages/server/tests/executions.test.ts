@@ -1153,3 +1153,40 @@ test("a deleted Story column refuses the Story promotion: nothing is written in 
   assert.equal((await moveStory("In Progress", "g2")).decision, "ALLOW");
   assert.equal(storyIs(), "In Progress");
 }));
+
+test("the owner is the one the Connector shows at the move, not the one an earlier preview read", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, stateOf } = await governed(pool);
+  await ownAccounts(use, id, tables);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  const held = (username: string | null) => { tables.tasks[0].assigned_to_extra_info = username === null ? null : { username }; };
+  held("gpt");
+  assert.equal((await use.executions.transitions(id, { item: 1, actor: "GPT" })).transitions.find((t) => t.to === "In Progress")?.decision, "ALLOW");
+  for (const [n, owner] of ["claude", null].entries()) {
+    held(owner);
+    assert.equal((await use.executions.execute(id, request, `late-${n}`)).decision, "DENY", String(owner));
+  }
+  assert.deepEqual([state.writes, stateOf(1)], [0, "To Do"]);
+  held("gpt");
+  assert.equal((await use.executions.execute(id, request, "now")).decision, "ALLOW");
+}));
+
+test("automatic promotion follows the active workflow version: without Tasks Closed nothing is promoted, and the version that has it pays once", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, moveStory, storyIs, finish, move } = await withStory(pool);
+  const { document } = await use.workflows.get(id);
+  const activate = async (transitions: typeof document.transitions, key: string) => {
+    const draft = await use.workflows.createDraft(id, { ...document, transitions }, 1, "test");
+    await use.activations.activate(id, draft.number, draft.revision, key, "test");
+  };
+  await activate(document.transitions.map((t) => ({ ...t, guards: t.guards.filter((g) => g.pill !== "tasks-closed") })), "without");
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  await finish(2);
+  assert.equal(storyIs(), "In Progress");
+
+  await activate(document.transitions, "with");
+  const writes = state.writes;
+  assert.equal((await move(3, "In Progress")).decision, "ALLOW");
+  assert.deepEqual([storyIs(), state.writes], ["Validation", writes + 2]);
+  assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
+  assert.equal(state.writes, writes + 3);
+}));
