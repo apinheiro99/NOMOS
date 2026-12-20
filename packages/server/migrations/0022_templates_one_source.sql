@@ -47,7 +47,7 @@ UPDATE workflow_versions SET document = jsonb_set(document, '{artifacts}', (
       AND (x.a -> 'fieldRules' IS NULL OR x.a -> 'fieldRules' = t.field_rules)
       AND t.field_rules ?& ARRAY(SELECT jsonb_array_elements_text(x.a -> 'sections'))
       AND (SELECT count(*) FROM jsonb_object_keys(t.field_rules)) = jsonb_array_length(x.a -> 'sections')
-    ORDER BY t.id LIMIT 1), x.a) ORDER BY x.n)
+    ORDER BY (t.id = x.a ->> 'templateId') IS TRUE DESC, t.id LIMIT 1), x.a - 'templateId') ORDER BY x.n)
   FROM jsonb_array_elements(document -> 'artifacts') WITH ORDINALITY x(a, n)))
 WHERE jsonb_array_length(coalesce(document -> 'artifacts', '[]'::jsonb)) > 0;
 

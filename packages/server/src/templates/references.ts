@@ -12,13 +12,6 @@ export const libraryRows = async (db: pg.Pool | pg.PoolClient): Promise<LibraryR
 
 export const content = (t: LibraryRow) => ({ name: t.name, startsRound: t.starts_round, sections: headings(t.body), fieldRules: t.field_rules });
 
-const same = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-};
-
 /** What the database holds, filled in from the library. */
 export function hydrate(document: StoredDocument, rows: LibraryRow[]): WorkflowDocument {
   const artifacts = (document.artifacts ?? []).map((a) => {
@@ -28,13 +21,13 @@ export function hydrate(document: StoredDocument, rows: LibraryRow[]): WorkflowD
   return WorkflowDocument.parse({ ...document, artifacts });
 }
 
-/** What the database keeps: a copy of a library version becomes its reference. Anything else keeps its content and no reference. */
+/** What the database keeps: the reference the artifact names, and nothing the library owns. It is never found by content, so two
+ * templates alike are never swapped. Without a version of the library to name, the artifact is the workflow's own and keeps its content. */
 export function dehydrate(document: WorkflowDocument, rows: LibraryRow[]): StoredDocument {
   const artifacts = document.artifacts.map((a) => {
-    const { id, name, startsRound, sections, fieldRules, ...rest } = a;
-    delete rest.templateId;
-    const found = rows.find((t) => t.type === "artifact" && t.version === a.version && t.name.toLowerCase() === name.toLowerCase() && same(headings(t.body), sections) && (fieldRules === undefined || same(t.field_rules, fieldRules)));
-    return found ? { id, templateId: found.id, ...rest } : { id, name, startsRound, sections, fieldRules, ...rest };
+    const { id, name, startsRound, sections, fieldRules, templateId, ...rest } = a;
+    const referenced = rows.some((t) => t.type === "artifact" && t.id === templateId && t.version === a.version);
+    return referenced ? { id, templateId, ...rest } : { id, name, startsRound, sections, fieldRules, ...rest };
   });
   return { ...document, artifacts };
 }

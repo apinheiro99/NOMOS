@@ -196,3 +196,20 @@ test("data from before 0022: a filled library stays, and the copies in workflows
   assert.deepEqual((await pool.query("SELECT id FROM template_versions")).rows, [{ id: "mine" }]);
   await rm(before, { recursive: true });
 }));
+
+const artifactsOf = async (pool: import("pg").Pool) => (await pool.query("SELECT document->'artifacts' AS a FROM workflow_versions ORDER BY number")).rows[0].a as Record<string, unknown>[];
+/** A second template exactly like the first: the library refuses the name, so only the database can hold it. Its id sorts first. */
+const twin = (pool: import("pg").Pool, id: string, version: string, as: string) => pool.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) SELECT $3, version, type, name, body, field_rules FROM template_versions WHERE id = $1 AND version = $2", [id, version, as]);
+
+test("a saved workflow keeps the reference it names: not the twin of its content, and no copy when name or body differ", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const project = await use.projects.create({ name: "P", start: "template" }, "k", "test");
+  const draft = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
+  const [first, ...others] = draft.document.artifacts;
+  await twin(pool, first.templateId!, first.version, "aaa-twin");
+  const changed = { ...draft.document, artifacts: [{ ...first, name: "Renamed here", sections: ["Edited"], fieldRules: { Edited: { requirement: "required" as const, instructions: "x" } } }, ...others] };
+  const saved = await use.workflows.saveDraft(project.id, draft.number, changed, draft.revision, "x");
+  const kept = (await pool.query("SELECT document->'artifacts'->0 AS a FROM workflow_versions WHERE number = $1", [draft.number])).rows[0].a;
+  assert.deepEqual([kept.templateId, kept.version, kept.name, kept.sections, kept.fieldRules], [first.templateId, first.version, undefined, undefined, undefined]);
+  assert.equal(saved.document.artifacts[0].name, first.name);
+}));
