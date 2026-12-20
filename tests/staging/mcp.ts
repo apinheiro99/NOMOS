@@ -1,5 +1,6 @@
 // Not a Playwright test on purpose: a failed one leaves a trace as an artifact, and here tokens travel.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -44,6 +45,18 @@ const ok = async <T>(call: Call, name: string, args: Record<string, unknown>) =>
 };
 const refused = async (call: Call, name: string, args: Record<string, unknown>, code: string) => assert.equal((await call<{ code: string }>(name, args)).code, code, name);
 
+/** The two agents of the template, each with a fresh token. */
+async function agents() {
+  const calls: Record<string, Call> = {};
+  for (const name of ["Claude", "GPT"]) {
+    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
+    const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
+    created.push({ id });
+    calls[name] = await connect(token);
+  }
+  return calls;
+}
+
 after(async () => {
   for (const { id } of created) await api("DELETE", `/agents/${id}`).catch(() => undefined);
   await Promise.all(clients.map((c) => c.close()));
@@ -53,13 +66,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
   const { revision, template } = await api<{ revision: number; template: { actors: Actor[] } }>("GET", "/template");
   const claude = template.actors.find((a) => a.id === "claude")!;
   if (!claude.permissions.includes("administrator")) await api("PUT", "/template", { ...template, actors: template.actors.map((a) => (a === claude ? { ...a, permissions: [...a.permissions, "administrator"] } : a)) }, revision);
-  const calls: Record<string, Call> = {};
-  for (const name of ["Claude", "GPT"]) {
-    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
-    const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
-    created.push({ id });
-    calls[name] = await connect(token);
-  }
+  const calls = await agents();
   const [claudeCall, gpt] = [calls.Claude, calls.GPT];
   let project = { id: "", connectorProject: "" }, taiga = 0, task: Task, inProgress = 0, todo = 0;
 
@@ -256,4 +263,40 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     await refused(claudeCall, "taiga_tasks_update", { id: task.id, version: current.version, status: current.status + 1 }, "governed-property");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
   });
+});
+
+type Scenario = {
+  cards: Record<string, { owned: boolean }>;
+  steps: { card: string; actor: string; to: string; expect: "ALLOW" | "DENY"; artifact?: boolean; recipient?: string; assigned?: string; why?: string }[];
+};
+
+// The moves are data: tests/staging/scenarios. After each one, Taiga must show the new status, or the old one when refused.
+test("the default workflow allows and refuses what the scenario file says", async () => {
+  const scenario = JSON.parse(readFileSync(new URL("scenarios/default-flow.json", import.meta.url), "utf8")) as Scenario;
+  const calls = await agents(), claude = calls.Claude;
+  const project = await ok<{ id: string }>(claude, "nomos_create_project", { name: `E2E ${number} flow`, start: "template", idempotency_key: `e2e-${number}-flow` });
+  const draft = await ok<Version>(claude, "nomos_get_workflow", { project_id: project.id });
+  await ok(claude, "nomos_activate_workflow", { project_id: project.id, version: 1, revision: draft.revision, idempotency_key: `e2e-${number}-flow-v1` });
+  const taiga = Number((await ok<{ connectorProject: string }>(claude, "nomos_get_project", { project_id: project.id })).connectorProject);
+  const me = await ok<{ id: number }>(claude, "taiga_users_me", {});
+  const cards: Record<string, Task> = {};
+  for (const [name, card] of Object.entries(scenario.cards)) cards[name] = await ok<Task>(claude, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION, ...(card.owned ? { assigned_to: me.id } : {}) });
+  const statusOf = async (card: Task) => (await ok<Task>(claude, "taiga_tasks_get", { id: card.id })).status;
+
+  for (const [index, step] of scenario.steps.entries()) {
+    const label = `step ${index + 1}: ${step.actor} moves ${step.card} to ${step.to}${step.why ? ` (${step.why})` : ""}`;
+    const call = calls[step.actor], card = cards[step.card];
+    let artifact: unknown;
+    if (step.artifact) {
+      const shown = await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(call, "nomos_get_transitions", { project_id: project.id, item: card.ref, actor: step.actor });
+      const asked = shown.transitions.find((x) => x.to === step.to)?.artifact;
+      assert.ok(asked, `${label}: no artifact is asked for`);
+      artifact = { model: "e2e-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((s) => [s, s === "Recipient actor" ? step.recipient : `E2E ${s}`])) };
+    }
+    const before = await statusOf(card);
+    const answer = await call<{ decision: string; reason: string; steps: { detail: string }[] }>("nomos_execute_transition", { project_id: project.id, item: card.ref, to: step.to, idempotency_key: `e2e-${number}-flow-${index}`, artifact });
+    assert.equal(answer.decision, step.expect, `${label}: ${JSON.stringify(answer)}`);
+    assert.equal((await statusOf(card)) !== before, step.expect === "ALLOW", `${label}: status in Taiga`);
+    if (step.assigned) assert.ok(answer.steps.some((s) => s.detail === `Assigned to ${step.assigned}.`), `${label}: ${JSON.stringify(answer.steps)}`);
+  }
 });
