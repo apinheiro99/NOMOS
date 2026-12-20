@@ -2,7 +2,7 @@ import type pg from "pg";
 import type { WorkflowDocument } from "@nomos/shared";
 import type { GovernedProperty, NomosConnector } from "../connectors/connector.js";
 import { recordEvent } from "../audit/audit.js";
-import { withTransaction } from "../db/project-lock.js";
+import { inTransaction } from "../db/project-lock.js";
 import { Problem } from "../problem.js";
 import type { Workflows } from "../workflows/workflows.js";
 
@@ -51,12 +51,7 @@ export function createAdmission(pool: pg.Pool, workflows: Workflows): Admission 
       : change.bornIn !== undefined
       ? `The workflow of "${name}" starts every Task in ${initial?.name ?? "its initial State"}. Create it there, then move it with nomos_execute_transition.`
       : `The workflow of "${name}" governs ${governed.map((p) => WORDS[p]).join(" and ")}, so ${tool} cannot change it. Use nomos_execute_transition to move the item. Other fields can be sent without it.`;
-    const client = await pool.connect();
-    try {
-      await withTransaction(client, () => recordEvent(client, id, { actor: "MCP", type: "transition", result: "deny", summary: `Direct call refused: ${tool}`, workflowVersion: version, steps: [{ name: "Admission", outcome: "fail", detail }] }));
-    } finally {
-      client.release();
-    }
+    await inTransaction(pool, (client) => recordEvent(client, id, { actor: "MCP", type: "transition", result: "deny", summary: `Direct call refused: ${tool}`, workflowVersion: version, steps: [{ name: "Admission", outcome: "fail", detail }] }));
     return new Problem(403, "governed-property", "The workflow governs this", detail);
   };
 }

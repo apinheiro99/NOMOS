@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
-import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
+import { ProjectLockBusyError, inTransaction, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
 import type { Templates } from "../templates/templates.js";
 import { defaultDocument, insertDraft } from "../workflows/workflows.js";
@@ -178,9 +178,8 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
   }
 
   async function register(name: string, key: string, author: string, found: ConnectorProject, document: WorkflowDocument, people: ActorDirectory): Promise<Project> {
-    const client = await pool.connect();
     try {
-      await withTransaction(client, async () => {
+      await inTransaction(pool, async (client) => {
         const { rows } = await client.query<{ id: string }>("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, key]);
         await client.query("INSERT INTO connector_bindings (project_id, connector, connector_project) VALUES ($1, $2, $3)", [rows[0].id, source.connector, found.id]);
         const draft = await insertDraft(client, rows[0].id, document, null, author);
@@ -195,8 +194,6 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       const winner = await byKey(key);
       if (winner) return winner;
       throw new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
-    } finally {
-      client.release();
     }
   }
 }

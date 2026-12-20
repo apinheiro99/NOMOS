@@ -13,10 +13,9 @@ import { createExecutions } from "../dist/executions/executions.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { mcpCaller } from "./support/mcp.ts";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+import { fill } from "./support/builders.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
-/** What an agent writes for a model of the template: every section it asks for. */
-const fill = (id: string, without: string[] = []): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === id)!.sections.filter((s) => !without.includes(s)).map((s) => [s, `text of ${s}`])) });
 const BLUEPRINT = fill("implementation-blueprint");
 
 /** A governed project with Tasks #1 to #3 in To Do, the first two with an owner. */
@@ -949,3 +948,17 @@ test("the project default actor of a Task follows the Execution Type of its card
   assert.deepEqual(await startedBy(card("Implementation"), change({}, { task: "gpt" })), ["claude"], "the type wins over the Task default");
   assert.deepEqual(await startedBy(card("Implementation"), change({ Implementation: null }, { task: "gpt" })), ["gpt"], "a type with nobody takes the Task default");
 });
+
+test("transition matrix: from every State of a Task the engine offers exactly the drawn moves and writes none of the others", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, status, tables, send } = await governed(pool);
+  const states = DEFAULT_WORKFLOW.states.filter((s) => s.itemType === "task");
+  let key = 0;
+  for (const from of states) {
+    tables.tasks[0].status = status(from.name);
+    const drawn = states.filter((to) => DEFAULT_WORKFLOW.transitions.some((t) => t.from === from.id && t.to === to.id)).map((s) => s.name);
+    const offered = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.map((t) => t.to);
+    assert.deepEqual(offered.sort(), [...drawn].sort(), from.name);
+    for (const to of states.filter((s) => !drawn.includes(s.name))) assert.equal((await send(1, to.name, `matrix-${key++}`)).decision, "DENY", `${from.name} → ${to.name}`);
+  }
+  assert.equal(state.writes, 0);
+}));

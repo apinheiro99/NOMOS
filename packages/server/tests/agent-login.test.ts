@@ -4,7 +4,6 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { DEFAULT_WORKFLOW, type ArtifactInput } from "@nomos/shared";
 import { composeNomos } from "../dist/compose.js";
 import { createAgentLogins } from "../dist/agents/logins.js";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
@@ -15,6 +14,7 @@ import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
 import { seal, unseal } from "../dist/secrets.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
+import { fill } from "./support/builders.ts";
 import { memoryTaiga } from "./support/taiga.ts";
 
 const KEY = Buffer.alloc(32, 1).toString("base64");
@@ -140,8 +140,6 @@ test("the session shares the Connector client, replaces a client when its login 
     taiga.close();
   }
 }));
-
-const fill = (id: string): ArtifactInput => ({ model: "claude-test", effort: "High", sections: Object.fromEntries(DEFAULT_WORKFLOW.artifacts.find((a) => a.id === id)!.sections.map((s) => [s, `text of ${s}`])) });
 
 test("over MCP an agent writes in Taiga with its own login, and a login that cannot be opened refuses without falling back or breaking the rest", needsDatabase, () => withDatabase(async (pool, db) => {
   process.env.NOMOS_SECRET_KEY = KEY;

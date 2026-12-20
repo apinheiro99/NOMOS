@@ -39,6 +39,8 @@ const openTasksOf = (document: WorkflowDocument, tasks: ConnectorTask[], story: 
 /** What the version in force asks of the author. */
 const asked = ({ name, version, sections, fieldRules }: ArtifactModel) => ({ name, version, sections, fieldRules });
 
+const busy = () => new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
+
 export function createExecutions(pool: pg.Pool, source: ProjectSource, { projects, workflows, actors, notifications, templates }: Deps, writeLimitMs = WRITE_LIMIT_MS) {
   async function load(projectId: string) {
     const project = await projects.get(projectId);
@@ -293,7 +295,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           return event;
         });
       } catch (error) {
-        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
+        if (error instanceof ProjectLockBusyError) throw busy();
         throw error;
       }
     },
@@ -419,7 +421,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
         });
       } catch (error) {
-        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
+        if (error instanceof ProjectLockBusyError) throw busy();
         throw error;
       }
     },

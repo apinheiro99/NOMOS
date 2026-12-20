@@ -66,3 +66,13 @@ export async function withTransaction<T>(client: pg.PoolClient, fn: () => Promis
     throw e;
   }
 }
+
+/** One transaction on a connection of its own, released at the end. */
+export async function inTransaction<T>(pool: pg.Pool, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    return await withTransaction(client, () => fn(client));
+  } finally {
+    client.release();
+  }
+}

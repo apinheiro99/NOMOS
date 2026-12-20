@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { ActorDirectory, type Actor, type Permission } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
-import { withTransaction } from "../db/project-lock.js";
+import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, pick, projectNotFound, revisionConflict } from "../problem.js";
 
 export const createActors = (pool: pg.Pool) => ({
@@ -36,17 +36,12 @@ export const createActors = (pool: pg.Pool) => ({
     const ids = new Set(directory.actors.map((a) => a.id));
     if (ids.size !== directory.actors.length) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "Two actors have the same id.");
     if ([...Object.values(directory.defaults), ...Object.values(directory.executionDefaults)].some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");
-    const client = await pool.connect();
-    try {
-      await withTransaction(client, async () => {
-        const { rows } = await client.query("UPDATE actor_directories SET directory = $3, revision = revision + 1 WHERE project_id::text = $1 AND revision = $2 RETURNING project_id", [projectId, revision, JSON.stringify(directory)]);
-        if (rows.length === 0) throw revisionConflict((await this.get(projectId)).revision);
-        const active = await client.query("SELECT number FROM workflow_versions WHERE project_id = $1 AND status = 'active'", [rows[0].project_id]);
-        await recordEvent(client, rows[0].project_id, { actor: author, type: "configuration", summary: "Actors changed", workflowVersion: active.rows[0]?.number ?? null, steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
-      });
-    } finally {
-      client.release();
-    }
+    await inTransaction(pool, async (client) => {
+      const { rows } = await client.query("UPDATE actor_directories SET directory = $3, revision = revision + 1 WHERE project_id::text = $1 AND revision = $2 RETURNING project_id", [projectId, revision, JSON.stringify(directory)]);
+      if (rows.length === 0) throw revisionConflict((await this.get(projectId)).revision);
+      const active = await client.query("SELECT number FROM workflow_versions WHERE project_id = $1 AND status = 'active'", [rows[0].project_id]);
+      await recordEvent(client, rows[0].project_id, { actor: author, type: "configuration", summary: "Actors changed", workflowVersion: active.rows[0]?.number ?? null, steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
+    });
     return { ...directory, revision: revision + 1 };
   },
 });

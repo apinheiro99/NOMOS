@@ -7,6 +7,12 @@ import { badDescription, bulkRefused, descriptionField, type CardContracts } fro
 import { descriptionContract } from "@nomos/shared";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
+/** A linked Task inherits the Sprint of its Story: another one is refused instead of silently ignored by Taiga. */
+const sprintConflict = (milestone: number, storyId: number, storyMilestone: number | null | undefined) => ({
+  isError: true,
+  content: [{ type: "text" as const, text: `milestone ${milestone} conflicts with user story ${storyId} (milestone ${storyMilestone ?? "none"}): a linked task inherits the story's Sprint. Update the story's milestone first, or omit milestone.` }],
+});
+
 export function registerTaskTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
   const sections = contracts.task === undefined ? descriptionContract("task") : contracts.task;
   server.tool(
@@ -66,10 +72,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
       if (params.user_story !== undefined && params.milestone !== undefined) {
         const story = (await client.get(`/userstories/${params.user_story}`)) as { milestone?: number | null };
         if ((story.milestone ?? null) !== params.milestone) {
-          return {
-            isError: true,
-            content: [{ type: "text" as const, text: `milestone ${params.milestone} conflicts with user story ${params.user_story} (milestone ${story.milestone ?? "none"}): a linked task inherits the story's Sprint. Update the story's milestone first, or omit milestone.` }],
-          };
+          return sprintConflict(params.milestone, params.user_story, story.milestone);
         }
       }
       const body = { ...params, description: await canonicalizeText(params.description, projectResolver(client, params.project), projectTypeResolver(client, params.project)) };
@@ -146,10 +149,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
         if (storyId != null) {
           const story = (await client.get(`/userstories/${storyId}`)) as { milestone?: number | null };
           if ((story.milestone ?? null) !== body.milestone) {
-            return {
-              isError: true,
-              content: [{ type: "text" as const, text: `milestone ${body.milestone} conflicts with user story ${storyId} (milestone ${story.milestone ?? "none"}): a linked task inherits the story's Sprint. Update the story's milestone first, or omit milestone.` }],
-            };
+            return sprintConflict(body.milestone, storyId, story.milestone);
           }
         }
       }
