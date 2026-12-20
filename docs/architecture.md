@@ -1527,7 +1527,7 @@ Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono 
 
 Apagar é apagar: as linhas saem do banco, sem marca de exclusão. A tela sempre pede confirmação. O número de uma versão de Workflow apagada nunca volta; a auditoria não é tocada e continua legível.
 
-- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). O que está em uso (`GET /template-usage`) exige substituto no corpo (`replacement`), aplicado também à versão em vigor; o último de um tipo não se apaga.
+- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). O que está em uso (`GET /template-usage`) exige substituto no corpo (`replacement`), aplicado também à versão em vigor; assim o último de um tipo em uso não se apaga. Sem uso, a biblioteca pode ficar vazia, e o que foi apagado não volta sozinho.
 - **Referência.** O workflow gravado guarda `templateId` e `version`; nome, seções, regras e "inicia rodada" são lidos da biblioteca. Só um conteúdo que não existe na biblioteca fica escrito no documento.
 - **Retenção.** O apagado fica em `deleted_items` pelos dias de `retention` (5 de início; 0 apaga na hora), com Restore (`/retention`, `/deleted-items/:key/restore`). Uma rotina de hora em hora elimina o vencido. Restore não refaz a substituição.
 - **Versão de Workflow.** Rascunho, publicada ou arquivada (`DELETE .../workflow-versions/:n`, MCP `nomos_delete_version`), com o registro de ativação dela. Recusado para a versão em vigor, para o Default de novos projetos e para a única versão do projeto.

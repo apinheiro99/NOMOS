@@ -179,7 +179,6 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         const kept = library.versions.filter((v) => !gone.includes(v));
         const whole = !kept.some((v) => v.id === id);
         const types = whole ? (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id) : [];
-        if (whole && !kept.some((v) => v.type === gone[0].type)) throw problem(409, "template-last", "This cannot be deleted", "It is the last one of its kind. Create another one first.");
         const inUse = types.length > 0 || uses().some((u) => u.templateId === id && gone.some((g) => g.version === u.version));
         const to = replacement && named(replacement.id, replacement.version);
         if (inUse && (!to || gone.includes(to) || to.type !== gone[0].type)) throw problem(409, "template-in-use", "This is in use", "Choose what takes its place.");

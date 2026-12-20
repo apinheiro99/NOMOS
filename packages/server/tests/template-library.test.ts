@@ -167,12 +167,16 @@ test("what is used needs a replacement, workflows keep a reference, and the dele
   assert.deepEqual((await use.retention.get()).items, []);
 }));
 
-test("the last template of a kind stays", needsDatabase, () => withDatabase(async (pool) => {
+test("the last template of a kind in use stays, and an emptied library stays empty after a restart", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
-  const ids = [...new Set((await use.templates.library()).versions.filter((v) => v.type === "description").map((v) => v.id))];
+  const ids = [...new Set((await use.templates.library()).versions.map((v) => v.id))];
+  for (const id of ids.filter((i) => i !== "story-description" && i !== "task-description")) await use.templates.remove(id);
+  await use.templates.remove("story-description", undefined, { id: "task-description", version: "1.1.0" });
+  await assert.rejects(use.templates.remove("task-description"), { code: "template-in-use" });
   await use.templates.setCards({ epic: null, story: null, task: null, issue: null });
-  for (const id of ids.slice(1)) await use.templates.remove(id);
-  await assert.rejects(use.templates.remove(ids[0]), { code: "template-last" });
+  await use.templates.remove("task-description");
+  const { use: restarted } = await setup(pool);
+  assert.deepEqual(await restarted.templates.library(), { versions: [], cards: { epic: null, story: null, task: null, issue: null } });
 }));
 
 test("data from before 0022: a filled library stays, and the copies in workflows become references", needsDatabase, () => withDatabase(async (pool) => {

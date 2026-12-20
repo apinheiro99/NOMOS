@@ -89,7 +89,7 @@ export function createTemplates(pool: pg.Pool) {
       });
       return library();
     },
-    /** Deletes the rows of one version, or of the whole template. What is used needs a replacement; the last template of a kind stays. */
+    /** Deletes the rows of one version, or of the whole template. What is used needs a replacement, so the last template of a kind in use stays. */
     async remove(id: string, version?: string, replacement?: unknown): Promise<TemplateLibrary> {
       const to = named(replacement);
       await locked(async (client) => {
@@ -97,7 +97,6 @@ export function createTemplates(pool: pg.Pool) {
         const gone = all.filter((v) => v.id === id && (version === undefined || v.version === version));
         if (gone.length === 0) throw unknown();
         const whole = gone.length === all.filter((v) => v.id === id).length;
-        if (whole && !all.some((v) => v.id !== id && v.type === gone[0].type)) throw new Problem(409, "template-last", "This cannot be deleted", "It is the last one of its kind. Create another one first.");
         const uses = (await usage(client)).filter((u) => u.templateId === id && (u.version === null ? whole : gone.some((g) => g.version === u.version)));
         const target = to && all.find((v) => v.id === to.id && v.version === to.version && !gone.includes(v) && v.type === gone[0].type);
         if (uses.length > 0 && !target) throw new Problem(409, "template-in-use", "This is in use", "Choose what takes its place.");
