@@ -24,7 +24,8 @@ export function hydrate(document: StoredDocument, rows: LibraryRow[]): WorkflowD
 }
 
 /** What the database keeps: the reference the artifact names, and nothing the library owns. It is never found by content, so two
- * templates alike are never swapped. Without a version of the library to name, the artifact is the workflow's own and keeps its content. */
+ * templates alike are never swapped. An artifact that names no template is the workflow's own and keeps its content; a name the library
+ * does not hold is refused, never turned into a copy in silence. */
 export function dehydrate(document: WorkflowDocument, rows: LibraryRow[]): StoredDocument {
   const artifacts = document.artifacts.map((a) => {
     const { id, name, startsRound, sections, fieldRules, templateId, ...rest } = a;
@@ -32,17 +33,22 @@ export function dehydrate(document: WorkflowDocument, rows: LibraryRow[]): Store
     // Refused, not dropped in silence nor kept as a second copy. "Starts a round" is left out: the library may change it under an open draft.
     if (found && !(name === found.name && isDeepStrictEqual(sections, headings(found.body)) && (fieldRules === undefined || isDeepStrictEqual(fieldRules, found.field_rules))))
       throw new Problem(422, "template-content-changed", "The template is not editable here", `${name} ${a.version} belongs to the template library. Publish a new version there, or take the reference out of the artifact.`);
+    if (!found && templateId !== undefined)
+      throw new Problem(422, "template-missing", "The template is not in the library", `${name} ${a.version} names a template version the library does not hold. Choose an existing version, or take the reference out of the artifact.`);
     return found ? { id, templateId, ...rest } : { id, name, startsRound, sections, fieldRules, ...rest };
   });
   return { ...document, artifacts };
 }
 
-/** The shipped workflow with its templates as the library has them now: the same version, or else the newest of the same template. */
+/** The shipped workflow with its templates as the library has them now: the same version, or else the newest of the same template.
+ * A template deleted from the library leaves the shipped text as the workflow's own. */
 export function fromLibrary(document: WorkflowDocument, rows: LibraryRow[]): WorkflowDocument {
   const artifacts = document.artifacts.map((a) => {
     const own = rows.filter((t) => t.id === a.templateId).sort((x, y) => compareReleases(y.version, x.version));
     const found = own.find((t) => t.version === a.version) ?? own[0];
-    return found ? { ...a, version: found.version, ...content(found) } as typeof a : a;
+    if (found) return { ...a, version: found.version, ...content(found) } as typeof a;
+    const { templateId: _deleted, ...copy } = a;
+    return copy as typeof a;
   });
   return { ...document, artifacts };
 }
