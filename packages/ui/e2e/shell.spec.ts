@@ -1,6 +1,6 @@
 import { expect, expectAccessible, test } from "./support.ts";
 
-const PAGES = ["Overview", "Projects", "Workflow", "Actors", "Audit", "Config"];
+const PAGES = ["Overview", "Projects", "Workflow", "Actors", "Audit", "Connectors", "Config"];
 
 test("the menu opens every screen, each one accessible and marked as demo", async ({ page }) => {
   await page.goto("/");
@@ -11,6 +11,13 @@ test("the menu opens every screen, each one accessible and marked as demo", asyn
     await expect(page.getByText("Demo data")).toBeVisible();
     await expectAccessible(page);
   }
+});
+
+test("every entry of the menu has its own icon", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  const icons = await page.getByRole("navigation", { name: "Main" }).getByRole("link").evaluateAll((links) => links.map((l) => l.querySelector("svg")!.innerHTML));
+  expect(new Set(icons).size).toBe(icons.length);
 });
 
 test("the menu shows the build of the server that is running", async ({ page }) => {

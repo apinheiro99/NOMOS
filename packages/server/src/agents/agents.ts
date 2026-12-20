@@ -67,7 +67,7 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
     async setLogin(id: string, input: unknown): Promise<AgentToken> {
       const agent = await one(id);
       const connector = await settings.read();
-      if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga, and then type the login of the agent.");
+      if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
       const { username, password } = parseInput(AgentLogin, input, "agent-login");
       const sealed = seal(password, id);
       const problem = await refusal(source, { url: connector.url, username, password });

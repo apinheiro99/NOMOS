@@ -6,30 +6,35 @@ import { Icon } from "../components/icons.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { AgentsPanel } from "./agents.tsx";
-import { TemplatePanel } from "./template.tsx";
 
 type Connector = SystemStatus["connector"];
+
+export function Connectors() {
+  return (
+    <Loaded query={useSystem()}>{({ connector }) => (
+      <>
+        <ConnectorPanel connector={connector} />
+        <Panel title={`What ${connector.name} offers`}>
+          <ul className="list">
+            {Object.entries(CAPABILITY_LABELS).map(([id, label]) => {
+              const supported = connector.capabilities.includes(id);
+              return <li key={id}><span>{label}</span><Badge tone={supported ? "ok" : "neutral"}>{supported ? "Supported" : "Not supported"}</Badge></li>;
+            })}
+          </ul>
+        </Panel>
+      </>
+    )}</Loaded>
+  );
+}
 
 export function Config() {
   return (
     <Loaded query={useSystem()}>{({ connector, database }) => (
       <>
-        <ConnectorPanel connector={connector} />
         <AgentsPanel connector={connector} />
-        <TemplatePanel />
-        <div className="grid">
-          <Panel title={`What ${connector.name} offers`}>
-            <ul className="list">
-              {Object.entries(CAPABILITY_LABELS).map(([id, label]) => {
-                const supported = connector.capabilities.includes(id);
-                return <li key={id}><span>{label}</span><Badge tone={supported ? "ok" : "neutral"}>{supported ? "Supported" : "Not supported"}</Badge></li>;
-              })}
-            </ul>
-          </Panel>
-          <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
-            <p className="muted">{database.detail}</p>
-          </Panel>
-        </div>
+        <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
+          <p className="muted">{database.detail}</p>
+        </Panel>
       </>
     )}</Loaded>
   );

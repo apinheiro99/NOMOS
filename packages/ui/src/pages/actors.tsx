@@ -21,6 +21,15 @@ const EXECUTION = {
 } as const satisfies Record<ExecutionType, string>;
 const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<ItemType, string>;
 
+/** Epics have no default actor yet: shown as not working, nothing is saved. */
+function EpicDefault({ actors }: { actors: Actor[] }) {
+  return (
+    <div className="soon-field" title="Soon">
+      <Field label="Epics">{(c) => <select {...c}><option value="">Nobody</option><option>Anyone</option>{actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
+    </div>
+  );
+}
+
 export function Actors({ project }: { project: Project }) {
   return <Loaded query={useActors(project.id)}>{(directory) => <Directory project={project} directory={directory} />}</Loaded>;
 }
@@ -74,21 +83,27 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
           ))}
         </ul>
       </Panel>
-      <Panel title="Default actor by type of item and Execution Type">
+      <Panel title="Who creates each type of item">
         <div className="stack">
-          <p className="muted">Used by Assign Actor when it is set to the project default.</p>
-          <div className="grid">
+          <p className="muted">Who creates the item is its first assignee. "Assign to: project default" uses it too.</p>
+          <div className="cols">
+            <EpicDefault actors={directory.actors} />
             {ItemType.options.map((type) => (
               <Field key={type} label={ITEM[type]}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
+                  <option className="soon-option" disabled>Anyone (soon)</option>
                   {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
               )}</Field>
             ))}
           </div>
-          <p className="muted">A Task takes the actor of its Execution Type. Nobody here: it takes the actor of Tasks above.</p>
-          <div className="grid">
+        </div>
+      </Panel>
+      <Panel title="Who does a Task, by Execution Type">
+        <div className="stack">
+          <p className="muted">Nobody here: the Task goes to the actor of Tasks above.</p>
+          <div className="cols">
             {ExecutionType.options.map((type) => (
               <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>

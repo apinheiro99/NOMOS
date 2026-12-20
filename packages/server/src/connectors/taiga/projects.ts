@@ -16,7 +16,7 @@ async function addMembers(taiga: TaigaClient, project: number, { actors }: Proje
     const role = (await taiga.post("/roles", { project, name, permissions, computable: false })) as Row;
     await taiga.post("/memberships", { project, role: role.id, username: account }).catch((error: Error & { status?: number }) => {
       if (error.status !== 400) throw error;
-      throw new Problem(422, "member-refused", "An account was not accepted", `Taiga did not accept the account "${account}" of ${name}. It must exist and already share a project with the account NOMOS uses. Change it in Config, Project template. Nothing was created.`);
+      throw new Problem(422, "member-refused", "An account was not accepted", `Taiga did not accept the account "${account}" of ${name}. It must exist and already share a project with the account NOMOS uses. Change it in Projects, Project template. Nothing was created.`);
     });
   }
 }

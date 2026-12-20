@@ -13,9 +13,9 @@ test.describe("with a real Taiga", () => {
   // The project can be connected only once, so a second try would fail for another reason.
   test.describe.configure({ retries: 0 });
 
-  test("Taiga is connected from Config, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
+  test("Taiga is connected from Connectors, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
-    await page.goto("/#/config");
+    await page.goto("/#/connectors");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
     // Staging keeps its database, so from the second run on it is already connected.
     const change = taiga.getByRole("button", { name: "Change connection" });
@@ -31,7 +31,7 @@ test.describe("with a real Taiga", () => {
     const watcher = await page.context().newPage();
     await watcher.goto("/#/projects");
     await page.goto("/#/projects");
-    await page.getByRole("button", { name: "New project" }).first().click();
+    await page.getByRole("button", { name: "+ Project" }).first().click();
     const dialog = page.getByRole("dialog", { name: "New project" });
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByLabel("An existing Taiga project, with its statuses").check();
@@ -52,7 +52,7 @@ test.describe("with a real Taiga", () => {
 
     // NOMOS creates this one in Taiga. Activation reads the real statuses there, so it only passes if they were all created.
     await page.goto("/#/projects");
-    await page.getByRole("button", { name: "New project" }).first().click();
+    await page.getByRole("button", { name: "+ Project" }).first().click();
     await dialog.getByLabel("Name").fill(`${name} born`);
     await dialog.getByRole("button", { name: "Create project" }).click();
     await expect(page.getByText("Draft v1")).toBeVisible({ timeout: 60_000 });

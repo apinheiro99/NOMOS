@@ -1,5 +1,7 @@
 import { expect, expectAccessible, test } from "./support.ts";
 
+const SOON = "rgb(208, 156, 245)";
+
 test("a person sets up a whole project: create, draw, actors, activate", async ({ page }) => {
   await page.goto("/#/projects");
   await page.getByRole("button", { name: "+ Project" }).click();
@@ -109,14 +111,14 @@ test("audit filters, pages and settles an uncertain effect once", async ({ page 
 });
 
 test("every screen shows its error and recovers by trying again", async ({ page }) => {
-  for (const screen of ["projects", "workflow", "actors", "audit", "config"]) {
+  for (const screen of ["projects", "workflow", "actors", "audit", "connectors", "config"]) {
     await page.goto(`/?scenario=error#/${screen}`);
     await expect(page.getByRole("alert").first()).toContainText("NOMOS is unavailable");
   }
 });
 
-test("the Connector is connected from Config, and a refused account changes nothing", async ({ page }) => {
-  await page.goto("/#/config");
+test("the Connector is connected from Connectors, and a refused account changes nothing", async ({ page }) => {
+  await page.goto("/#/connectors");
   const panel = page.getByRole("region", { name: "Connector: Taiga" });
   const connection = panel.getByRole("status", { name: "Connection" });
   await expect(connection).toContainText("Connected to Taiga");
@@ -142,6 +144,42 @@ test("the Connector is connected from Config, and a refused account changes noth
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(panel.getByLabel("Address")).toHaveCount(0);
   await expect(connection).toContainText("https://taiga.example.org · account helper");
+});
+
+test("Connectors says what Taiga offers, Projects holds the template, and Config keeps agents and database", async ({ page }) => {
+  await page.goto("/#/connectors");
+  await expect(page.getByRole("region", { name: "What Taiga offers" })).toContainText("Supported");
+  await expect(page.getByRole("region", { name: "Project template" })).toHaveCount(0);
+  await page.goto("/#/config");
+  await expect(page.getByRole("region", { name: "Database" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agents that use MCP" })).toBeVisible();
+  for (const name of ["Connector: Taiga", "What Taiga offers", "Project template"]) await expect(page.getByRole("region", { name })).toHaveCount(0);
+  await page.goto("/#/projects");
+  await expect(page.getByRole("region", { name: "Projects", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Project template" })).toBeVisible();
+});
+
+test("the workflow of every new project comes before what the template means", async ({ page }) => {
+  await page.goto("/#/projects");
+  const field = page.getByRole("region", { name: "Project template" }).getByRole("combobox", { name: "Workflow of every new project" });
+  // As in the approved mock: the field comes first, then what the template means.
+  const note = page.getByText("Every new project is born with these lists and actors.");
+  expect((await field.boundingBox())!.y).toBeLessThan((await note.boundingBox())!.y);
+});
+
+test("who creates each type of item is apart from who does a Task, and what does not work yet is purple", async ({ page }) => {
+  await page.goto("/#/actors/gpt-claude");
+  const creates = page.getByRole("region", { name: "Who creates each type of item" });
+  const does = page.getByRole("region", { name: "Who does a Task, by Execution Type" });
+  for (const name of ["Epics", "Stories", "Tasks", "Issues"]) await expect(creates.getByRole("combobox", { name })).toBeVisible();
+  await expect(does.getByRole("combobox")).toHaveCount(4);
+  await expect(creates.getByRole("combobox", { name: "Epics" })).toHaveCSS("color", SOON);
+  const anyone = creates.getByRole("combobox", { name: "Tasks" }).getByRole("option", { name: "Anyone (soon)" });
+  await expect(anyone).toBeDisabled();
+  await expect(anyone).toHaveCSS("color", SOON);
+  await creates.getByRole("combobox", { name: "Epics" }).selectOption("Anyone");
+  await expect(page.getByText("Actors saved")).toHaveCount(0);
+  await expectAccessible(page);
 });
 
 test("an agent token is created in Config, shown once and revoked", async ({ page }) => {
@@ -185,8 +223,8 @@ test("an agent token is created in Config, shown once and revoked", async ({ pag
   await expect(panel).toContainText("No agent has its own token yet");
 });
 
-test("Config edits provisioning only, and the next project is born from the version chosen as default", async ({ page }) => {
-  await page.goto("/#/config");
+test("the project template edits provisioning only, and the next project is born from the version chosen as default", async ({ page }) => {
+  await page.goto("/#/projects");
   const panel = page.getByRole("region", { name: "Project template" });
   await panel.getByRole("button", { name: "Edit template" }).click();
   await expectAccessible(page);

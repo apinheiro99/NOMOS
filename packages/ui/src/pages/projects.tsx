@@ -1,3 +1,4 @@
+import { TemplatePanel } from "./template.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NewProject } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
@@ -8,7 +9,7 @@ import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, messageOf 
 import { newId } from "../new-id.ts";
 import { hrefTo, navigate } from "../router.ts";
 
-export function Projects() {
+function ProjectList() {
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
   const create = <Button weight="primary" onClick={() => setCreating(true)}>+ Project</Button>;
@@ -86,5 +87,14 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
         </form>
       )}</Loaded>
     </Dialog>
+  );
+}
+
+export function Projects() {
+  return (
+    <>
+      <ProjectList />
+      <TemplatePanel />
+    </>
   );
 }
