@@ -2,11 +2,13 @@ import { headings, latestVersions, compareReleases, type CardTemplates, type Tem
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { keys, useApi, useLibrary } from "../api/context.ts";
+import { ConfirmDialog } from "../components/dialog.tsx";
 import { LiveMarkdown } from "../components/live-markdown.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { newId } from "../new-id.ts";
+import { useLeaveGuard } from "../router.ts";
 
 const KINDS = { artifact: "Written when a card moves", description: "Card description" } as const;
 /** Null: nothing checks the description of this type of item yet. */
@@ -37,6 +39,12 @@ function Library({ library }: { library: TemplateLibrary }) {
   const older = versions.find((v) => v.version === compare);
   const shown = draft ?? current;
   const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setCompare(""); };
+  const dirty = draft !== null && (draft.name !== current.name || draft.text !== current.text);
+  // What the person was doing when the draft stood in the way.
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const unlessDirty = (go: () => void) => (dirty ? setLeaving(() => go) : go());
+  const pick = (to: string, version: string) => { if (to !== current.id || version !== current.version) unlessDirty(() => show(to, version)); };
+  useLeaveGuard(dirty, (go) => setLeaving(() => go));
   const suggested = draft && headings(draft.text).join() !== headings(current.text).join() ? "minor" : "patch";
   const lines = shown.text.split("\n"), before = older?.text.split("\n") ?? [];
   const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
@@ -49,18 +57,18 @@ function Library({ library }: { library: TemplateLibrary }) {
   return (
     <>
       <div className="library">
-        <Panel title="Library" actions={<Button weight="primary" onClick={() => create(current, false)}>+ Template</Button>}>
+        <Panel title="Library" actions={<Button weight="primary" onClick={() => unlessDirty(() => create(current, false))}>+ Template</Button>}>
           {(["artifact", "description"] as const).map((type) => (
             <div key={type} className="stack">
               <h3 className="small muted">{KINDS[type]}</h3>
               <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
-                <li key={t.id}><button type="button" aria-current={t.id === current.id ? "true" : undefined} onClick={() => show(t.id, t.version)}><span>{t.name}</span> <span className="muted small">{t.version}</span></button></li>
+                <li key={t.id}><button type="button" aria-current={t.id === current.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}><span>{t.name}</span> <span className="muted small">{t.version}</span></button></li>
               ))}</ul>
             </div>
           ))}
         </Panel>
-        <Panel title={shown.name} actions={<Button onClick={() => create(current, true)}>Copy as new template</Button>}>
-          <VersionStrip versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => show(current.id, v)} />
+        <Panel title={shown.name} actions={<Button onClick={() => unlessDirty(() => create(current, true))}>Copy as new template</Button>}>
+          <VersionStrip versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)} />
           <div className="row">
             <Field label="Name">{(c) => <input {...c} value={shown.name} maxLength={60} onChange={(e) => setDraft({ name: e.target.value, text: shown.text })} />}</Field>
             {versions.length > 1 && <Field label="Compare with">{(c) => <select {...c} value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Nothing</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version}>{v.version}</option>)}</select>}</Field>}
@@ -90,6 +98,11 @@ function Library({ library }: { library: TemplateLibrary }) {
           ))}
         </div>
       </Panel>
+      {leaving && (
+        <ConfirmDialog title="Discard unpublished changes?" action="Discard changes" cancel="Keep editing" onClose={() => setLeaving(null)} onConfirm={() => { setLeaving(null); setDraft(null); setReset(reset + 1); leaving(); }}>
+          <p>Your changes to <strong>{current.name} {current.version}</strong> are not published. If you discard them, they cannot be recovered.</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }
