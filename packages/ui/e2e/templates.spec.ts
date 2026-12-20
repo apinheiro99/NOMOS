@@ -219,7 +219,7 @@ test("nothing is asked when the draft equals what is published", async ({ page }
   await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
 });
 
-test("a version and a whole template are deleted after asking, and a chosen description is left as None", async ({ page }) => {
+test("a version and a whole template are deleted after asking, and a description in use asks for a replacement", async ({ page }) => {
   await pick(page, "Task Description");
   const versions = page.getByRole("button", { name: /^Delete version / });
   await versions.click();
@@ -229,9 +229,25 @@ test("a version and a whole template are deleted after asking, and a chosen desc
   await expect(one).toBeHidden();
   await page.getByRole("button", { name: "Delete template" }).click();
   const whole = page.getByRole("dialog", { name: "Delete Task Description?" });
-  await expect(whole).toContainText("card description of Tasks: that type is left as None");
+  await expect(whole.getByRole("list", { name: "Used by" })).toContainText("Card description of Tasks");
+  await expect(whole.getByRole("button", { name: "Delete template" })).toBeDisabled();
+  await whole.getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Story description 1.0.0" });
   await expectAccessible(page);
   await whole.getByRole("button", { name: "Delete template" }).click();
   await expect(library(page).getByRole("button", { name: /^Task Description/ })).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("story-description");
+});
+
+test("a used template lists many users, and moves them to the replacement", async ({ page }) => {
+  await expect(library(page).getByRole("button", { name: /^Implementation Blueprint/ })).toContainText("20 in use");
+  await page.getByRole("button", { name: "Delete version 1.4.2" }).click();
+  const version = page.getByRole("dialog");
+  await expect(version.getByRole("listitem")).toHaveCount(18);
+  await version.getByRole("button", { name: "Cancel" }).click();
+  await pick(page, "Execution Handoff");
+  await page.getByRole("button", { name: "Delete template" }).click();
+  const whole = page.getByRole("dialog");
+  await whole.getByRole("combobox", { name: "Replace with" }).selectOption({ label: "Workflow Request 1.1.0" });
+  await whole.getByRole("button", { name: "Delete template" }).click();
+  await expect(library(page).getByRole("button", { name: /^Workflow Request/ })).toContainText("2 in use");
 });

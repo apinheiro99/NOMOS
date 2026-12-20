@@ -158,10 +158,15 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .versionbar select, .versionbar input { width: auto; max-width: 170px; }
 .row .level, .versionbar .level { width: auto; max-width: 210px; }
 .versionbar .row { flex-wrap: wrap; }
+/* Narrow enough for the whole bar to stay in one line on a wide screen. */
+.versionbar .row .level, .versionbar > select.level { max-width: 150px; }
 .flowbar > :last-child { margin-left: auto; }
 .panel select.level { width: auto; max-width: 260px; }
 .soon-field input, .soon-field select, .soon-field select option { color: var(--c-soon-text); }
 .soon-option { color: var(--c-soon-text); }
+.spread > :last-child { margin-left: auto; }
+.names button > .small { white-space: nowrap; }
+.used { max-height: 180px; overflow: auto; margin: 0; padding-left: var(--s-4); }
 @media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .library { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-4); align-items: stretch; height: max(420px, calc(100vh - 290px)); margin-bottom: var(--s-4); }
 .names button { display: flex; justify-content: space-between; gap: var(--s-3); width: 100%; padding: 8px var(--s-3); border: 0; border-radius: var(--radius-s); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

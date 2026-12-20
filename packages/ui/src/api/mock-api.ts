@@ -1,11 +1,11 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
-import { ApiError, type DeletedItem, type NomosApi } from "./nomos-api.ts";
+import { ApiError, type DeletedItem, type NomosApi, type TemplateUse } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -30,6 +30,43 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
     if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });
   };
   let chosen: DefaultWorkflow = null;
+  // #131, mock only: uses by projects that are only a name here, so that the lists have one, several and many.
+  const portal = (i: number) => `Client portal ${String(i).padStart(2, "0")} v1.0.0 (in force)`;
+  let outside: (TemplateUse & { version: string })[] = data.size === 0 ? [] : [
+    ...Array.from({ length: 18 }, (_, i) => ({ templateId: "implementation-blueprint", version: "1.4.2", where: portal(i + 1) })),
+    { templateId: "implementation-blueprint", version: "1.4.1", where: "Billing v1.2.0" },
+    { templateId: "implementation-blueprint", version: "1.4.1", where: "Billing draft 4" },
+    { templateId: "execution-handoff", version: "1.2.0", where: portal(7) },
+    { templateId: "execution-handoff", version: "1.2.0", where: "Billing v1.2.0" },
+    { templateId: "workflow-request", version: "1.1.0", where: portal(7) },
+    { templateId: "validation-approval", version: "1.0.0", where: "Billing v1.2.0" },
+  ];
+  const named = (id: string, version: string) => library.versions.find((v) => v.id === id && v.version === version);
+  const lower = (s: string) => s.toLowerCase();
+  const uses = (): TemplateUse[] => [
+    ...[...data.values()].flatMap((p) => p.versions.flatMap((w) => w.document.artifacts.flatMap((a) => {
+      const found = library.versions.find((v) => v.type === "artifact" && lower(v.name) === lower(a.name) && v.version === a.version);
+      const where = `${p.project.name} ${w.release ? `v${w.release}` : `draft ${w.number}`}${w.status === "active" ? " (in force)" : ""}`;
+      return found ? [{ templateId: found.id, version: found.version, where }] : [];
+    }))),
+    ...outside,
+    ...Object.entries(library.cards).flatMap(([type, id]) => (id ? [{ templateId: id, version: null, where: `Card description of ${type === "story" ? "Stories" : `${type[0].toUpperCase()}${type.slice(1)}s`}` }] : [])),
+  ];
+  /** Puts `to` wherever one of `gone` was. A workflow that already has `to` keeps one of the two. */
+  const replace = (gone: TemplateLibrary["versions"], to: TemplateLibrary["versions"][number]) => {
+    const content = { name: to.name, version: to.version, startsRound: to.startsRound, sections: headings(to.text), fieldRules: to.fieldRules };
+    for (const p of data.values()) for (const w of p.versions) {
+      const old = w.document.artifacts.find((a) => gone.some((g) => lower(g.name) === lower(a.name) && g.version === a.version));
+      if (!old) continue;
+      const kept = w.document.artifacts.find((a) => a !== old && lower(a.name) === lower(to.name));
+      Object.assign(kept ?? old, content);
+      if (!kept) continue;
+      for (const t of w.document.transitions) for (const use of [...t.guards, ...t.effects]) for (const [key, value] of Object.entries(use.params)) if (value === old.id) Object.assign(use.params, { [key]: kept.id });
+      w.document.artifacts = w.document.artifacts.filter((a) => a !== old);
+    }
+    outside = outside.map((u) => (gone.some((g) => g.id === u.templateId && g.version === u.version) ? { ...u, templateId: to.id, version: to.version } : u))
+      .filter((u, i, all) => all.findIndex((x) => x.templateId === u.templateId && x.where === u.where) === i);
+  };
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
   const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
@@ -136,21 +173,26 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         library.cards = CardTemplates.parse(cards);
         return library;
       }),
-      remove: (id, version) => answer(() => {
-        const kept = library.versions.filter((v) => v.id !== id || (version !== undefined && v.version !== version));
-        if (kept.length === library.versions.length) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
-        const gone = library.versions.filter((v) => !kept.includes(v));
+      remove: (id, version, replacement) => answer(() => {
+        const gone = library.versions.filter((v) => v.id === id && (version === undefined || v.version === version));
+        if (gone.length === 0) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const kept = library.versions.filter((v) => !gone.includes(v));
+        const whole = !kept.some((v) => v.id === id);
+        const types = whole ? (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id) : [];
+        const inUse = types.length > 0 || uses().some((u) => u.templateId === id && gone.some((g) => g.version === u.version));
+        const to = replacement && named(replacement.id, replacement.version);
+        if (inUse && (!to || gone.includes(to) || to.type !== gone[0].type)) throw problem(409, "template-in-use", "This is in use", "Choose what takes its place.");
+        if (to) replace(gone, to);
         library.versions = kept;
-        const unchosen = kept.some((v) => v.id === id) ? [] : (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id);
-        for (const type of unchosen) library.cards[type] = null;
+        for (const type of types) library.cards[type] = to!.id;
         bin(version ? `${gone[0].name} ${version}` : latestVersions(gone)[0].name, version ? "Template version" : "Template", () => {
-          if (gone.some((g) => library.versions.some((v) => v.id === g.id && v.version === g.version))) throw problem(409, "template-version-taken", "Cannot restore", "That number was published again.");
+          if (gone.some((g) => named(g.id, g.version))) throw problem(409, "template-version-taken", "Cannot restore", "That number was published again.");
           library.versions.push(...gone);
-          for (const type of unchosen) library.cards[type] ??= id;
         });
         return library;
       }),
     },
+    usage: { list: () => answer(uses) },
     workflows: {
       publish: (projectId, number, release, revision) => answer(() => {
         const p = find(projectId);

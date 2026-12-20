@@ -101,11 +101,10 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
         {!inForce && <option value="" disabled>None</option>}
         {list.map((v) => <option key={v.number} value={v.number}>v{v.release}</option>)}
       </select></label>
-      {shown && <Button weight="destructive" disabled={busy || !saved || kept !== null} onClick={() => setDeleting(shown)}>Delete v{shown.release}</Button>}
-      {kept && <span className="muted small">{kept}</span>}
+      {shown && <Button weight="destructive" disabled={busy || !saved || kept !== null} title={kept ?? `Delete v${shown.release}`} aria-label={`Delete v${shown.release}`} onClick={() => setDeleting(shown)}>Delete</Button>}
       {deleting && (
         <ConfirmDialog title={`Delete ${versionName(project, deleting.release)}?`} action="Delete version" onConfirm={() => void remove(deleting)} onClose={() => setDeleting(null)}>
-          <p>This version will be deleted for good. The audit history stays, and projects created from it keep their copy.</p>
+          <p>This version will be deleted for good. The audit history stays.</p>
         </ConfirmDialog>
       )}
       {choosing && <ActivationDialog project={project} version={choosing.number} label={versionName(project, choosing.release)} onClose={() => setChoosing(null)} onActivated={() => onOpen(choosing.number)} />}

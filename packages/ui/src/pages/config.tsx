@@ -56,14 +56,17 @@ function RetentionMock({ retention }: { retention: NonNullable<NomosApi["retenti
   const [typed, setTyped] = useState<string | null>(null);
   const [status, setStatus] = useState<"saved" | "saving">("saved");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Leaving the page before the pause ends still saves what was typed.
+  const pending = useRef<number | null>(null);
+  useEffect(() => () => { clearTimeout(timer.current); if (pending.current !== null) void retention.setDays(pending.current); }, [retention]);
   const reload = () => queries.invalidateQueries();
   const type = (value: string) => {
     const days = value.replace(/\D/g, "");
     setTyped(days);
     setStatus("saving");
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload), 500);
+    pending.current = Number(days);
+    timer.current = setTimeout(() => { pending.current = null; void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload); }, 500);
   };
   const restore = useMutation({ mutationFn: (key: string) => retention.restore(key), onSuccess: () => { toast("Restored"); return reload(); }, onError: (error) => toast(messageOf(error)) });
   return (
@@ -71,7 +74,7 @@ function RetentionMock({ retention }: { retention: NonNullable<NomosApi["retenti
       <Panel title="Deleted items" actions={<SaveState status={status} />}>
         <Field label="Keep deleted items for (days)">{(f) => <input {...f} className="level" inputMode="numeric" value={typed ?? String(days)} onChange={(e) => type(e.target.value)} />}</Field>
         <p className="muted small">0 deletes at once.</p>
-        {items.length === 0 ? <p className="muted">Nothing deleted is being kept.</p> : (
+        {items.length === 0 ? <p className="muted">{days > 0 ? "Nothing deleted is being kept." : "Nothing is being kept: with 0 days, what is deleted is gone at once. Type a number of days first."}</p> : (
           <ul className="list" aria-label="Deleted items">
             {items.map((item) => (
               <li key={item.key}>
