@@ -152,3 +152,69 @@ test("a copied description template can be chosen for a type of item", async ({ 
   await menu.getByRole("link", { name: "Templates" }).click();
   await expect(chosen).toHaveText("Task description copy 1.0.0");
 });
+
+const ask = (page: Page) => page.getByRole("dialog", { name: "Discard unpublished changes?" });
+const write = async (page: Page) => {
+  await editor(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" Unsaved words.");
+};
+
+test("leaving a draft asks first, and Keep editing or Escape keeps every word", async ({ page }) => {
+  await pick(page, "Task Description");
+  await write(page);
+  const menu = page.getByRole("navigation", { name: "Main" });
+  const leaving = [
+    () => pick(page, "Implementation Blueprint"),
+    () => page.getByRole("button", { name: "1.0.0", exact: true }).click(),
+    () => page.getByRole("button", { name: "+ Template" }).click(),
+    () => page.getByRole("button", { name: "Copy as new template" }).click(),
+    () => menu.getByRole("link", { name: "Workflow" }).click(),
+    () => page.evaluate(() => history.back()),
+  ];
+  for (const [i, leave] of leaving.entries()) {
+    await leave();
+    await expect(ask(page).getByRole("button", { name: "Keep editing" })).toBeFocused();
+    if (i % 2) await page.keyboard.press("Escape");
+    else await ask(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(ask(page)).toBeHidden();
+    await expect(page).toHaveURL(/#\/templates/);
+    await expect(page.getByRole("heading", { level: 2, name: "Task Description" })).toBeVisible();
+    await toEnd(page);
+    await expect(editor(page)).toContainText("Unsaved words.");
+  }
+  await pick(page, "Implementation Blueprint");
+  await expectAccessible(page);
+});
+
+test("Discard changes goes where the person was going", async ({ page }) => {
+  await pick(page, "Task Description");
+  await write(page);
+  await pick(page, "Implementation Blueprint");
+  await ask(page).getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
+  await write(page);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
+  await ask(page).getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Workflow" })).toBeVisible();
+});
+
+test("closing or reloading the page warns only with a draft", async ({ page }) => {
+  const warns = () => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  await pick(page, "Task Description");
+  expect(await warns()).toBe(false);
+  await write(page);
+  expect(await warns()).toBe(true);
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  expect(await warns()).toBe(false);
+});
+
+test("nothing is asked when the draft equals what is published", async ({ page }) => {
+  await pick(page, "Task Description");
+  const name = page.getByRole("textbox", { name: "Name" });
+  const original = await name.inputValue();
+  await name.fill("Other");
+  await name.fill(original);
+  await pick(page, "Implementation Blueprint");
+  await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
+});

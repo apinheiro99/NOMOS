@@ -19,14 +19,14 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   );
 }
 
-type Confirm = { title: string; action: string; disabled?: boolean; onConfirm: () => void; onClose: () => void; children: ReactNode };
-/** Asks before destroying something. The focus starts on Cancel. */
-export const ConfirmDialog = ({ title, action, disabled, onConfirm, onClose, children }: Confirm) => (
+type Confirm = { title: string; action: string; cancel?: string; disabled?: boolean; onConfirm: () => void; onClose: () => void; children: ReactNode };
+/** Asks before destroying something. The focus starts on the button that keeps it. */
+export const ConfirmDialog = ({ title, action, cancel = "Cancel", disabled, onConfirm, onClose, children }: Confirm) => (
   <Dialog title={title} onClose={onClose}>
     <div className="body">
       {children}
       <footer>
-        <Button autoFocus onClick={onClose}>Cancel</Button>
+        <Button autoFocus onClick={onClose}>{cancel}</Button>
         <Button weight="destructive" disabled={disabled} onClick={onConfirm}>{action}</Button>
       </footer>
     </div>
