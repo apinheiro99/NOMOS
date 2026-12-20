@@ -949,3 +949,17 @@ test("the project default actor of a Task follows the Execution Type of its card
   assert.deepEqual(await startedBy(card("Implementation"), change({}, { task: "gpt" })), ["claude"], "the type wins over the Task default");
   assert.deepEqual(await startedBy(card("Implementation"), change({ Implementation: null }, { task: "gpt" })), ["gpt"], "a type with nobody takes the Task default");
 });
+
+test("transition matrix: from every State of a Task the engine offers exactly the drawn moves and writes none of the others", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, status, tables, send } = await governed(pool);
+  const states = DEFAULT_WORKFLOW.states.filter((s) => s.itemType === "task");
+  let key = 0;
+  for (const from of states) {
+    tables.tasks[0].status = status(from.name);
+    const drawn = states.filter((to) => DEFAULT_WORKFLOW.transitions.some((t) => t.from === from.id && t.to === to.id)).map((s) => s.name);
+    const offered = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.map((t) => t.to);
+    assert.deepEqual(offered.sort(), [...drawn].sort(), from.name);
+    for (const to of states.filter((s) => !drawn.includes(s.name))) assert.equal((await send(1, to.name, `matrix-${key++}`)).decision, "DENY", `${from.name} → ${to.name}`);
+  }
+  assert.equal(state.writes, 0);
+}));
