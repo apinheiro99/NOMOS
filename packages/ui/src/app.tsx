@@ -4,6 +4,7 @@ import { useLive } from "./api/live.ts";
 import { useBuild, useProjects } from "./api/context.ts";
 import type { Resource } from "./api/create-api.ts";
 import { Backdrop } from "./components/brand.tsx";
+import { HINT } from "./components/permission-pills.tsx";
 import { DriftBanner } from "./components/drift-banner.tsx";
 import { Icon } from "./components/icons.tsx";
 import { FirstRunGate } from "./pages/first-run.tsx";
@@ -31,6 +32,8 @@ export function App({ demo }: { demo: ReadonlySet<Resource> }) {
         <header className="page-header">
           <span className="page-icon"><Icon name={item.icon} size={24} /></span>
           <div><h1>{item.label}{item.scope === "project" && project && <span className="of">{project.name}</span>}</h1><p className="muted">{item.subtitle}</p></div>
+          {/* One fixed place for what the control under the pointer does: nothing floats over the page. */}
+          <div id={HINT} className="hint muted small" />
           {item.resources.some((r) => demo.has(r)) && <Badge tone="warn">Demo data</Badge>}
         </header>
         <main id="main" ref={main} tabIndex={-1}>
@@ -56,26 +59,18 @@ function ProjectPage({ item, project }: { item: Extract<NavItem, { scope: "proje
 
 function Sidebar({ current, project, projects }: { current: NavItem; project: Project | undefined; projects: readonly Project[] }) {
   const build = useBuild();
-  const links = (scope: NavItem["scope"]) => (
-    <ul>
-      {NAV.filter((n) => n.scope === scope).map((n) => <li key={n.id}><a href={hrefTo(n.id, project?.id)} aria-current={n === current ? "page" : undefined} className={n.soon ? "soon" : undefined} title={n.soon ? "Soon" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
-    </ul>
-  );
   return (
     <aside className="sidebar">
       <div className="brand"><img src="/favicon.svg" width="32" height="32" alt="" />NOMOS</div>
       <nav aria-label="Main">
-        {/* The selector and the screens that follow it share one box. */}
-        <div className="of-project">
-          {project && (
-            <select aria-label="Project" value={project.id} onChange={(e) => navigate(current.id, e.target.value)}>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          )}
-          {links("project")}
-        </div>
-        <p className="muted small">All projects</p>
-        {links("global")}
+        {project && (
+          <select className="project" aria-label="Project" value={project.id} onChange={(e) => navigate(current.id, e.target.value)}>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
+        <ul>
+          {NAV.map((n) => <li key={n.id}><a href={hrefTo(n.id, project?.id)} aria-current={n === current ? "page" : undefined} className={n.soon ? "soon" : undefined} title={n.soon ? "Soon" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
+        </ul>
       </nav>
       <p className="build muted small" aria-label="Server version">{build.data?.build ?? "Version unknown"}</p>
     </aside>

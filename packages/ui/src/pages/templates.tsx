@@ -6,13 +6,13 @@ import { ConfirmDialog } from "../components/dialog.tsx";
 import { LiveMarkdown } from "../components/live-markdown.tsx";
 import { Icon } from "../components/icons.tsx";
 import { SidePane } from "../components/side-pane.tsx";
-import { UsersPopover } from "../components/users-popover.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { newId } from "../new-id.ts";
 import { useLeaveGuard } from "../router.ts";
 
+const usedBy = (n: number) => (n === 0 ? "Not used" : `Used by ${n}`);
 const KINDS = { artifact: "For moves", description: "For cards" } as const;
 /** Null: nothing checks the description of this type of item yet. */
 const CARDS = [["epic", "Epics", false], ["story", "Stories", true], ["task", "Tasks", true], ["issue", "Issues", false]] as const;
@@ -55,6 +55,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   const uses = useQuery({ queryKey: ["usage"], queryFn: () => api.usage?.list() ?? [], staleTime: 0 }).data ?? [];
   const retention = useQuery({ queryKey: ["retention"], queryFn: async () => (await api.retention?.get()) ?? null, staleTime: 0 }).data?.days ?? 0;
   const usersOf = (templateId: string, version?: string) => [...new Set(uses.filter((u) => u.templateId === templateId && (version === undefined || u.version === version)).map((u) => u.where))];
+  const currentUsers = current ? usersOf(current.id, current.version) : [];
   const ask = (what: "version" | "template") => { setReplacement(""); setDeleting(what); };
   const free = (wanted: string) => {
     let name = wanted;
@@ -84,13 +85,20 @@ function Library({ library }: { library: TemplateLibrary }) {
             <h3 className="small muted">{KINDS[type]}</h3>
             <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
               <li key={t.id}>
-                <UsersPopover users={usersOf(t.id)} name={t.name}>{(control) => <button type="button" {...control} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>}</UsersPopover>
+                <button type="button" title={`${t.name}: ${usedBy(usersOf(t.id).length)}`} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>
               </li>
             ))}</ul>
             {!newest.some((t) => t.type === type) && <Button weight="tertiary" onClick={() => unlessDirty(() => create(type))}>+ {type === "artifact" ? "Template for moves" : "Card description"}</Button>}
           </div>
         ))}
       </section>
+      {current && (
+        // A fixed place for the names: nothing floats over the list or the controls.
+        <section className="users" aria-labelledby="users-title">
+          <h3 id="users-title" className="small muted">{current.version}: {usedBy(currentUsers.length)}</h3>
+          {currentUsers.length > 0 && <ul className="used small" aria-label="Users" tabIndex={0}>{currentUsers.map((u) => <li key={u}>{u}</li>)}</ul>}
+        </section>
+      )}
     </SidePane>
   );
   if (!current || !shown) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;
@@ -110,11 +118,12 @@ function Library({ library }: { library: TemplateLibrary }) {
           <h2 className="sr-only">{shown.name}</h2>
           <div className="library-head">
             <input className="library-name" aria-label="Name" value={shown.name} maxLength={60} onChange={(e) => setDraft({ name: e.target.value, text: shown.text })} />
-            <VersionStrip versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)}
-              wrap={(v, button) => <UsersPopover key={v} users={usersOf(current.id, v)}>{button}</UsersPopover>} />
-            {versions.length > 1 && <select aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Compare</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version} value={v.version}>vs {v.version}</option>)}</select>}
-            <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
-            <DeleteButton label="Delete version" onClick={() => ask("version")} />
+            <VersionStrip shown={3} versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)} tip={(v) => usedBy(usersOf(current.id, v).length)} />
+            <DeleteButton label="Delete version" title={`Delete version ${current.version}`} onClick={() => ask("version")} />
+            <div className="row library-tools">
+              {versions.length > 1 && <select aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Compare</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version} value={v.version}>vs {v.version}</option>)}</select>}
+              <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
+            </div>
           </div>
           {older
             ? <div className="live diff">{before.filter((l) => l && !lines.includes(l)).map((l, i) => <div key={`r${i}`} className="gone">− {l}</div>)}{lines.map((l, i) => <div key={i} className={l && !before.includes(l) ? "new" : undefined}>{l || "\u00a0"}</div>)}</div>

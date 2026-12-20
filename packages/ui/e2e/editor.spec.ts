@@ -222,8 +222,7 @@ test("publishing numbers the version, and the next change starts a draft that ca
 
 test("the number can be typed by hand, never lower than the latest", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
-  await page.getByRole("button", { name: "Publish options" }).click();
-  await page.getByRole("checkbox", { name: "Type the number" }).check();
+  await page.getByRole("combobox", { name: "Kind of change" }).selectOption("typed");
   await page.getByRole("textbox", { name: "Version number" }).fill("1.1.0");
   await expect(page.getByText("Use a number above 1.1.0")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish 1.1.0" })).toBeDisabled();
@@ -264,7 +263,6 @@ test("compare says what changed in each flow", async ({ page }) => {
 
 test("a workflow is cloned from a version of another project", async ({ page }) => {
   await openEmpty(page);
-  await page.getByRole("button", { name: "Publish options" }).click();
   await page.getByRole("combobox", { name: "Clone from another project" }).selectOption({ label: "GPT-only delivery v1.1.0" });
   await expect(page.getByText("Empty project v1.0.0", { exact: true })).toBeVisible();
   await expect(state(page, "Validation")).toBeVisible();

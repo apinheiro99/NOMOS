@@ -3,6 +3,7 @@
   color-scheme: dark;
   --c-bg: #070a14;
   --c-surface: rgba(15, 18, 32, 0.45);
+  --c-sidebar: rgba(15, 18, 32, 0.72);
   --c-soon: rgba(150, 96, 190, 0.28);
   --c-soon-text: #d09cf5;
   --c-added: rgba(46, 204, 113, 0.18);

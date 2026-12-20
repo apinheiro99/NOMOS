@@ -44,7 +44,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @keyframes drift { to { stroke-dashoffset: -360; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-.sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--s-5); height: 100vh; padding: var(--s-5) var(--s-3) var(--s-4); background: var(--c-surface); border-right: 1px solid var(--c-border); }
+.sidebar { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--s-5); height: 100vh; padding: var(--s-5) var(--s-3) var(--s-4); background: var(--c-sidebar); border-right: 1px solid var(--c-border); backdrop-filter: blur(8px); }
 .brand { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-2); font-size: var(--text-l); font-weight: 700; letter-spacing: 0.08em; }
 .sidebar nav { flex: 1; }
 .sidebar nav ul { display: grid; gap: var(--s-1); }
@@ -167,6 +167,13 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 /* Narrow enough for the whole bar to stay in one line on a wide screen. */
 .versionbar .row .level, .versionbar > select.level { max-width: 150px; }
 .flowbar > :last-child { margin-left: auto; }
+/* The whole toolbar holds one row on a wide screen. */
+.flowbar { gap: var(--s-2); font-size: var(--text-s); }
+.flowbar .tabs button { padding-inline: var(--s-2); }
+.flowbar .badge { display: none; }
+.flowbar .button:not(.icon-button) { padding-inline: 10px; }
+.flowbar .row, .flowbar .versionbar { gap: 6px; }
+.flowbar select { flex: none; padding-inline: var(--s-2); }
 .panel select.level { width: auto; max-width: 260px; }
 .soon-field input, .soon-field select, .soon-field select option { color: var(--c-soon-text); }
 .soon-option { color: var(--c-soon-text); }
@@ -179,7 +186,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 
 /* Templates: one surface, the list and the editor split by the draggable line. It takes the height of the window. */
 .library { display: grid; grid-template-columns: auto minmax(0, 1fr); height: max(460px, calc(100vh - 196px)); border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); overflow: hidden; }
-.library-list { border-right: 1px solid var(--c-border); }
+.library-list { grid-template-rows: minmax(0, 1fr) auto; border-right: 1px solid var(--c-border); }
+.library-list > section.users { border-top: 1px solid var(--c-border); }
+.users .used { max-height: 110px; }
 .library-list > section, .library-editor { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; min-height: 0; padding: var(--s-3); }
 .library-list > section { overflow: hidden auto; scrollbar-width: none; }
 .library-list header, .library-head { display: flex; align-items: center; gap: var(--s-2); }
@@ -188,17 +197,14 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .library-list h3 { padding: var(--s-2) var(--s-2) 0; }
 .names button { display: block; width: 100%; padding: 5px var(--s-2); overflow: hidden; border: 0; border-radius: var(--radius-s); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .names button:hover, .names button[aria-current] { background: var(--c-accent-soft); }
-.library-head > input.library-name { flex: 1; width: auto; min-width: 0; border-color: transparent; background: none; font-size: var(--text-l); font-weight: 700; text-overflow: ellipsis; }
+.library-head > input.library-name { flex: 0 1 auto; field-sizing: content; width: auto; min-width: 7ch; border-color: transparent; background: none; font-size: var(--text-l); font-weight: 700; text-overflow: ellipsis; }
 .library-head > input.library-name:hover, .library-head > input.library-name:focus { border-color: var(--c-control); }
-.library-head > select, .library-head .strip > select { width: auto; flex: none; max-width: 132px; }
+.library-head select { width: auto; flex: none; max-width: 132px; }
 .library-head .strip { flex: none; flex-wrap: nowrap; gap: var(--s-1); }
 .library-head > .icon-button { min-width: 36px; }
-.library-head > .button { flex: none; white-space: nowrap; }
-.anchor { display: contents; }
-.users-popover { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); font-size: var(--text-s); text-align: left; overflow-wrap: anywhere; }
-.users-popover ul { min-height: 0; overflow-y: auto; }
-.menu { position-area: bottom span-left; position-try-fallbacks: flip-block; inset: auto; margin: var(--s-1) 0 0; padding: var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); color: var(--c-text); }
-.menu:popover-open { display: grid; justify-items: start; gap: var(--s-3); }
+.library-head > .button { flex: none; }
+.library-head { flex-wrap: wrap; }
+.library-tools { flex-wrap: nowrap; margin-left: auto; gap: var(--s-2); }
 .by-type { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-5); padding-block: var(--s-2); }
 .by-type h2 { font-size: var(--text-m); }
 .by-type label { display: flex; align-items: center; gap: var(--s-2); }
@@ -211,14 +217,13 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
   .library-editor .row .level { max-width: 128px; }
   .library-head .badge { display: none; }
   .library-head .strip .button { padding-inline: var(--s-1); }
-  .library-head > select[aria-label="Compare with"] { width: 92px; }
+  .library-head select[aria-label="Compare with"] { width: 92px; }
 }
 @media (max-width: 820px) {
   .library { grid-template-columns: minmax(0, 1fr); height: auto; }
   .library-list { width: auto !important; border-right: 0; border-bottom: 1px solid var(--c-border); }
   .library-list .resizer { display: none; }
   .library-editor { min-height: 520px; }
-  .library-head { flex-wrap: wrap; }
 }
 .live { flex: 1; min-height: 120px; overflow: hidden; border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); }
 .live .cm-editor { height: 100%; }
@@ -247,20 +252,13 @@ div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-spa
 .tool[aria-pressed="true"] { border-style: solid; border-color: var(--c-accent); background: var(--c-accent-soft); color: var(--c-text); }
 .permissions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .actors { margin-bottom: var(--s-3); }
-.actors > li { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(330px, auto); align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--c-border); }
-.actors .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-1); }
-@media (max-width: 1300px) {
-  .actors > li { grid-template-columns: minmax(0, 1fr) auto; }
-  .actors .actions { grid-column: 1 / -1; justify-content: flex-start; }
-}
+.actors > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--c-border); }
 .permissions .tool { width: auto; min-height: 32px; white-space: nowrap; }
 
-/* The project is chosen once, in the menu. The box holds the choice and the screens that follow it. */
-.of-project { display: grid; gap: var(--s-2); margin-bottom: var(--s-4); padding: var(--s-1); border: 1px solid var(--c-border); border-radius: var(--radius); }
-.of-project > select { font-weight: 600; }
-.sidebar nav > p { padding: 0 var(--s-3) var(--s-1); }
-.sidebar nav ul { margin: 0; }
+/* The project is chosen once, in the menu. */
+.sidebar nav > .project { margin-bottom: var(--s-3); }
+/* Fixed room in the header: a description appears and goes without moving anything. */
+.hint { flex: 1 1 0; min-width: 0; height: 3lh; overflow: hidden; align-content: center; text-align: right; }
 h1 .of { margin-left: var(--s-3); padding-left: var(--s-3); border-left: 1px solid var(--c-border); color: var(--c-muted); font-weight: 400; }
 .pick { color: inherit; font-weight: 700; text-decoration: none; }
 .pick:hover, .pick[aria-current] { color: var(--c-accent); }
-.users-popover.passive { pointer-events: none; }

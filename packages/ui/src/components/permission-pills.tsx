@@ -1,11 +1,15 @@
 import { Permission } from "@nomos/shared";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ToolButton } from "./rules.tsx";
-import { SidePopover } from "./users-popover.tsx";
+
+/** The element of the page header where a pill is described. */
+export const HINT = "page-hint";
 
 const PILL = {
-  read: { label: "Read", does: "Consult the project: its cards, workflows and decisions. Turning it off turns Execute and Administrator off too." },
-  execute: { label: "Execute", does: "Move cards through the workflow. It comes with Read. Turning it off turns Administrator off too." },
-  administrator: { label: "Administrator", does: "Change the workflow, the actors and the settings. It comes with Read and Execute." },
+  read: { label: "Read", does: "See cards, workflows and decisions. Off also turns off the other two." },
+  execute: { label: "Execute", does: "Move cards. Includes Read; off also turns off Administrator." },
+  administrator: { label: "Administrator", does: "Change workflow, actors and settings. Includes Read and Execute." },
 } as const satisfies Record<Permission, { label: string; does: string }>;
 
 /** Each permission includes the ones before it. */
@@ -14,12 +18,15 @@ const toggled = (now: readonly Permission[], p: Permission): Permission[] => {
   return now.includes(p) ? Permission.options.slice(0, at).filter((x) => now.includes(x)) : Permission.options.slice(0, at + 1);
 };
 
-export const PermissionPills = ({ of, value, disabled, onChange }: { of: string; value: readonly Permission[]; disabled?: boolean; onChange: (next: Permission[]) => void }) => (
-  <div className="permissions" role="group" aria-label={`Permissions of ${of || "the new actor"}`}>
-    {Permission.options.map((p) => (
-      <SidePopover key={p} beside=".permissions" content={<span>{PILL[p].does}</span>}>{(control) => (
-        <ToolButton {...control} icon={value.includes(p) ? "check" : "plus"} aria-pressed={value.includes(p)} disabled={disabled} onClick={() => onChange(toggled(value, p))}>{PILL[p].label}</ToolButton>
-      )}</SidePopover>
-    ))}
-  </div>
-);
+export function PermissionPills({ of, value, disabled, onChange }: { of: string; value: readonly Permission[]; disabled?: boolean; onChange: (next: Permission[]) => void }) {
+  const [shown, setShown] = useState<Permission | null>(null);
+  const place = shown && document.getElementById(HINT);
+  return (
+    <div className="permissions" role="group" aria-label={`Permissions of ${of}`} onMouseLeave={() => setShown(null)} onBlur={() => setShown(null)}>
+      {Permission.options.map((p) => (
+        <ToolButton key={p} aria-describedby={shown === p ? HINT : undefined} onMouseEnter={() => setShown(p)} onFocus={() => setShown(p)} icon={value.includes(p) ? "check" : "plus"} aria-pressed={value.includes(p)} disabled={disabled} onClick={() => onChange(toggled(value, p))}>{PILL[p].label}</ToolButton>
+      ))}
+      {place && createPortal(<><strong>{PILL[shown].label}</strong>: {PILL[shown].does}</>, place)}
+    </div>
+  );
+}

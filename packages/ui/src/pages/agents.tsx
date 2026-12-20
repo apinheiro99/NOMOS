@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AgentLogin, NewAgentToken, type AgentToken, type CreatedAgentToken, type SystemStatus } from "@nomos/shared";
+import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
@@ -28,7 +28,7 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
         </ul>
       )}</Loaded>
       {logging && <LoginDialog agent={logging} onClose={() => setLogging(null)} />}
-      {creating && <TokenDialog onClose={() => setCreating(false)} />}
+      {creating && <NewActorDialog onClose={() => setCreating(false)} />}
       {revoking && <RevokeDialog agent={revoking} onClose={() => setRevoking(null)} />}
     </Panel>
   );
@@ -88,53 +88,73 @@ export function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: ()
   );
 }
 
-export function TokenDialog({ onClose }: { onClose: (created?: CreatedAgentToken) => void }) {
+type NewActorProps = {
+  /** Given, the person chooses between Person and Agent, and a person is added with this. */
+  onPerson?: (account: string) => void;
+  /** The agent exists and its login was accepted. */
+  onAgent?: (account: string) => void;
+  /** Accounts that already take part. */
+  taken?: readonly string[];
+  onClose: () => void;
+};
+
+/** One window for a new actor: who it is, its Taiga account and, for an agent, its token. */
+export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewActorProps) {
   const api = useApi();
   const queries = useQueryClient();
-  const [name, setName] = useState("");
+  const agents = useAgents().data ?? [];
+  const [kind, setKind] = useState<"person" | "agent">(onPerson ? "person" : "agent");
   const [login, setLogin] = useState({ username: "", password: "" });
-  const toast = useToast();
   const [submitted, setSubmitted] = useState(false);
+  const account = login.username.trim();
+  const same = (name: string) => name.toLowerCase() === account.toLowerCase();
+  // An agent is one for all projects: one that exists already only joins.
+  const existing = kind === "agent" ? agents.find((a) => same(a.name)) : undefined;
   const create = useMutation({
-    mutationFn: async (agent: string) => {
-      const created = await api.agents.create(agent);
-      // The agent exists by now: a refused login is said, and the token is still shown.
-      if (login.username) await api.agents.setLogin(created.id, login).catch((error: unknown) => toast(messageOf(error)));
+    mutationFn: async () => {
+      const created = await api.agents.create(account);
+      // A refused login leaves nothing behind.
+      await api.agents.setLogin(created.id, { ...login, username: account }).catch(async (error: unknown) => { await api.agents.revoke(created.id); throw error; });
       return created;
     },
-    onSuccess: () => queries.invalidateQueries({ queryKey: keys.agents }),
+    onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name); },
   });
-  const parsed = NewAgentToken.safeParse({ name });
+  const error = {
+    account: !NewAgentToken.safeParse({ name: account }).success ? "Enter the Taiga account" : taken.some(same) ? "This account already takes part" : undefined,
+    password: kind === "agent" && !existing && !login.password ? "Enter the password" : undefined,
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (parsed.success) create.mutate(parsed.data.name);
+    if (error.account || error.password) return;
+    if (kind === "person") { onPerson!(account); onClose(); }
+    else if (existing) { onAgent?.(existing.name); onClose(); }
+    else create.mutate();
   };
-  if (create.data) return <CreatedToken {...create.data} onClose={() => onClose(create.data)} />;
-  return (
-    <Dialog title="New agent" onClose={() => onClose()}>
-      <form onSubmit={submit} noValidate>
-        <Field label="Name" error={submitted && !parsed.success ? "Enter the name of the agent" : undefined}>{(c) => <input {...c} autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-        <Field label="Taiga account (optional)">{(c) => <input {...c} autoComplete="off" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>
-        <Field label="Taiga password">{(c) => <input {...c} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />}</Field>
-        <p className="muted small">One agent for all projects. Without an account it writes with the account of the Connector.</p>
-        {create.isError && <p role="alert">{messageOf(create.error)}</p>}
-        <footer><Button onClick={() => onClose()}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>Create token</Button></footer>
-      </form>
-    </Dialog>
-  );
-}
-
-/** The token arrives already copied. */
-export function CreatedToken({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
-  return (
-    <Dialog title={`Token of ${name}`} onClose={onClose}>
+  if (create.data) return (
+    <Dialog title={`Token of ${create.data.name}`} onClose={onClose}>
       <div className="body">
-        <p>It is not shown again. The agent sends it as the Bearer token of MCP.</p>
-        <CopyField label="Token" value={token} now />
-        <CopyField label="Command for Claude Code" value={`claude mcp add --scope user --transport http nomos ${location.origin}/mcp --header "Authorization: Bearer ${token}"`} />
+        <p>Taiga account validated. The token is not shown again. The agent sends it as the Bearer token of MCP.</p>
+        <CopyField label="Token" value={create.data.token} now />
+        <CopyField label="Command for Claude Code" value={`claude mcp add --scope user --transport http nomos ${location.origin}/mcp --header "Authorization: Bearer ${create.data.token}"`} />
         <footer><Button weight="primary" onClick={onClose}>Done</Button></footer>
       </div>
+    </Dialog>
+  );
+  return (
+    <Dialog title={onPerson ? "Add actor" : "New agent"} onClose={onClose}>
+      <form onSubmit={submit} noValidate>
+        {onPerson && (
+          <fieldset className="fieldset">
+            <legend>Type</legend>
+            <div className="row">{(["person", "agent"] as const).map((k) => <label key={k} className="check"><input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />{k === "person" ? "Person" : "Agent"}</label>)}</div>
+          </fieldset>
+        )}
+        <Field label="Taiga account" error={submitted ? error.account : undefined}>{(c) => <input {...c} autoFocus autoComplete="off" maxLength={60} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>
+        {kind === "agent" && !existing && <Field label="Password" error={submitted ? error.password : undefined}>{(c) => <input {...c} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />}</Field>}
+        {create.isError && <p role="alert">{messageOf(create.error)}</p>}
+        <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>{kind === "agent" && !existing ? "Validate and create token" : "Add actor"}</Button></footer>
+      </form>
     </Dialog>
   );
 }

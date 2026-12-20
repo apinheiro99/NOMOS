@@ -168,7 +168,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         <div className="history">
           <Button className="icon-button" weight="tertiary" aria-label="Undo" title="Undo" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" /></Button>
           <Button className="icon-button" weight="tertiary" aria-label="Redo" title="Redo" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" /></Button>
-          <Button weight="tertiary" onClick={() => setTab("simulation")}>Simulate</Button>
+          <Button onClick={() => setTab("simulation")}>Simulate</Button>
           <SaveState status={save.status} />
           <span className="sr-only">{versionName(project, releaseOf(save.version, versions))}</span>
         </div>

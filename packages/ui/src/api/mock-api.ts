@@ -262,18 +262,6 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
       }),
-      rename: (id, input) => answer(() => {
-        const agent = agents.find((a) => a.id === id);
-        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
-        const { name } = NewAgentToken.parse({ name: input });
-        if (agents.some((a) => a !== agent && a.name.toLowerCase() === name.toLowerCase())) throw problem(409, "agent-exists", "This name is taken", `There is already an agent called ${name}.`);
-        const next = { ...agent, name };
-        agents = agents.map((a) => (a === agent ? next : a));
-        for (const p of data.values()) if (p.directory.actors.some((a) => a.kind === "agent" && a.name === agent.name)) {
-          p.directory = { ...p.directory, revision: p.directory.revision + 1, actors: p.directory.actors.map((a) => (a.kind === "agent" && a.name === agent.name ? { ...a, name } : a)) };
-        }
-        return next;
-      }),
       revoke: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");

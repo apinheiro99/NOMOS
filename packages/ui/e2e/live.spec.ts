@@ -39,6 +39,7 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
       else if (path === "/agents") json = await mock.agents.list();
+      else if (path.startsWith("/agents/") && area === "login") json = await mock.agents.setLogin(id, body as never);
       else if (area === "workflow-versions" && action === "publish") json = await mock.workflows.publish(id, Number(number), (body as { release: string }).release, revision);
       else if (area === "workflow-versions" && action === "activate") json = await mock.activations.activate(id, { version: Number(number), revision }, key);
       else if (area === "workflow-versions" && !number) json = post ? await mock.workflows.createDraft(id, (body as { document: never }).document, (body as { basedOn: number }).basedOn) : await mock.workflows.versions(id);
@@ -97,17 +98,15 @@ test("an open form is not touched by a change elsewhere, and saving shows the co
   await serve(page, mock);
   await page.clock.install();
   await page.goto("/#/actors/gpt-only");
-  await page.getByRole("button", { name: "+ Person" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add person" });
-  await dialog.getByLabel("Name").fill("Newcomer");
-  await dialog.getByLabel("Account in Taiga").fill("newcomer");
+  await page.getByRole("button", { name: "+ Actor" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add actor" });
+  await dialog.getByLabel("Taiga account").fill("newcomer");
 
   await actorsElsewhere(mock);
   await tick(page, 15_000);
-  await expect(dialog.getByLabel("Name")).toHaveValue("Newcomer");
-  await expect(dialog.getByLabel("Account in Taiga")).toHaveValue("newcomer");
+  await expect(dialog.getByLabel("Taiga account")).toHaveValue("newcomer");
 
-  await dialog.getByRole("button", { name: "Save actor" }).click();
+  await dialog.getByRole("button", { name: "Add actor" }).click();
   await expect(page.getByText("This was saved elsewhere after you opened it.")).toBeVisible();
 });
 
@@ -180,8 +179,9 @@ test("A fresh NOMOS guides through Connector, agent token and project, and resum
   await page.reload();
   await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
   await guide.getByRole("button", { name: "+ Token" }).click();
-  await page.getByLabel("Name", { exact: true }).fill("Claude");
-  await page.getByRole("button", { name: "Create token" }).click();
+  await page.getByLabel("Taiga account").fill("Claude");
+  await page.getByLabel("Password").fill("secret");
+  await page.getByRole("button", { name: "Validate and create token" }).click();
   await expect(page.getByRole("textbox", { name: "Command for Claude Code" })).toHaveValue(/claude mcp add .*\/mcp --header "Authorization: Bearer nomos_/);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(guide.getByRole("heading", { name: "Step 3 of 3: Create or import the first project" })).toBeVisible();

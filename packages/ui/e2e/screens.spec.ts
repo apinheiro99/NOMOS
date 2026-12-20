@@ -27,14 +27,14 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
 
   await page.getByRole("link", { name: "Actors" }).click();
-  await page.getByRole("button", { name: "+ Person" }).click();
-  const actor = page.getByRole("dialog", { name: "Add person" });
-  await actor.getByRole("button", { name: "Save actor" }).click();
-  await expect(actor).toContainText("Give the actor a name");
+  await page.getByRole("button", { name: "+ Actor" }).click();
+  const actor = page.getByRole("dialog", { name: "Add actor" });
+  await actor.getByRole("button", { name: "Add actor" }).click();
+  await expect(actor).toContainText("Enter the Taiga account");
   await expectAccessible(page);
-  await actor.getByLabel("Name").fill("Helper");
-  await actor.getByLabel("Account in Taiga").fill("helper");
-  await actor.getByRole("button", { name: "Save actor" }).click();
+  await actor.getByLabel("Taiga account").fill("Helper");
+  await actor.getByRole("button", { name: "Add actor" }).click();
+  for (const name of ["Read", "Execute", "Administrator"]) await expect(page.getByRole("group", { name: "Permissions of Helper" }).getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Helper" });
   await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue(/.+/);
 
@@ -53,7 +53,7 @@ test("removing an actor clears the default and turns its assignments into proble
   await page.goto("/#/actors/gpt-claude");
   await page.getByRole("button", { name: "Remove Claude" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
-  await expect(page.getByRole("button", { name: "Edit Claude" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Claude" })).toHaveCount(0);
   await page.getByRole("link", { name: "Workflow" }).click();
   await expect(page.getByRole("button", { name: /points to an actor that left the project/ })).toBeVisible();
 });
@@ -186,23 +186,24 @@ test("who creates each type of item is apart from who does a Task, and what does
   await expectAccessible(page);
 });
 
-test("an agent and its token are one thing, added and looked after on Actors", async ({ page }) => {
+test("one modal adds a person or an agent; removing an agent revokes its token", async ({ page }) => {
   await page.goto("/#/actors/gpt-only");
-  const panel = page.getByRole("region", { name: "People and agents" });
-  await panel.getByRole("button", { name: "+ Agent" }).click();
-  // Claude exists already and is not in this project.
-  await expect(page.getByRole("button", { name: "Add Claude" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add GPT" })).toHaveCount(0);
-  await page.getByRole("button", { name: "New agent" }).click();
-  const submit = async (name: string) => {
-    await page.getByRole("textbox", { name: "Name" }).fill(name);
-    await page.getByRole("button", { name: "Create token" }).click();
-  };
-  await submit(" ");
-  await expect(page.getByRole("dialog")).toContainText("Enter the name of the agent");
-  await submit("claude");
-  await expect(page.getByRole("alert")).toContainText("already has a token");
-  await submit("Gemini");
+  const panel = page.getByRole("region", { name: "Actors", exact: true });
+  await panel.getByRole("button", { name: "+ Actor" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "Agent" }).check();
+  const submit = dialog.getByRole("button", { name: "Validate and create token" });
+  await submit.click();
+  await expect(dialog).toContainText("Enter the Taiga account");
+  await expect(dialog).toContainText("Enter the password");
+  await dialog.getByLabel("Taiga account").fill("GPT");
+  await expect(dialog.getByRole("button", { name: "Add actor" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Add actor" }).click();
+  await expect(dialog).toContainText("already takes part");
+  await dialog.getByLabel("Taiga account").fill("Gemini");
+  await dialog.getByLabel("Password").fill("secret");
+  await expectAccessible(page);
+  await submit.click();
   const shown = page.getByRole("dialog", { name: "Token of Gemini" });
   await expect(shown.getByLabel("Token", { exact: true })).toHaveValue(/^nomos_/);
   await expectAccessible(page);
@@ -215,17 +216,19 @@ test("an agent and its token are one thing, added and looked after on Actors", a
   await shown.getByRole("button", { name: "Copy Token" }).click();
   await expect(shown.getByText("The browser did not copy it")).toBeVisible();
   await page.evaluate(() => { delete (document as { execCommand?: unknown }).execCommand; });
-  await shown.getByRole("button", { name: "Copy Token" }).click();
   await shown.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("dialog", { name: "Gemini in this project" }).getByRole("button", { name: "Save actor" }).click();
-  await expect(panel.getByRole("listitem").filter({ hasText: "Gemini" })).toContainText("token created");
-  await panel.getByRole("button", { name: "Rename Gemini" }).click();
-  await expect(page.getByRole("dialog")).toContainText("all projects");
-  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Gemma");
-  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
-  await panel.getByRole("button", { name: "Revoke token of Gemma" }).click();
-  await page.getByRole("button", { name: "Revoke token" }).last().click();
-  await expect(panel.getByRole("listitem").filter({ hasText: "Gemma" })).toContainText("no token");
+  const row = panel.getByRole("listitem").filter({ hasText: "Gemini" });
+  await expect(row).toContainText("token created");
+  await expect(row.getByRole("button")).toHaveCount(4); // three pills and the trash
+  await row.getByRole("button", { name: "Remove Gemini" }).click();
+  await expect(page.getByRole("dialog")).toContainText("token is revoked");
+  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  await expect(row).toHaveCount(0);
+  // The token is gone: the same account asks for its password again.
+  await panel.getByRole("button", { name: "+ Actor" }).click();
+  await dialog.getByRole("radio", { name: "Agent" }).check();
+  await dialog.getByLabel("Taiga account").fill("Gemini");
+  await expect(dialog.getByLabel("Password")).toBeVisible();
 });
 
 test("the project template edits provisioning only, and the next project is born from the version chosen as default", async ({ page }) => {
@@ -335,8 +338,17 @@ test("the permission pills are cumulative and say what they do", async ({ page }
   for (const name of ["Read", "Execute", "Administrator"]) await expect(pill(name)).toHaveAttribute("aria-pressed", "true");
   await pill("Read").click();
   for (const name of ["Read", "Execute", "Administrator"]) await expect(pill(name)).toHaveAttribute("aria-pressed", "false");
+  // The description has one place, in the header, and moves nothing.
+  const hint = page.locator(".page-header .hint");
+  const top = async () => (await pills.boundingBox())!.y;
+  const before = await top();
   await pill("Execute").hover();
-  await expect(page.getByRole("tooltip").filter({ hasText: "Move cards" })).toBeVisible();
+  await expect(hint).toContainText("Move cards");
+  await pill("Read").hover();
+  await expect(hint).toContainText("See cards");
+  expect(await top()).toBe(before);
+  await page.getByRole("heading", { level: 1 }).hover();
+  await expect(hint).toBeEmpty();
   await expectAccessible(page);
 });
 
