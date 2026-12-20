@@ -218,7 +218,7 @@ test("one modal adds a person or an agent; removing an agent revokes its token",
   await shown.getByRole("button", { name: "Done" }).click();
   const row = panel.getByRole("listitem").filter({ hasText: "Gemini" });
   await expect(row).toContainText("token created");
-  await expect(row.getByRole("button")).toHaveCount(4); // three pills and the trash
+  await expect(row.getByRole("button")).toHaveCount(5); // three pills, Notifier and the trash
   await row.getByRole("button", { name: "Remove Gemini" }).click();
   await expect(page.getByRole("dialog")).toContainText("token is revoked");
   await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
@@ -364,4 +364,18 @@ test("one project selector in the menu: project screens follow it, the others ha
   await page.getByRole("link", { name: "Audit" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("GPT + Claude delivery");
   await expectAccessible(page);
+});
+
+test("the notifier token of an agent is shown once, apart from the MCP token, and is revocable", async ({ page }) => {
+  await page.goto("/#/actors/gpt-claude");
+  await page.getByRole("button", { name: "Notifier token of Claude" }).click();
+  const dialog = page.getByRole("dialog", { name: "Notifier token of Claude" });
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Create notifier token" }).click();
+  await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Notifier token of Claude" }).click();
+  await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Revoke notifier token" }).click();
+  await expect(page.getByText("Notifier token of Claude revoked")).toBeVisible();
 });

@@ -157,6 +157,34 @@ export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewAc
   );
 }
 
+/** The credential of the wake clients (runner and extension): read-only, apart from the MCP token, shown once. */
+export function NotifierDialog({ agent, projectId, onClose }: { agent: AgentToken; projectId: string; onClose: () => void }) {
+  const api = useApi();
+  const toast = useToast();
+  const create = useMutation({ mutationFn: () => api.agents.createNotifier(agent.id) });
+  const revoke = useMutation({ mutationFn: () => api.agents.revokeNotifier(agent.id), onSuccess: () => { toast(`Notifier token of ${agent.name} revoked`); onClose(); } });
+  const busy = create.isPending || revoke.isPending;
+  return (
+    <Dialog title={`Notifier token of ${agent.name}`} onClose={onClose}>
+      <div className="body">
+        {create.data ? (
+          <>
+            <p>The token is not shown again. It only reads notifications and is not the MCP token.</p>
+            <CopyField label="NOMOS address" value={location.origin} />
+            <CopyField label="Notifier token" value={create.data.token} now />
+            <CopyField label="Project id" value={projectId} />
+          </>
+        ) : <p>Wake clients read the notifications of {agent.name} with this token. It cannot call MCP. Creating a token replaces the previous one; revoking stops the clients at once.</p>}
+        {(create.isError || revoke.isError) && <p role="alert">{messageOf(create.error ?? revoke.error)}</p>}
+        <footer>
+          <Button onClick={() => revoke.mutate()} disabled={busy}>Revoke notifier token</Button>
+          {create.data ? <Button weight="primary" onClick={onClose}>Done</Button> : <Button weight="primary" onClick={() => create.mutate()} disabled={busy}>Create notifier token</Button>}
+        </footer>
+      </div>
+    </Dialog>
+  );
+}
+
 /** execCommand, because NOMOS may be opened over http, where navigator.clipboard does not exist. */
 function CopyField({ label, value, now = false }: { label: string; value: string; now?: boolean }) {
   const input = useRef<HTMLInputElement>(null);

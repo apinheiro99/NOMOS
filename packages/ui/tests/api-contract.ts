@@ -101,6 +101,20 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.ok(!JSON.stringify(status).includes(login.password));
   });
 
+  test(`${name}: a notifier token is apart from the MCP token, shown once and revocable`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const { token, ...agent } = await api.agents.create("Claude", "<agent-password>");
+    const notifier = await api.agents.createNotifier(agent.id);
+    assert.equal(notifier.agentId, agent.id);
+    assert.notEqual(notifier.token, token);
+    assert.ok(!JSON.stringify(await api.agents.list()).includes(notifier.token));
+    assert.notEqual((await api.agents.createNotifier(agent.id)).token, notifier.token);
+    await api.agents.revokeNotifier(agent.id);
+    assert.deepEqual(await api.agents.list(), [agent]);
+    await rejectsWith(404, () => api.agents.createNotifier("00000000-0000-7000-8000-000000000000"));
+  });
+
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });

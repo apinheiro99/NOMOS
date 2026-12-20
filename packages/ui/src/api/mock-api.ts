@@ -271,6 +271,15 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         agents = agents.filter((a) => a !== agent);
         return { ...agent, account: null };
       }),
+      createNotifier: (id) => answer(() => {
+        if (!agents.some((a) => a.id === id)) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        return { agentId: id, token: ["nomos", "notify", "example", newId()].join("_") };
+      }),
+      revokeNotifier: (id) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        return agent;
+      }),
       setLogin: (id, input) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
