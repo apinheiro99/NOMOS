@@ -353,11 +353,11 @@ npm run test:ui           # Playwright against the production build
 
 With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
 
-A new NOMOS opens in a short guide, with the same forms as Config and Projects: connect Taiga, create the token of the first agent (the command to add NOMOS to Claude Code is shown with it), then create or import the first project. Nothing is stored about the guide: it reads what exists, so after leaving it continues at the first missing step, and it never appears once the three exist.
+A new NOMOS opens in a short guide, with the same forms as Connectors, Config and Projects: connect Taiga, create the token of the first agent (the command to add NOMOS to Claude Code is shown with it), then create or import the first project. Nothing is stored about the guide: it reads what exists, so after leaving it continues at the first missing step, and it never appears once the three exist.
 
-Connect your Taiga in the **Config** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. MCP over stdio uses the same login when it runs with the same `DATABASE_URL`.
+Connect your Taiga in the **Connectors** screen: NOMOS tests the address and the account, then stores them in its database. The password is never shown again. MCP over stdio uses the same login when it runs with the same `DATABASE_URL`.
 
-**New project** can create the project in Taiga for you, from the project template: modules, statuses, colors, workflow, agents as members and the UUID attribute. The template ships with NOMOS, is stored in the database on the first start and is edited in **Config**; changing it never changes a project that exists.
+**New project** can create the project in Taiga for you, from the project template: modules, statuses, colors, workflow, agents as members and the UUID attribute. The template ships with NOMOS, is stored in the database on the first start and is edited in **Projects**; changing it never changes a project that exists.
 
  [`.env.example`](.env.example) lists the settings needed to accept other machines.
 
@@ -408,7 +408,7 @@ GitLab variables, one set for each of the environments `staging` and `production
 
 The server trusts the certificates of its host (`/etc/ssl/certs/ca-certificates.crt`). To connect a tool that uses an internal CA, install that CA on the host (`update-ca-certificates`) and deploy again.
 
-The staging E2E installs a disposable Taiga beside the server, connects it in Config, imports one project, creates another from the template, activates both, and removes it. An administrator agent then changes a workflow and the actors and moves a Task through MCP, and an agent without the permission is refused.
+The staging E2E installs a disposable Taiga beside the server, connects it in Connectors, imports one project, creates another from the template, activates both, and removes it. An administrator agent then changes a workflow and the actors and moves a Task through MCP, and an agent without the permission is refused.
 
 </details>
 

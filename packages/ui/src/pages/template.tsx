@@ -24,8 +24,8 @@ export function TemplatePanel() {
         ? <TemplateForm key={stored.revision} stored={stored} onDone={() => setEditing(false)} />
         : (
           <>
-            <p className="muted">Every new project is born with these lists and actors. Its workflow is the default one, chosen in Versions. Changing this never changes a project that exists.</p>
             <Field label="Workflow of every new project">{(c) => <select {...c} className="soon-text"><option>NOMOS default v1.0.0: Tasks, Stories, Epics, Issues</option></select>}</Field>
+            <p className="muted">Every new project is born with these lists and actors. Its workflow is the default one, chosen in Versions. Changing this never changes a project that exists.</p>
             <ul className="chips" aria-label="Actors">
               {stored.template.actors.map((a) => <li key={a.id}>{a.name}</li>)}
             </ul>

@@ -201,6 +201,9 @@ test("the workflow of every new project shows as not working yet", async ({ page
   await page.goto("/#/projects");
   const field = page.getByRole("region", { name: "Project template" }).getByRole("combobox", { name: "Workflow of every new project" });
   await expect(field).toHaveCSS("color", SOON);
+  // As in the approved mock: the field comes first, then what the template means.
+  const note = page.getByText("Every new project is born with these lists and actors.");
+  expect((await field.boundingBox())!.y).toBeLessThan((await note.boundingBox())!.y);
   await expect(field.getByRole("option")).toHaveText(["NOMOS default v1.0.0: Tasks, Stories, Epics, Issues"]);
 });
 
