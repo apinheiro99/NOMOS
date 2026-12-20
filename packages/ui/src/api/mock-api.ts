@@ -23,14 +23,14 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
-  // #130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
+  // card 130, mock only: how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
   let retentionDays = RETENTION_DAYS;
   let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
   const bin = (name: string, kind: DeletedItem["kind"], undo: () => void) => {
     if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });
   };
   let chosen: DefaultWorkflow = null;
-  // #131, mock only: uses by projects that are only a name here, so that the lists have one, several and many.
+  // card 131, mock only: uses by projects that are only a name here, so that the lists have one, several and many.
   const portal = (i: number) => `Client portal ${String(i).padStart(2, "0")} v1.0.0 (in force)`;
   let outside: (TemplateUse & { version: string })[] = data.size === 0 ? [] : [
     ...Array.from({ length: 18 }, (_, i) => ({ templateId: "implementation-blueprint", version: "1.4.2", where: portal(i + 1) })),

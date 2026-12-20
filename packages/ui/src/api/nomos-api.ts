@@ -4,17 +4,17 @@ import type {
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
-/** #130, mock only: what was deleted and can still come back. */
+/** card 130, mock only: what was deleted and can still come back. */
 export type DeletedItem = { key: string; name: string; kind: "Template" | "Template version" | "Workflow version"; deletedAt: string; daysLeft: number };
 
-/** #131, mock only: who uses a template. `version` null: a card type, which follows the template. */
+/** card 131, mock only: who uses a template. `version` null: a card type, which follows the template. */
 export type TemplateUse = { templateId: string; version: string | null; where: string };
 export type Replacement = { id: string; version: string };
 
 export interface NomosApi {
-  /** #131, mock only. */
+  /** card 131, mock only. */
   usage?: { list(): Promise<TemplateUse[]> };
-  /** #130, mock only: the demo data has it, the server does not yet. */
+  /** card 130, mock only: the demo data has it, the server does not yet. */
   retention?: {
     get(): Promise<{ days: number; items: DeletedItem[] }>;
     setDays(days: number): Promise<void>;
@@ -44,7 +44,7 @@ export interface NomosApi {
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
     setCards(cards: CardTemplates): Promise<TemplateLibrary>;
     /** One version, or the whole template. */
-    /** `replacement` takes the place of what is deleted wherever it is used (#131, mock only). */
+    /** `replacement` takes the place of what is deleted wherever it is used (card 131, mock only). */
     remove(id: string, version?: string, replacement?: Replacement): Promise<TemplateLibrary>;
   };
   workflows: {
