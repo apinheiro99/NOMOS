@@ -369,11 +369,11 @@ Every push runs the full validation stage: lint, type check, tests, package chec
 
 ```mermaid
 flowchart LR
-    V[Validate] --> T[Tag tested SHA] --> R[Build release<br/>Publish] --> S[Staging] --> G[Gate] --> E[E2E] --> P[Production]
+    V[Validate] --> R[Build release] --> S[Staging] --> G[Gate] --> E[E2E] --> T[Tag and publish] --> P[Production]
     P -.-> RB[Manual rollback]
 ```
 
-Feature branches validate only. A green `main` is tagged and built **once**: the release carries its production dependencies, and staging and production only wrap the same verified files into an image. Nothing is compiled or installed on a host.
+Feature branches validate only. A green `main` is built **once** and is tagged and published only after the staging E2E: the release carries its production dependencies, and staging and production only wrap the same verified files into an image. Nothing is compiled or installed on a host.
 
 Each deploy ([`deploy/prod/deploy.ts`](deploy/prod/deploy.ts)) checks the host, takes a validated database backup, starts the candidate, and waits until `/readyz` reports its exact version and commit. If that does not happen, the previous image comes back by itself. Migrations only expand the schema, so the previous image always runs on it; restoring a backup is a human decision.
 

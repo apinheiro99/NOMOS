@@ -1,6 +1,6 @@
-// scripts/git-ci/lib.ts — publish + CI-feedback mechanism, Git and tags only (no daemon, no database, no webhook).
+// scripts/git-ci/lib.ts — CI-feedback mechanism, Git and tags only (no daemon, no database, no webhook).
 //
-//   merge -> versioned hooks -> check -> publish main -> GitLab CI -> result tag
+//   merge -> versioned hooks -> check; GitLab CI -> result tag
 //
 // The CI result of a pipeline is ONE tag on the exact SHA that was tested, named after the GitLab pipeline (project-scoped IID):
 //   green  -> vYYYY.MM.NNNNNN
@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface Config {
-  /** The integration branch whose CI result gates merges and which gets published. */
+  /** The integration branch whose CI result gates merges. */
   branch: string;
   remote: string;
 }
@@ -154,53 +154,6 @@ export function beforeMerge(git: Git, cfg: Config, env: NodeJS.ProcessEnv = proc
   return { code: 1, lines: [...lines, '', 'ERRO: ' + redMessage(cfg, s),
     `O ${cfg.branch} conhecido está VERMELHO e precisa ser corrigido antes de integrar outra Story.`,
     `Se este merge É a correção, repita com ${FIX_MERGE_ENV}=1 git merge ...`, 'Merge abortado.'] };
-}
-
-// ── publish ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type PublishStatus = 'pushed' | 'up-to-date' | 'refused' | 'error';
-export interface PublishResult { status: PublishStatus; code: number; lines: string[] }
-
-/** One in-progress operation (merge, rebase, cherry-pick, revert, bisect) or unmerged path makes the repo "not safe". */
-export function unsafeState(git: Git): string | null {
-  const dir = git(['rev-parse', '--absolute-git-dir']).out;
-  for (const [file, what] of [['MERGE_HEAD', 'a merge'], ['rebase-merge', 'a rebase'], ['rebase-apply', 'a rebase/am'], ['CHERRY_PICK_HEAD', 'a cherry-pick'], ['REVERT_HEAD', 'a revert']] as const) {
-    if (!dir || !existsSync(join(dir, file))) continue;
-    // post-merge runs while Git still holds MERGE_HEAD of a merge it has ALREADY committed: that one is reachable from HEAD.
-    // A merge really in progress (conflicts, --no-commit) has a MERGE_HEAD that HEAD does not contain.
-    if (file === 'MERGE_HEAD') {
-      const mh = readFileSync(join(dir, file), 'utf8').trim().split('\n')[0];
-      if (/^[0-9a-f]{40}$/.test(mh) && git(['merge-base', '--is-ancestor', mh, 'HEAD']).code === 0) continue;
-    }
-    return `${what} is in progress`;
-  }
-  if (git(['ls-files', '--unmerged']).out) return 'there are unmerged paths';
-  return null;
-}
-
-/** Push the integration branch ONLY when local is strictly ahead of the remote. Never resolves anything. */
-export function publish(git: Git, cfg: Config): PublishResult {
-  const refuse = (m: string): PublishResult => ({ status: 'refused', code: 2, lines: [`git-ci publish: recusado: ${m}`] });
-  const fail = (m: string): PublishResult => ({ status: 'error', code: 1, lines: [`git-ci publish: ERRO: ${m}`] });
-  const branch = currentBranch(git);
-  if (branch !== cfg.branch) return refuse(`o branch atual é ${branch ?? '(HEAD solto)'}, só ${cfg.branch} é publicado`);
-  const unsafe = unsafeState(git);
-  if (unsafe) return refuse(`estado inseguro: ${unsafe}`);
-  // The branch refspec is explicit: with a command-line refspec Git would not reliably refresh refs/remotes/<remote>/<branch>, and the
-  // ahead/behind/diverged decision below needs it current.
-  const fetched = git(['fetch', '--tags', '--prune', '--quiet', cfg.remote, FAIL_REFSPEC, `+refs/heads/${cfg.branch}:refs/remotes/${cfg.remote}/${cfg.branch}`]);
-  if (fetched.code !== 0) return fail(`fetch de ${cfg.remote} falhou, nada foi enviado: ${fetched.err || `exit ${fetched.code}`}`);
-  const local = git(['rev-parse', '--verify', `refs/heads/${cfg.branch}`]);
-  const remote = git(['rev-parse', '--verify', '--quiet', `refs/remotes/${cfg.remote}/${cfg.branch}`]);
-  if (local.code !== 0) return fail(`branch local ${cfg.branch} não encontrado`);
-  if (remote.code !== 0) return fail(`${cfg.remote}/${cfg.branch} não existe; a primeira publicação é manual`);
-  if (local.out === remote.out) return { status: 'up-to-date', code: 0, lines: [`git-ci publish: ${cfg.branch} já igual a ${cfg.remote}/${cfg.branch}; nada a enviar.`] };
-  let remoteIsAncestor: boolean; let localIsAncestor: boolean;
-  try { remoteIsAncestor = isAncestor(git, remote.out, local.out); localIsAncestor = isAncestor(git, local.out, remote.out); } catch (e) { return fail((e as Error).message); }
-  if (localIsAncestor) return fail(`${cfg.branch} local está ATRÁS de ${cfg.remote}/${cfg.branch}; integre o remoto primeiro, nada foi enviado`);
-  if (!remoteIsAncestor) return fail(`${cfg.branch} local e ${cfg.remote}/${cfg.branch} DIVERGIRAM; resolva manualmente, nada foi enviado`);
-  const pushed = git(['push', cfg.remote, `refs/heads/${cfg.branch}:refs/heads/${cfg.branch}`]);
-  if (pushed.code !== 0) return fail(`push recusado/falhou: ${pushed.err || `exit ${pushed.code}`}`);
-  return { status: 'pushed', code: 0, lines: [`git-ci publish: ${cfg.branch} enviado para ${cfg.remote} (${remote.out.slice(0, 12)}..${local.out.slice(0, 12)}).`] };
 }
 
 // ── CI side: result tags ────────────────────────────────────────────────────────────────────────────────────────────────
