@@ -1,4 +1,4 @@
-import { DEFAULT_ACTOR, PILLS, findPill, headings, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../components/icons.tsx";
@@ -18,7 +18,7 @@ type Props = {
   onEdit: (edit: Edit) => void;
   onConnect: (from: string, to: string) => void;
   onAddPill: (pill: Pill) => void;
-  planned: { key: string; transitionId: string; item: { name: string; kind: "guard" | "effect" | "git" } }[];
+  planned: { key: string; transitionId: string; item: { name: string; kind: "guard" | "effect" | "git"; slot: "guard" | "effect" } }[];
   onDropPlanned: (key: string) => void;
   onDelete: () => void;
 };
@@ -130,7 +130,6 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
 }
 
 /** The effects that hand the card to somebody: chosen in the "Assign to" field, not in the palette. */
-export const ASSIGN_PILLS = ["assign-actor", "assign-recipient", "assign-author"];
 
 function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
   const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []);
@@ -156,8 +155,8 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
       </p>
       <AssignTo document={document} actors={actors} transition={transition} onEdit={onEdit} />
       {(["guard", "effect"] as const).map((kind) => {
-        const uses = (kind === "guard" ? transition.guards : transition.effects).filter((u) => !ASSIGN_PILLS.includes(u.pill));
-        const coming = planned.filter((p) => p.transitionId === transition.id && (kind === "guard") === p.item.name.startsWith("Require "));
+        const uses = (kind === "guard" ? transition.guards : transition.effects).filter((u) => !isAssign(u.pill));
+        const coming = planned.filter((p) => p.transitionId === transition.id && p.item.slot === kind);
         return (
           <div key={kind} className="stack">
             <h3 className={kind}>{kind === "guard" ? "Require" : "Effects"}</h3>
@@ -196,7 +195,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
 }
 
 function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "document" | "actors" | "onEdit"> & { transition: Transition }) {
-  const current = transition.effects.find((u) => ASSIGN_PILLS.includes(u.pill));
+  const current = transition.effects.find((u) => isAssign(u.pill));
   const value = !current ? "keep" : current.pill === "assign-actor" ? `actor:${current.params.actor ?? ""}` : current.pill;
   const assign = (next: string) => {
     const id = next.startsWith("actor:") ? "assign-actor" : next;

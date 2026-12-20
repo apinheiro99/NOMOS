@@ -9,6 +9,8 @@ export type Pill = {
   id: string;
   version: number;
   kind: "guard" | "effect";
+  /** It gives the item to someone; a Transition has one of these at most. */
+  assigns?: true;
   name: string;
   description: string;
   params: readonly PillParam[];
@@ -61,6 +63,7 @@ export const PILLS: readonly Pill[] = [
   },
   {
     id: "assign-actor",
+    assigns: true,
     version: 1,
     kind: "effect",
     name: "Assign To",
@@ -70,6 +73,7 @@ export const PILLS: readonly Pill[] = [
   },
   {
     id: "assign-recipient",
+    assigns: true,
     version: 1,
     kind: "effect",
     name: "Assign To Requested",
@@ -79,6 +83,7 @@ export const PILLS: readonly Pill[] = [
   },
   {
     id: "assign-author",
+    assigns: true,
     version: 1,
     kind: "effect",
     name: "Return To Author",
@@ -103,3 +108,5 @@ export const findPill = (id: string, version: number): Pill | undefined => PILLS
 export function pillParams(pill: Pill) {
   return z.strictObject(Object.fromEntries(pill.params.map((p) => [p.name, p.options ? z.enum(p.options as [string, ...string[]]) : z.string().min(1)])));
 }
+
+export const isAssign = (pillId: string): boolean => PILLS.some((p) => p.id === pillId && p.assigns);

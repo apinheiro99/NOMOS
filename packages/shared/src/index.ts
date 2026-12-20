@@ -16,5 +16,6 @@ export * from "./simulate.ts";
 export * from "./system.ts";
 export * from "./template.ts";
 export * from "./template-files.ts";
+export * from "./version.ts";
 export * from "./validate.ts";
 export * from "./workflow.ts";

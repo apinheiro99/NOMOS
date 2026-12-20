@@ -1,11 +1,12 @@
-// The one reader of the files in templates/ (Markdown) and defaults/ (bootstrap JSON). Pure and without imports: the build runs it to refuse a bad file, and the package runs it again on the
+// The one reader of the files in templates/ (Markdown) and defaults/ (bootstrap JSON). Pure, importing only version.ts: the build runs it to refuse a bad file, and the package runs it again on the
 // same text, so the browser never touches a filesystem. A file name is a label for people: identity is what the frontmatter says.
+
+import { VERSION_PATTERN, compareReleases } from "./version.ts";
 
 export type TemplateFiles = Record<string, string>;
 export type Requirement = "required" | "required_allow_none" | "optional";
 export type FileTemplate = { type: "artifact" | "description"; id: string; name: string; version: string; sections: string[]; fieldRules: Record<string, { requirement: Requirement; instructions: string }> };
 
-const VERSION = /^\d+\.\d+\.\d+$/;
 const METADATA = /^([A-Za-z_][\w-]*):[ \t]+(\S.*?)\s*$/;
 const HEADING = /^\*\*([^*]+)\*\*$/;
 const REQUIREMENT = /^<!-- NOMOS:REQUIREMENT: (required|required_allow_none|optional) -->$/;
@@ -26,7 +27,7 @@ function parse(file: string, text: string): FileTemplate | null {
   if (OPERATIONAL.includes(meta.type)) return null;
   if (meta.type !== "artifact" && meta.type !== "description") fail(`unknown type ${meta.type}`);
   for (const key of ["id", "name", "version"]) if (!meta[key]) fail(`no ${key}`);
-  if (!VERSION.test(meta.version)) fail(`version ${meta.version} is not MAJOR.MINOR.PATCH`);
+  if (!VERSION_PATTERN.test(meta.version)) fail(`version ${meta.version} is not MAJOR.MINOR.PATCH`);
   if (lines.indexOf("---", close + 1) >= 0) fail("a second frontmatter delimiter");
   const only = (marker: string) => {
     const at = lines.flatMap((l, i) => (l.trim() === marker ? [i] : []));
@@ -57,8 +58,7 @@ function parse(file: string, text: string): FileTemplate | null {
 /** One template per id: the greatest version, by number. Versions were checked when the file was read. */
 export function latestVersions<T extends { id: string; version: string }>(templates: readonly T[]): T[] {
   const newest = new Map<string, T>();
-  const newer = (a: string, b: string) => { const x = a.split(".").map(Number), y = b.split(".").map(Number), i = x.findIndex((n, at) => n !== y[at]); return i >= 0 && x[i] > y[i]; };
-  for (const t of templates) { const held = newest.get(t.id); if (!held || newer(t.version, held.version)) newest.set(t.id, t); }
+  for (const t of templates) { const held = newest.get(t.id); if (!held || compareReleases(t.version, held.version) > 0) newest.set(t.id, t); }
   return [...newest.values()];
 }
 
@@ -85,14 +85,13 @@ export function readTemplates(files: TemplateFiles) {
       throw new Error(`defaults/${file}: ${(error as Error).message}`, { cause: error });
     }
   };
-  const { cardContract, artifacts, ...rest } = json("default-workflow-v1.0.0.json");
+  const { artifacts, ...rest } = json("default-workflow-v1.0.0.json");
   const workflow = {
     ...rest,
     artifacts: artifacts.map((a: { id: string; version: string }) => {
       const { sections, fieldRules } = find("artifact", a.id, a.version);
       return { ...a, sections, fieldRules };
     }),
-    cardSections: find("description", cardContract.id, cardContract.version).sections,
   };
   return { catalog, project: json("default-project-v1.0.0.json") as unknown, workflow: workflow as unknown };
 }

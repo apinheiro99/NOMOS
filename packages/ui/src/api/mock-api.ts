@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, rank, sectionRules, seedLibrary,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
@@ -107,7 +107,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       publish: (input) => answer(() => {
         const draft = TemplateDraft.parse(input);
         const latest = latestVersions(library.versions.filter((v) => v.id === draft.id))[0];
-        if (latest && rank(draft.version) <= rank(latest.version)) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+        if (latest && compareReleases(draft.version, latest.version) <= 0) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
         if (latestVersions(library.versions).some((v) => v.id !== draft.id && v.name.toLowerCase() === draft.name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
         library.versions.push({ ...draft, fieldRules: sectionRules(draft.text, latest?.fieldRules), startsRound: latest?.startsRound ?? false });
         return library;

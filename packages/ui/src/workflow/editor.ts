@@ -1,4 +1,4 @@
-import { STATE_COLOR, ArtifactModels, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
+import { STATE_COLOR, ArtifactModels, isAssign, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
@@ -56,7 +56,7 @@ function followSections(next: ArtifactModel, patch: Partial<ArtifactModel>): Par
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
     case "set-assign":
-      return { ...doc, transitions: doc.transitions.map((t) => (t.id !== edit.transitionId ? t : { ...t, effects: [...t.effects.filter((u) => !u.pill.startsWith("assign-")), ...(edit.use ? [edit.use] : [])] })) };
+      return { ...doc, transitions: doc.transitions.map((t) => (t.id !== edit.transitionId ? t : { ...t, effects: [...t.effects.filter((u) => !isAssign(u.pill)), ...(edit.use ? [edit.use] : [])] })) };
     case "add-state":
       return { ...doc, states: [...doc.states, { id: edit.id, itemType: edit.itemType ?? "task", name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
     case "update-state": {

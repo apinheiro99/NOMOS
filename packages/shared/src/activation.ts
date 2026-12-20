@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const Change = z.object({ kind: z.enum(["added", "removed", "changed"]), subject: z.string(), detail: z.string() });
+export const Change = z.object({ kind: z.enum(["added", "removed", "changed"]), subject: z.string(), detail: z.string(), /** The flow it belongs to. Absent: the workflow as a whole. */ itemType: z.string().optional() });
 export type Change = z.infer<typeof Change>;
 
 /** Everything an activation will do, shown before anyone confirms it. */

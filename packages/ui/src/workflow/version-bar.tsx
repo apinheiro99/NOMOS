@@ -1,5 +1,5 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { bump, bindStates, findPill, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
+import { bump, bindStates, diffWorkflows, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
 import { useState } from "react";
 import { keys, useApi, useProjects, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ActivationDialog } from "../components/activation.tsx";
@@ -14,8 +14,6 @@ export function releaseOf(version: WorkflowVersion, list: readonly WorkflowVersi
   return released(list)[0]?.release ?? null;
 }
 export const versionName = (project: Project, release: string | null) => (release ? `${project.name} v${release}` : `${project.name}, not published yet`);
-
-const shape = (d: WorkflowDocument) => JSON.stringify([d.states.map((s) => s.id), d.transitions.map((t) => [t.id, t.guards, t.effects])]);
 
 type Props = {
   project: Project;
@@ -61,7 +59,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
       setBusy(false);
     }
   };
-  const suggested = !list[0] ? "major" : shape(document) === shape(list.find((v) => v.release === base)!.document) ? "patch" : "minor";
+  const suggested = !list[0] ? "major" : diffWorkflows(list.find((v) => v.release === base)!.document, document).length === 0 ? "patch" : "minor";
   const inForce = list.find((v) => v.number === project.activeVersion);
   return (
     <div className="versionbar">
@@ -86,16 +84,6 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
 }
 
 const FLOWS = { task: "Tasks", story: "Stories", epic: "Epics", issue: "Issues" } as const;
-/** One line per State, Transition and rule of one flow. */
-const lines = (d: WorkflowDocument, type: string) => {
-  const name = new Map(d.states.map((s) => [s.id, s.name]));
-  const own = new Set(d.states.filter((s) => s.itemType === type).map((s) => s.id));
-  return [...[...own].map((id) => `State ${name.get(id)}`), ...d.transitions.filter((t) => own.has(t.from)).flatMap((t) => {
-    const move = `${name.get(t.from)} → ${name.get(t.to)}`;
-    return [move, ...[...t.guards, ...t.effects].map((u) => `${move}: ${findPill(u.pill, u.version)?.name ?? u.pill} ${Object.values(u.params).join(" ")}`.trim())];
-  })];
-};
-
 export function Compare({ project, current, document }: { project: Project; current: WorkflowVersion; document: WorkflowDocument }) {
   const versions = useVersions(project.id).data ?? [current];
   const list = released(versions);
@@ -103,22 +91,19 @@ export function Compare({ project, current, document }: { project: Project; curr
   const [chosen, setChosen] = useState<number | null>(null);
   const before = list.find((v) => v.number === chosen) ?? list.find((v) => v.number !== current.number) ?? list[0];
   if (!before) return <Panel title="What changed"><p className="muted">Nothing was published yet.</p></Panel>;
+  const changes = diffWorkflows(before.document, document);
+  const whole = changes.filter((c) => !c.itemType);
   return (
     <Panel title={`What changed up to v${title}`}>
       <Field label="Compare with">{(c) => <select {...c} className="level" value={before.number} onChange={(e) => setChosen(Number(e.target.value))}>{list.map((v) => <option key={v.number} value={v.number}>v{v.release}</option>)}</select>}</Field>
       <div className="cols">
-        {Object.entries(FLOWS).map(([type, label]) => {
-          const a = lines(before.document, type), b = lines(document, type);
-          const added = b.filter((l) => !a.includes(l)), gone = a.filter((l) => !b.includes(l));
-          return (
-            <div key={type} className="diff stack">
-              <h3 className="small muted">{label}</h3>
-              {added.map((l, i) => <div key={`a${i}`} className="new">+ {l}</div>)}
-              {gone.map((l, i) => <div key={`g${i}`} className="gone">− {l}</div>)}
-              {added.length + gone.length === 0 && <p className="muted small">No change.</p>}
-            </div>
-          );
-        })}
+        {[...Object.entries(FLOWS).map(([type, label]) => ({ label, own: changes.filter((c) => c.itemType === type) })), ...(whole.length ? [{ label: "Artifacts and settings", own: whole }] : [])].map(({ label, own }) => (
+          <div key={label} className="diff stack">
+            <h3 className="small muted">{label}</h3>
+            {own.map((c, i) => <div key={i}><div className={c.kind === "added" ? "new" : c.kind === "removed" ? "gone" : undefined}>{c.kind === "added" ? "+" : c.kind === "removed" ? "−" : "~"} {c.subject}</div><div className="muted small">{c.detail}</div></div>)}
+            {own.length === 0 && <p className="muted small">No change.</p>}
+          </div>
+        ))}
       </div>
     </Panel>
   );
