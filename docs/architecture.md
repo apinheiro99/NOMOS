@@ -1380,6 +1380,8 @@ Regras:
 
 Implementado em `packages/client` (`createClaudeRunner`): `connect` só aceita sessão viva, cada rodada descarta a sessão que sumiu (só a rota dela), e `run` termina quando não resta rota. Nada é persistido: após reiniciar, a sessão reconecta e os ponteiros vêm do NOMOS.
 
+Entrada (rodar de dentro da sessão a acordar; `NOMOS_URL` e `NOMOS_NOTIFIER_TOKEN` no ambiente): `node packages/client/dist/cli.js <projectId> <actorId>`.
+
 #### ChatGPT Web
 
 O wake de ChatGPT reutiliza a extensão Chrome já comprovada, mas passa a falar **diretamente com o NOMOS**. O relay HTTP legado não existe no desenho final.

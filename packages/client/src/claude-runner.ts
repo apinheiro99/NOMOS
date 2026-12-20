@@ -3,6 +3,17 @@
 import { createClaudeDelivery, createInbox } from "@nomos/notifier";
 import { discoverSession, WakeError, wakeSession, type WakeOptions } from "./claude-wake.ts";
 
+/** The only address a wake goes to. It is interpolated into the helper prompt, so nothing else is accepted. */
+const SOCKET = /^\/tmp\/cc-socks\/\d+\.sock$/;
+
+/** A session identifies itself from the environment Claude Code gives its own commands: no name, nothing typed. */
+export function sessionFromEnv(env: NodeJS.ProcessEnv = process.env): { sessionId: string; socket: string } {
+  const sessionId = env.CLAUDE_CODE_SESSION_ID ?? "";
+  const socket = env.CLAUDE_CODE_MESSAGING_SOCKET ?? "";
+  if (!sessionId || !SOCKET.test(socket)) throw new WakeError("target_not_found", "run this from inside a Claude Code session");
+  return { sessionId, socket };
+}
+
 export function createClaudeRunner({ baseUrl, token, fetcher, wake = {}, intervalMs = 30_000, renotifyMs, now, log = () => {} }: {
   baseUrl: string;
   /** The notification credential of the agent: it lists pointers and nothing else. */
@@ -49,6 +60,7 @@ export function createClaudeRunner({ baseUrl, token, fetcher, wake = {}, interva
   return {
     /** Connect the exact live session for one (project, actor). It throws, and routes nothing, when the session is not live. */
     async connect(projectId: string, actorId: string, { sessionId, socket }: { sessionId: string; socket: string }): Promise<void> {
+      if (!SOCKET.test(socket)) throw new WakeError("target_not_found", "not a Claude Code messaging socket");
       await discover(sessionId);
       connected.add(sessionId);
       delivery.connect(projectId, actorId, { sessionId, address: socket });
