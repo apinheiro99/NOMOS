@@ -831,7 +831,8 @@ O usuário:
 6. configura parâmetros;
 7. simula;
 8. salva draft;
-9. ativa versão por fluxo autorizado.
+9. publica o draft com um número de versão (seção 14.1);
+10. põe a versão em vigor por fluxo autorizado.
 
 Agentes devem poder fazer a mesma operação por MCP.
 
@@ -1499,6 +1500,13 @@ Regras:
 ### Descrições de Task e Story
 
 Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra os títulos da versão mais nova do template de descrição escolhido na página Templates para o tipo (de fábrica, `task-description` e `story-description` de `templates/`; None não valida) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
+
+### 14.1 Versões de Workflow e de Template
+
+Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono em `@nomos/shared` (`version.ts`: formato, comparação e próximo número). Um número novo é sempre maior que o último publicado.
+
+- **Workflow.** Uma versão nasce `draft` (editável; só o formato do documento é conferido ao salvar). **Publicar** valida o documento (`validateWorkflow`, sobre o Connector e os atores do projeto), recusa a lista de erros e, se passar, dá o número: o documento não muda mais. **Pôr em vigor** é outro passo, confere de novo e arquiva a anterior; um draft ativado direto recebe o próximo minor. Só uma versão que deixou de ser draft pode ser o Default de novos projetos.
+- **Template.** Cada publicação é uma versão imutável da biblioteca (mesmo id, número maior, nome único sem diferenciar maiúsculas). Não há draft nem "em vigor": o contrato de card usa a versão mais nova, e o Workflow copia o Artifact Model para o draft (seção 6.3).
 
 ## 15. Segurança e boundaries
 

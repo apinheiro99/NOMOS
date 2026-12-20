@@ -57,6 +57,12 @@ The allowed and refused columns name the lowest level that covers each case. `fl
 
 Story transitions: none end to end.
 
+The whole graph is also walked below staging, for Tasks and Stories: every pair of States and each kind of actor in `packages/shared/tests/transition-matrix.test.ts` (rules only), and every State of a Task in the engine with a fake Taiga (`packages/server/tests/executions.test.ts`).
+
+## The fake Taiga
+
+`packages/server/tests/taiga-contract.test.ts` states what NOMOS counts on from Taiga. It runs on the fake in every build; against a disposable Taiga only when `TAIGA_CONTRACT_URL`, `TAIGA_CONTRACT_USERNAME` and `TAIGA_CONTRACT_PASSWORD` are set, which no CI job does yet, so the real side is not proved.
+
 ## Settings
 
 | Setting | Allowed | Refused |

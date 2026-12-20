@@ -453,6 +453,8 @@ tests/                CI, release, deploy and architecture tests
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) — canonical architecture and invariants.
+- [`docs/testing.md`](docs/testing.md) — test standard.
+- [`docs/test-matrix.md`](docs/test-matrix.md) — what is proved, and where.
 
 ---
 
