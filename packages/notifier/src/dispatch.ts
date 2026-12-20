@@ -17,14 +17,15 @@ export type Dispatch<Endpoint> = {
   failed?: (endpoint: Endpoint, error: Error) => void;
   /** Do not wake the same pointer again before this many ms. A wake-up is not a read: the pointer lasts until the agent reads it in NOMOS. */
   renotifyMs?: number;
+  /** When each item was last woken. A client that can be restarted keeps it and passes it back. */
+  lastWake?: Map<string, number>;
   now?: () => number;
   log?: (line: string) => void;
 };
 
 /** One polling round. Delivery is at-least-once; a repeated or late wake-up is harmless because the agent reads the current state in NOMOS. A failure never reaches NOMOS. Logs carry ids only. */
-export function createDispatcher<Endpoint>({ inbox, projects, route, send, failed, renotifyMs = 5 * 60_000, now = Date.now, log = () => {} }: Dispatch<Endpoint>) {
+export function createDispatcher<Endpoint>({ inbox, projects, route, send, failed, renotifyMs = 5 * 60_000, lastWake = new Map<string, number>(), now = Date.now, log = () => {} }: Dispatch<Endpoint>) {
   // One wake per item and actor: two pointers to the same item (a move and the live assignment) are one reason to wake.
-  const lastWake = new Map<string, number>();
   const keyOf = (n: Notification) => `${n.projectId}/${n.toActor}/${n.itemKind}/${n.itemRef}`;
   return {
     async tick(): Promise<{ woken: number; unrouted: number; errors: number }> {

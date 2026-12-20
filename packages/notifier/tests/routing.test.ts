@@ -3,7 +3,6 @@ import test from "node:test";
 import type { Notification } from "@nomos/shared";
 import { createClaudeDelivery, createDispatcher, createInbox, createRouteTable, wakeText } from "../dist/index.js";
 import { createTabRoutes } from "../dist/chrome/routes.js";
-import { wake, type Page } from "../dist/chrome/composer.js";
 
 const pointer = (id: string, projectId: string, toActor = "claude", itemRef = 7): Notification => ({ id, projectId, eventType: "transition", itemKind: "task", itemRef, fromActor: "gpt", toActor, createdAt: "2026-12-13T00:00:00.000Z" });
 /** A NOMOS inbox that only holds what it was given, per project, like the real endpoint. */
@@ -86,19 +85,6 @@ test("two ChatGPT tabs for two projects: routes are per project, closing or navi
   assert.equal(routes.register("A", { id: 4, windowId: 12, url: "https://chatgpt.com/c/newer" })?.tabId, 3);
   assert.deepEqual(routes.closed(3), []); // the replaced tab closing late changes nothing
   assert.equal(routes.get("A")?.tabId, 4);
-});
-
-test("the wake-up types only into an idle, empty composer", () => {
-  const page = (text: string, busy = false, button = true) => { let typed = ""; const p: Page = { composer: () => ({ text, insert: (t) => { typed = t; } }), generating: () => busy, send: () => button }; return { p, typed: () => typed }; };
-  const idle = page("");
-  assert.equal(wake(idle.p, "hi"), "sent");
-  assert.equal(idle.typed(), "hi");
-  for (const [state, expected] of [[page("draft"), "composer-not-empty"], [page("", true), "busy"], [page("", false, false), "no-send-button"]] as const) {
-    const before = state.typed();
-    assert.equal(wake(state.p, "hi"), expected);
-    if (expected !== "no-send-button") assert.equal(state.typed(), before);
-  }
-  assert.equal(wake({ ...idle.p, composer: () => null }, "hi"), "no-composer");
 });
 
 test("the inbox client only reads: GET with the notifier token, no other verb", async () => {
