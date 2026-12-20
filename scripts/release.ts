@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { crc32 } from "node:zlib";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const MANIFEST = "manifest.json";
@@ -16,7 +17,36 @@ const COMMIT = /^[0-9a-f]{40}$/;
 
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-/** Writes `<out>/nomos-<buildId>.tgz` and `<out>/manifest.json`. Requires every package to be built already. */
+/** A ZIP without compression: enough to unpack an extension, with no tool or dependency. Fixed dates, so the same files give the same bytes. */
+export function zip(files: [name: string, data: Buffer][]): Buffer {
+  const header = (size: number, fields: [offset: number, bytes: 2 | 4, value: number][]) => {
+    const b = Buffer.alloc(size);
+    for (const [offset, bytes, value] of fields) if (bytes === 2) b.writeUInt16LE(value, offset); else b.writeUInt32LE(value, offset);
+    return b;
+  };
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, data] of files) {
+    const file = Buffer.from(name);
+    const crc = crc32(data);
+    // 0x21 is 1980-01-01, the first date a ZIP can hold.
+    const local = Buffer.concat([header(30, [[0, 4, 0x04034b50], [4, 2, 20], [12, 2, 0x21], [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, file.length]]), file, data]);
+    central.push(Buffer.concat([header(46, [[0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [14, 2, 0x21], [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, file.length], [42, 4, offset]]), file]));
+    locals.push(local);
+    offset += local.length;
+  }
+  const directory = Buffer.concat(central);
+  return Buffer.concat([...locals, directory, header(22, [[0, 4, 0x06054b50], [8, 2, files.length], [10, 2, files.length], [12, 4, directory.length], [16, 4, offset]])]);
+}
+
+/** Everything Chrome loads: the manifest, the popup and the compiled scripts. */
+export function extensionFiles(root = path.join(REPO, "packages/notifier")): [string, Buffer][] {
+  const scripts = readdirSync(path.join(root, "dist"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".js")).map((f) => `dist/${f}`).sort();
+  return ["manifest.json", "popup.html", ...scripts].map((f) => [f, readFileSync(path.join(root, f))]);
+}
+
+/** Writes `<out>/nomos-<buildId>.tgz`, the Chrome extension ZIP and `<out>/manifest.json`. Requires every package to be built already. */
 export function build({ buildId, repositoryCommit, out }: { buildId: string; repositoryCommit: string; out: string }) {
   if (!BUILD_ID.test(buildId)) throw new Error(`release: build id ${buildId} is not vYYYY.MM.NNNNNN`);
   if (!COMMIT.test(repositoryCommit)) throw new Error("release: --repository-commit must be a full 40-hex sha");
@@ -34,7 +64,9 @@ export function build({ buildId, repositoryCommit, out }: { buildId: string; rep
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  const manifest = { buildId, repositoryCommit, artifact: { name, sha256: sha256(path.join(out, name)) } };
+  const extension = `nomos-chrome-extension-${buildId}.zip`;
+  writeFileSync(path.join(out, extension), zip(extensionFiles()));
+  const manifest = { buildId, repositoryCommit, artifact: { name, sha256: sha256(path.join(out, name)) }, extension: { name: extension, sha256: sha256(path.join(out, extension)) } };
   writeFileSync(path.join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 

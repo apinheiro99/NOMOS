@@ -1,0 +1,65 @@
+import { createDispatcher } from "../dispatch.ts";
+import type { Inbox } from "../inbox.ts";
+import type { SendResult } from "./inject.ts";
+import { createTabRoutes, sameConversation, type Tab, type TabRoute } from "./routes.ts";
+
+const COOLDOWN_MS = 60_000;
+/** After a failed send, do not retype in the chat for this long. A busy GPT or a person typing is not a failure. */
+const FAIL_BACKOFF_MS = 90_000;
+const TRANSIENT = ["gpt_busy", "composer_not_empty"];
+const DRAIN = " Read all your pending NOMOS notifications and mark as read the ones you handled.";
+
+/** Everything that must survive a restart of the service worker. No token here. */
+export type State = {
+  enabled?: boolean;
+  routes?: (readonly [string, TabRoute])[];
+  lastWake?: [string, number][];
+  lastSendAt?: number;
+  lastFailAt?: number;
+  status?: string;
+};
+
+export type Delivery = {
+  load: () => Promise<State>;
+  save: (changes: State) => Promise<void>;
+  inbox: Pick<Inbox, "pending">;
+  tab: (tabId: number) => Promise<Tab>;
+  /** Runs sendTrigger inside the tab. */
+  run: (tabId: number, text: string) => Promise<SendResult>;
+  now?: () => number;
+};
+
+/** One polling round of the extension. Off unless switched on; a wrong tab or conversation gets nothing. */
+export async function poll({ load, save, inbox, tab, run, now = Date.now }: Delivery) {
+  const state = await load();
+  if (!state.enabled) return;
+  const routes = createTabRoutes(state.routes);
+  const lastWake = new Map(state.lastWake);
+  let { lastSendAt = 0, lastFailAt = 0 } = state;
+  let status = "ON: nothing to send";
+  await createDispatcher<TabRoute>({
+    // One wake per project and round: the woken GPT drains the whole inbox.
+    inbox: { pending: async (projectId) => (await inbox.pending(projectId)).slice(0, 1) },
+    projects: routes.projects,
+    route: (n) => routes.get(n.projectId),
+    lastWake,
+    now,
+    log: (line) => { status = line; },
+    send: async (route, text) => {
+      if (now() - lastSendAt < COOLDOWN_MS) throw new Error("waiting: cooldown");
+      if (now() - lastFailAt < FAIL_BACKOFF_MS) throw new Error("waiting: the last send failed");
+      const current = await tab(route.tabId);
+      if (!sameConversation(route.conversationPath, current.url)) throw new Error("the tab left the conversation: register it again");
+      const result = await run(route.tabId, text + DRAIN);
+      if (!result.success) {
+        if (!TRANSIENT.includes(result.reason ?? "")) lastFailAt = now();
+        throw new Error(`not sent: ${result.reason}`);
+      }
+      lastSendAt = now();
+      lastFailAt = 0;
+      status = "ON: wake-up sent";
+    },
+  }).tick();
+  // An entry past the re-notify time changes nothing any more.
+  await save({ lastWake: [...lastWake].filter(([, at]) => now() - at < 60 * 60_000), lastSendAt, lastFailAt, status });
+}
