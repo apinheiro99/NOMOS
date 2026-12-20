@@ -27,10 +27,10 @@ const UNGOVERNED: Record<string, string> = {
   taiga_project: "import", taiga_projects: `create update delete create_tag edit_tag delete_tag like unlike ${FOLLOW}`,
   taiga_userstory_statuses: LIST, taiga_issue_statuses: LIST, taiga_issue_types: LIST, taiga_priorities: LIST, taiga_severities: LIST, taiga_points: LIST, taiga_task_statuses: "create update bulk_update_order",
   ...Object.fromEntries(["epic", "userstory", "task", "issue"].map((kind) => [`taiga_${kind}_custom_attributes`, "create update delete values_update"])),
-  ...Object.fromEntries(["userstory", "task", "issue", "wiki"].map((kind) => [`taiga_${kind}_comment`, "create delete"])),
-  taiga_epics: `create update delete bulk_create related_userstories_update_order related_userstories_add related_userstories_remove related_userstories_bulk_create ${VOTE} ${FOLLOW}`,
+  ...Object.fromEntries(["issue", "wiki"].map((kind) => [`taiga_${kind}_comment`, "create delete"])),
+  taiga_epics: `create delete bulk_create related_userstories_update_order related_userstories_add related_userstories_remove related_userstories_bulk_create ${VOTE} ${FOLLOW}`,
   taiga_userstories: `create delete bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
-  taiga_issues: `create update delete promote_to_userstory bulk_create ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
+  taiga_issues: `create delete promote_to_userstory bulk_create ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
   // UUIDs are custom attributes: they move nothing.
   taiga_uuid: "initialize_project backfill",
   // In the order of the taskboard, status_id only says which column the Tasks are in.
@@ -51,9 +51,19 @@ export function taigaMutations(client: TaigaClient): Record<string, Declaration>
     const properties = [...new Set(Object.entries(fields).filter(([field]) => args[field] !== undefined).map(([, property]) => property))];
     return properties.length === 0 ? null : { project: await projectOf(`/${path}/${args.id}`), properties };
   };
+  const comments = (kind: "task" | "story", path: string): Declaration => async ({ id }) => {
+    const item = (await client.get(`/${path}/${id}`)) as { project: number; assigned_to_extra_info?: { username: string } | null };
+    return { project: String(item.project), properties: [], comment: { kind, owner: item.assigned_to_extra_info?.username ?? null } };
+  };
   return {
     ...Object.fromEntries(names(UNGOVERNED).map((tool) => [tool, nothing])),
-    taiga_userstories_update: updates("userstories", { status: "story.status", is_closed: "story.status", is_blocked: "story.blocked", blocked_note: "story.blocked" }),
+    taiga_task_comment_create: comments("task", "tasks"),
+    taiga_task_comment_delete: comments("task", "tasks"),
+    taiga_userstory_comment_create: comments("story", "userstories"),
+    taiga_userstory_comment_delete: comments("story", "userstories"),
+    taiga_userstories_update: updates("userstories", { status: "story.status", is_closed: "story.status", is_blocked: "story.blocked", blocked_note: "story.blocked", assigned_to: "story.owner", assigned_users: "story.owner" }),
+    taiga_issues_update: updates("issues", { assigned_to: "issue.owner" }),
+    taiga_epics_update: updates("epics", { assigned_to: "epic.owner" }),
     taiga_tasks_create: creates("project", "status"),
     taiga_tasks_update: updates("tasks", { status: "task.status", is_closed: "task.status", assigned_to: "task.owner", is_blocked: "task.blocked", blocked_note: "task.blocked", user_story: "task.parent" }),
     // Taiga moves the Tasks of a deleted status to another one, or leaves them without any.

@@ -37,9 +37,9 @@ export function assigneeId({ actors }: ActorDirectory, account: string | null, a
 }
 
 /** The assignee owns the card: only the assignee moves it and comments on it, and nobody does when it has none. Null when this actor may. */
-export function assigneeRefusal({ actors }: ActorDirectory, ownerId: string | null, actorId: string): string | null {
-  if (ownerId === null) return "The item has no assignee, so nobody moves it.";
-  return ownerId === actorId ? null : `Only ${actors.find((a) => a.id === ownerId)?.name ?? ownerId} moves it: the item is assigned to them.`;
+export function assigneeRefusal({ actors }: ActorDirectory, ownerId: string | null, actorId: string, does: "moves" | "comments on" = "moves"): string | null {
+  if (ownerId === null) return `The item has no assignee, so nobody ${does} it.`;
+  return ownerId === actorId ? null : `Only ${actors.find((a) => a.id === ownerId)?.name ?? ownerId} ${does} it: the item is assigned to them.`;
 }
 
 /** Decides a transition without writing anything. Deny by default: no Transition, no move. */

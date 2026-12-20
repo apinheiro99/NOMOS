@@ -6,10 +6,10 @@ import type { UseCases } from "./use-cases.js";
 type Handler = (args: Record<string, unknown>, extra: unknown) => unknown;
 
 /** The same server for a Connector to register on, where each call asks for admission before it runs. */
-function admitting(server: McpServer, connector: NomosConnector, admit: UseCases["admit"]): McpServer {
+function admitting(server: McpServer, connector: NomosConnector, admit: UseCases["admit"], caller?: string): McpServer {
   const tool = (name: string, description: string, schema: object, handler: Handler) =>
     server.tool(name, description, schema as never, (async (args: Record<string, unknown>, extra: unknown) => {
-      const refusal = await admit(connector, name, args);
+      const refusal = await admit(connector, name, args, caller);
       return refusal ? toolError(refusal) : handler(args, extra);
     }) as never);
   return Object.create(server, { tool: { value: tool } }) as McpServer;
@@ -27,6 +27,6 @@ export function createNomosServer(connectors: readonly NomosConnector[] = [], us
   }));
 
   if (useCases) registerNomosTools(server, useCases, caller, agent);
-  for (const connector of connectors) connector.register(useCases ? admitting(server, connector, useCases.admit) : server);
+  for (const connector of connectors) connector.register(useCases ? admitting(server, connector, useCases.admit, caller) : server);
   return server;
 }
