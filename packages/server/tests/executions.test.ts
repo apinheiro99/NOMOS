@@ -705,7 +705,7 @@ test("closing the last Task takes the Story to Validation once, in the name of N
   assert.equal((await use.actors.get(id)).actors.some((a) => a.name === "NOMOS"), false);
 
   // The same request again changes nothing; another Task closing later promotes nothing again.
-  assert.deepEqual(await send(2, "Done", "last", fill("validation-approval")), (await pool.query("SELECT answer FROM transition_executions WHERE idempotency_key = 'last'")).rows[0].answer);
+  assert.deepEqual(await send(2, "Done", "last", fill("validation-approval")), (await pool.query("SELECT answer - 'intent' AS answer FROM transition_executions WHERE idempotency_key = 'last'")).rows[0].answer);
   assert.equal(state.writes, writesBefore + 2);
   tables.tasks.push({ id: 1004, ref: 4, version: 1, project: tables.projects[0].id, subject: "Late", status: tables["task-statuses"].find((x) => x.name === "To Do")!.id, assigned_to_extra_info: { username: "owner" }, user_story: 501 });
   assert.equal((await move(4, "Cancelled")).promotion, undefined);
@@ -1096,4 +1096,44 @@ test("the webhook reconciles a manual move once, whatever the number of deliveri
     server.close();
     await rm(dir, { recursive: true });
   }
+}));
+
+test("a success proved later, by the next move or by a person, leaves exactly one pointer", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, stateOf } = await governed(pool);
+  const count = async () => (await pool.query("SELECT 1 FROM notifications")).rowCount;
+  const broken = createExecutions(pool, source, { ...use, notifications: { ...use.notifications, emit: async () => { throw new Error("inbox down"); } } });
+  const move = () => use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "p1");
+  await broken.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "p1");
+  assert.deepEqual([stateOf(1), await count()], ["In Progress", 0]);
+  await move();
+  await move();
+  assert.equal(await count(), 1);
+  assert.equal("handoff" in (await move()), false);
+}));
+
+test("someone else moving the Task to the same status is not credited to an unproven write", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, state, tables, status, open } = await governed(pool);
+  state.move = async () => { throw new Error("connection lost"); };
+  const lost = await use.executions.execute((await pool.query("SELECT id FROM projects")).rows[0].id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "lost");
+  assert.equal(lost.decision, "UNCERTAIN");
+  tables.tasks[0].status = status("In Progress");
+  await use.executions.execute((await pool.query("SELECT id FROM projects")).rows[0].id, { item: 2, to: "Done", actor: "GPT" }, "other");
+  assert.deepEqual(await open(), ["UNCERTAIN"]);
+  assert.equal((await pool.query("SELECT 1 FROM notifications")).rowCount, 0);
+}));
+
+test("a settled key answers without the Connector, refuses another move, and nothing is written after the deadline", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, state } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  let clock = 0;
+  const late = createExecutions(pool, source, use, 5000, 500, () => (clock += 1000));
+  assert.equal((await late.execute(id, request, "d1")).decision, "DENY");
+  assert.equal(state.writes, 0);
+  const first = await use.executions.execute(id, request, "d1");
+  assert.equal(first.decision, "ALLOW");
+  const offline = createExecutions(pool, { ...source, liveTasks: async () => { throw new Error("offline"); }, liveStories: async () => { throw new Error("offline"); } }, use);
+  assert.deepEqual(await offline.execute(id, request, "d1"), JSON.parse(JSON.stringify(first)));
+  await assert.rejects(offline.execute(id, { ...request, item: 2 }, "d1"), /another move/);
+  await assert.rejects(offline.execute(id, { ...request, to: "Done" }, "d1"), /another move/);
+  assert.equal(state.writes, 1);
 }));

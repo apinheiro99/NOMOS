@@ -2,15 +2,15 @@ import type pg from "pg";
 import type { Notification } from "@nomos/shared";
 
 const LIMIT = 100;
-const read = (row: { id: string; project_id: string; event_type: "transition"; item_kind: "task"; item_ref: number; from_actor: string; to_actor: string; created_at: Date }): Notification => ({
+const read = (row: { id: string; project_id: string; event_type: "transition"; item_kind: "task" | "story"; item_ref: number; from_actor: string; to_actor: string; created_at: Date }): Notification => ({
   id: row.id, projectId: row.project_id, eventType: row.event_type, itemKind: row.item_kind, itemRef: row.item_ref, fromActor: row.from_actor, toActor: row.to_actor, createdAt: row.created_at.toISOString(),
 });
 
 /** The inbox. Only NOMOS writes it, after the workflow event is settled; an actor only ever sees its own. */
 export const createNotifications = (pool: pg.Pool) => ({
-  /** One pointer to a Task that moved. Called after the move is recorded: a failure here never changes the move. */
-  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemRef, fromActor, toActor }: { itemRef: number; fromActor: string; toActor: string }): Promise<void> {
-    await db.query("INSERT INTO notifications (project_id, event_type, item_kind, item_ref, from_actor, to_actor) VALUES ($1, 'transition', 'task', $2, $3, $4)", [projectId, itemRef, fromActor, toActor]);
+  /** One pointer to a Task or Story that moved. Written in the transaction that records the move as done. */
+  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemKind, itemRef, fromActor, toActor }: { itemKind: "task" | "story"; itemRef: number; fromActor: string; toActor: string }): Promise<void> {
+    await db.query("INSERT INTO notifications (project_id, event_type, item_kind, item_ref, from_actor, to_actor) VALUES ($1, 'transition', $5, $2, $3, $4)", [projectId, itemRef, fromActor, toActor, itemKind]);
   },
 
   /** What waits for this actor, oldest first. Listing does not mark anything as read. */

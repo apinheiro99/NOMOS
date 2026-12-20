@@ -63,7 +63,7 @@ test("duplicates are not woken again before the re-notify time, a failure keeps 
     projects: () => ["A"], route: () => "tab", now: () => clock, renotifyMs: 1000,
     send: async (_e, text) => { if (failing) throw new Error("tab gone"); sent.push(text); },
   });
-  assert.deepEqual(await dispatcher.tick(), { woken: 0, unrouted: 0, errors: 2 });
+  assert.deepEqual(await dispatcher.tick(), { woken: 0, unrouted: 0, errors: 1 });
   failing = false;
   assert.equal((await dispatcher.tick()).woken, 1); // the two copies of the same pointer wake once
   assert.equal((await dispatcher.tick()).woken, 0);
@@ -108,4 +108,31 @@ test("two pointers to one item wake once, and a restarted client wakes again fro
   restarted.connect("A", "claude", { sessionId: "s2", address: "y" });
   assert.deepEqual(await restarted.tick(), { woken: 1, unrouted: 0, errors: 0 });
   assert.deepEqual(sent, ["s1", "s2"]);
+});
+
+test("many pointers wake a route once; reading them stops it; unread ones come back with growing spacing; a concurrent tick does not double", async () => {
+  let clock = 0;
+  const owed = [pointer("n1", "A", "claude", 1), pointer("n2", "A", "claude", 2), pointer("n3", "A", "claude", 3)];
+  const sent: string[] = [];
+  const dispatcher = createDispatcher<string>({ inbox: inboxOf(owed), projects: () => ["A"], route: () => "s", now: () => clock, renotifyMs: 1000, send: async (_e, text) => void sent.push(text) });
+  await Promise.all([dispatcher.tick(), dispatcher.tick()]);
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0], /#|n1/);
+  const at = async (ms: number) => { clock = ms; return (await dispatcher.tick()).woken; };
+  assert.deepEqual([await at(999), await at(1000), await at(2999), await at(3000)], [0, 1, 0, 1]);
+  owed.splice(0, 1); // read in part: nothing new, no extra wake
+  assert.equal(await at(3001), 0);
+  owed.splice(0);
+  assert.equal(await at(100_000), 0);
+});
+
+test("assigned work found live wakes once and never re-wakes, also right after its pointer is read", async () => {
+  let clock = 0;
+  const owed = [pointer("n1", "A", "claude", 5)];
+  const dispatcher = createDispatcher<string>({ inbox: inboxOf(owed), projects: () => ["A"], route: () => "s", now: () => clock, renotifyMs: 1000, send: async () => {} });
+  assert.equal((await dispatcher.tick()).woken, 1);
+  owed[0] = { ...pointer("assigned:5:9", "A", "claude", 5), eventType: "assigned" };
+  assert.equal((await dispatcher.tick()).woken, 0);
+  clock = 1_000_000;
+  assert.equal((await dispatcher.tick()).woken, 0);
 });

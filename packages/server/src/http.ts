@@ -109,7 +109,7 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     const pending = await use.notifications.pending(projectId, actor.id);
     // After a restart a pointer that was read is gone, but the work stays assigned: the Connector says so. A Connector that does not answer leaves the pointers alone.
     const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
-    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemRef === a.itemRef))]);
+    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemKind === a.itemKind && p.itemRef === a.itemRef))]);
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");
