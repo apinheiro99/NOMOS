@@ -161,7 +161,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       setLogin: (id, input) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
-        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga, and then type the login of the agent.");
+        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         const { username, password } = AgentLogin.parse(input);
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         return setAccount(agent, username);

@@ -6,14 +6,14 @@ type Logins = { read(agent: string): Promise<{ name: string; username: string; p
 
 /**
  * The client of the login in force: the Connector's, or the one of `agent` when it has its own. Each keeps its Taiga session while its login stays the same,
- * and a login or address saved in Config replaces it without a restart. A login that fails is never swapped for the Connector's.
+ * and a login or address saved in Connectors replaces it without a restart. A login that fails is never swapped for the Connector's.
  * `verify`: ask Taiga whether it accepts the login of the agent, before something is written with it.
  */
 export function taigaSession(settings: { read(): Promise<ConnectorLogin | null> }, logins: Logins) {
   const clients = new Map<string, { key: string; client: TaigaClient }>();
   return async (agent?: string, verify = false): Promise<TaigaClient> => {
     const connector = await settings.read();
-    if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga and try again.");
+    if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga and try again.");
     const own = agent ? await logins.read(agent) : null;
     // An agent without a login of its own shares the client of the Connector.
     const id = own ? agent! : "";

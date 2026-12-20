@@ -6,6 +6,8 @@ const PATHS = {
   versions: "M6 3v18M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 8c0 6-12 3-12 9",
   audit: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
   system: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+  config: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
+  connectors: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
   guard: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
   effect: "M13 2L5 14h6l-1 8 9-13h-6z",
   state: "M4 8h16v8H4z",

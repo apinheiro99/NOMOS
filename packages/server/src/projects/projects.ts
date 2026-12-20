@@ -77,7 +77,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     } catch (error) {
       if (error instanceof Problem) throw error;
       process.stderr.write(`nomos projects: ${source.connector} did not answer: ${(error as Error).message}\n`);
-      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `${source.name} did not complete the request. Check its address and account in Config and try again.`);
+      throw new Problem(502, "connector-unavailable", "The Connector did not answer", `${source.name} did not complete the request. Check its address and account in Connectors and try again.`);
     }
   };
 

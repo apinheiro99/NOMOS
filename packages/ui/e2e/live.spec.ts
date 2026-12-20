@@ -144,19 +144,21 @@ test("an editor with unsaved work keeps it and shows the conflict", async ({ pag
   await expect(page.getByText("Updated with a change made elsewhere")).toHaveCount(0);
 });
 
-test("Config never reads its static data again by itself", async ({ page }) => {
+test("Connectors, Projects and Config never read their static data again by themselves", async ({ page }) => {
   const mock = createMockApi("normal");
   const hits = await serve(page, mock);
   await page.clock.install();
-  await page.goto("/#/config");
-  await expect(page.getByRole("region", { name: "Connector: Taiga" })).toBeVisible();
-  const still = () => ["/system", "/template", "/agents"].map((p) => hits.get(p));
-  await expect.poll(() => still().every((n) => n === 1)).toBe(true);
-
-  const projects = hits.get("/projects")!;
-  await tick(page, 15_000);
-  await expect.poll(() => hits.get("/projects")).toBeGreaterThan(projects);
-  expect(still()).toEqual([1, 1, 1]);
+  const still = () => ["/system", "/template", "/agents"].map((p) => hits.get(p) ?? 0);
+  await page.goto("/#/connectors");
+  for (const [link, name] of [["Connectors", "Connector: Taiga"], ["Projects", "Project template"], ["Config", "Agents that use MCP"]]) {
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("region", { name })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const [read, projects] = [still(), hits.get("/projects")!];
+    await tick(page, 15_000);
+    await expect.poll(() => hits.get("/projects")).toBeGreaterThan(projects);
+    expect(still()).toEqual(read);
+  }
 });
 
 test("A fresh NOMOS guides through Connector, agent token and project, and resumes where it stopped", async ({ page }) => {

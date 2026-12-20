@@ -53,7 +53,7 @@ test("a login saved in Config takes effect without a restart and survives one", 
 
     const use = start();
     assert.equal((await use.system.status()).connector.status, "off");
-    await assert.rejects(use.projects.available(), refused("connector-not-connected", /Open Config/));
+    await assert.rejects(use.projects.available(), refused("connector-not-connected", /Open Connectors/));
 
     await use.system.connect(login(first.url));
     assert.deepEqual(await names(use), ["First"]);

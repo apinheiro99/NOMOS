@@ -9,7 +9,7 @@ import { Versions } from "./pages/versions.tsx";
 import { Workflow } from "./pages/workflow.tsx";
 import { Projects } from "./pages/projects.tsx";
 import { Pills } from "./pages/pills.tsx";
-import { Config } from "./pages/config.tsx";
+import { Config, Connectors } from "./pages/config.tsx";
 
 type Common = { soon?: boolean; id: string; label: string; subtitle: string; icon: IconName; resources: readonly Resource[] };
 /** The one list behind the menu, the routes and the page headers. */
@@ -23,5 +23,6 @@ export const NAV: readonly NavItem[] = [
   { id: "versions", label: "Versions", subtitle: "Compare, restore and activate workflow versions", icon: "versions", resources: ["workflows", "activations"], scope: "project", page: Versions },
   { id: "audit", label: "Audit", subtitle: "Decisions, evidence and uncertain effects", icon: "audit", resources: ["audit"], scope: "project", page: Audit },
   { id: "pills", label: "Pills", subtitle: "Every Guard and Effect, what it needs and its version", icon: "pills", resources: [], scope: "global", page: Pills, soon: true },
-  { id: "config", label: "Config", subtitle: "Connect NOMOS to your tools and check its health", icon: "system", resources: ["system"], scope: "global", page: Config },
+  { id: "connectors", label: "Connectors", subtitle: "Connection, capabilities, health and mappings", icon: "connectors", resources: ["system"], scope: "global", page: Connectors },
+  { id: "config", label: "Config", subtitle: "Connect NOMOS to your tools and check its health", icon: "config", resources: ["system"], scope: "global", page: Config },
 ];
