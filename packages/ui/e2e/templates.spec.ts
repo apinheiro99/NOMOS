@@ -144,5 +144,11 @@ test("a copied description template can be chosen for a type of item", async ({ 
   await library.getByRole("button", { name: /^Task description/ }).click();
   await page.getByRole("button", { name: "Copy as new template" }).click();
   await page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "Task description copy 1.0.0" });
-  await expect(page.getByRole("combobox", { name: "Tasks" })).not.toHaveValue("task-description");
+  const chosen = page.getByRole("combobox", { name: "Tasks" }).locator("option:checked");
+  await expect(chosen).toHaveText("Task description copy 1.0.0");
+  // In the app, not by reload: the example data lives in the page.
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await menu.getByRole("link", { name: "Projects" }).click();
+  await menu.getByRole("link", { name: "Templates" }).click();
+  await expect(chosen).toHaveText("Task description copy 1.0.0");
 });
