@@ -29,6 +29,19 @@ export function requiredArtifact(doc: WorkflowDocument, transition: Transition):
   return doc.artifacts.find((a) => a.id === id);
 }
 
+/** The actor that holds an item, from its account in the Connector: the one who asks when the account is theirs, else the first with it, else the account itself (nobody of the project). */
+export function assigneeId({ actors }: ActorDirectory, account: string | null, askerId: string): string | null {
+  if (account === null) return null;
+  const holders = actors.filter((a) => a.account === account);
+  return (holders.find((a) => a.id === askerId) ?? holders[0])?.id ?? account;
+}
+
+/** The assignee owns the card: only the assignee moves it and comments on it, and nobody does when it has none. Null when this actor may. */
+export function assigneeRefusal({ actors }: ActorDirectory, ownerId: string | null, actorId: string): string | null {
+  if (ownerId === null) return "The item has no assignee, so nobody moves it.";
+  return ownerId === actorId ? null : `Only ${actors.find((a) => a.id === ownerId)?.name ?? ownerId} moves it: the item is assigned to them.`;
+}
+
 /** Decides a transition without writing anything. Deny by default: no Transition, no move. */
 export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input: SimulationInput): Simulation {
   const steps: SimulationStep[] = [];
@@ -45,6 +58,10 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
   if (!actor) return deny("Permission", "The actor does not belong to this project.");
   if (!actor.permissions.includes("execute")) return deny("Permission", `${actor.name} is not allowed to execute transitions.`);
   steps.push({ name: "Permission", outcome: "pass", detail: `${actor.name} can execute transitions.` });
+
+  const notTheirs = assigneeRefusal(directory, input.ownerId, actor.id);
+  if (notTheirs) return deny("Assignee", notTheirs);
+  steps.push({ name: "Assignee", outcome: "pass", detail: `Assigned to ${actor.name}.` });
 
   for (const use of transition.guards) {
     const pill = findPill(use.pill, use.version);

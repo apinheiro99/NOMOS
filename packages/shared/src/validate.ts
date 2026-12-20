@@ -1,4 +1,4 @@
-import { DEFAULT_ACTOR, findPill, pillParams } from "./pills.ts";
+import { DEFAULT_ACTOR, findPill, isAssign, pillParams } from "./pills.ts";
 import { GovernedItem, type WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
@@ -66,6 +66,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     const pair = JSON.stringify([t.from, t.to]);
     if (pairs.has(pair)) report("error", "transition-duplicate", `${label} exists more than once.`, target);
     pairs.add(pair);
+    if (t.effects.filter((u) => isAssign(u.pill)).length > 1) report("error", "assign-duplicate", `${label} assigns more than once. Keep one Assign To.`, target);
     for (const [kind, uses] of [["guard", t.guards], ["effect", t.effects]] as const) {
       for (const use of uses) {
         const pill = findPill(use.pill, use.version);
