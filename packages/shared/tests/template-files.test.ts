@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ARTIFACT_TEMPLATES, DEFAULT_WORKFLOW, TEMPLATE_CATALOG, readTemplates } from "../src/index.ts";
+import { ARTIFACT_TEMPLATES, DEFAULT_WORKFLOW, TEMPLATE_CATALOG, LATEST_ARTIFACT_TEMPLATES, latestVersions, readTemplates } from "../src/index.ts";
 
 const section = (name: string) => `**${name}**\n<!-- NOMOS:REQUIREMENT: required -->\nSay it.\n`;
 const file = (type: string, id: string, body = section("One")) => `---\ntype: ${type}\nid: ${id}\nname: N\nversion: 1.0.0\n---\n<!-- NOMOS:CONTRACT:BEGIN -->\n${body}<!-- NOMOS:CONTRACT:END -->\n`;
@@ -67,4 +67,22 @@ test("bootstrap JSON lives in defaults/ and templates/ holds only Markdown", () 
   assert.deepEqual(json("defaults"), ["default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]);
   assert.deepEqual(json("templates"), []);
   assert.equal(existsSync(path.join(root, "templates/default-project-v1.0.0.json")), false);
+});
+
+test("the latest version of each template is the greatest by number, never by file name or order", () => {
+  const of = (...list: [string, string][]) => latestVersions(list.map(([id, version]) => ({ id, version }))).map((t) => `${t.id}@${t.version}`);
+  assert.deepEqual(of(["a", "2.0.0"], ["a", "1.4.2"]), ["a@2.0.0"]);
+  assert.deepEqual(of(["a", "1.4.2"], ["a", "2.0.0"]), ["a@2.0.0"]);
+  assert.deepEqual(of(["a", "1.9.0"], ["a", "1.10.0"], ["b", "1.0.9"], ["b", "1.0.10"]), ["a@1.10.0", "b@1.0.10"]);
+});
+
+test("a version that cannot be ordered is refused when the file is read", () => {
+  for (const version of ["1.0", "v1.0.0", "1.0.0-rc.1", "latest"]) assert.throws(() => read({ "x.md": file("artifact", "x").replace("version: 1.0.0", `version: ${version}`) }), /x\.md: version .* is not MAJOR\.MINOR\.PATCH/);
+});
+
+test("the selector offers one version of each shipped artifact template, the newest", () => {
+  const ids = LATEST_ARTIFACT_TEMPLATES.map((t) => t.id);
+  assert.deepEqual([...ids].sort(), [...new Set(ARTIFACT_TEMPLATES.map((t) => t.id))].sort());
+  assert.equal(LATEST_ARTIFACT_TEMPLATES.find((t) => t.id === "implementation-blueprint")?.version, "1.4.2");
+  assert.equal(LATEST_ARTIFACT_TEMPLATES.find((t) => t.id === "execution-handoff")?.version, "1.2.0");
 });

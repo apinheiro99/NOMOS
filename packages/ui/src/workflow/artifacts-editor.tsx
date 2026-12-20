@@ -1,4 +1,4 @@
-import { ARTIFACT_TEMPLATES, ArtifactModels, type ArtifactModel, type WorkflowDocument } from "@nomos/shared";
+import { LATEST_ARTIFACT_TEMPLATES, ArtifactModels, type ArtifactModel, type WorkflowDocument } from "@nomos/shared";
 import { useState } from "react";
 import { newId } from "../new-id.ts";
 import { Button, Field } from "../components/ui.tsx";
@@ -43,11 +43,11 @@ function ArtifactForm({ document, model, onEdit, onClose }: Props & { model: Art
     <form className="stack pill-card" aria-label={`Artifact ${model.name}`} onSubmit={(e) => { e.preventDefault(); if (parsed.success) apply(); }}>
       <Field label="Copy from a template">{(control) => (
         <select {...control} value="" onChange={(e) => {
-          const chosen = ARTIFACT_TEMPLATES[Number(e.target.value)];
+          const chosen = LATEST_ARTIFACT_TEMPLATES[Number(e.target.value)];
           setName(chosen.name); setVersion(chosen.version); setSections(chosen.sections.join("\n")); setFieldRules(chosen.fieldRules);
         }}>
           <option value="" disabled>Choose a template</option>
-          {ARTIFACT_TEMPLATES.map((t, i) => <option key={`${t.id}@${t.version}`} value={i}>{t.name} {t.version}</option>)}
+          {LATEST_ARTIFACT_TEMPLATES.map((t, i) => <option key={`${t.id}@${t.version}`} value={i}>{t.name} {t.version}</option>)}
         </select>
       )}</Field>
       <Field label="Artifact name">{(control) => <input {...control} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}</Field>

@@ -1,7 +1,7 @@
 export * from "./agent.ts";
 export * from "./activation.ts";
 export * from "./artifacts.ts";
-export { ARTIFACT_TEMPLATES, TEMPLATE_CATALOG } from "./catalog.ts";
+export { ARTIFACT_TEMPLATES, LATEST_ARTIFACT_TEMPLATES, TEMPLATE_CATALOG, latestVersions } from "./catalog.ts";
 export * from "./changes.ts";
 export * from "./description.ts";
 export * from "./executions.ts";

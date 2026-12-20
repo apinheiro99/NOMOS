@@ -5,6 +5,7 @@ export type TemplateFiles = Record<string, string>;
 export type Requirement = "required" | "required_allow_none" | "optional";
 export type FileTemplate = { type: "artifact" | "description"; id: string; name: string; version: string; sections: string[]; fieldRules: Record<string, { requirement: Requirement; instructions: string }> };
 
+const VERSION = /^\d+\.\d+\.\d+$/;
 const METADATA = /^([A-Za-z_][\w-]*):[ \t]+(\S.*?)\s*$/;
 const HEADING = /^\*\*([^*]+)\*\*$/;
 const REQUIREMENT = /^<!-- NOMOS:REQUIREMENT: (required|required_allow_none|optional) -->$/;
@@ -25,6 +26,7 @@ function parse(file: string, text: string): FileTemplate | null {
   if (OPERATIONAL.includes(meta.type)) return null;
   if (meta.type !== "artifact" && meta.type !== "description") fail(`unknown type ${meta.type}`);
   for (const key of ["id", "name", "version"]) if (!meta[key]) fail(`no ${key}`);
+  if (!VERSION.test(meta.version)) fail(`version ${meta.version} is not MAJOR.MINOR.PATCH`);
   if (lines.indexOf("---", close + 1) >= 0) fail("a second frontmatter delimiter");
   const only = (marker: string) => {
     const at = lines.flatMap((l, i) => (l.trim() === marker ? [i] : []));
@@ -50,6 +52,14 @@ function parse(file: string, text: string): FileTemplate | null {
     fieldRules[name] = { requirement: requirement as Requirement, instructions: guidance.join("\n").trim() };
   });
   return { type: meta.type as FileTemplate["type"], id: meta.id, name: meta.name, version: meta.version, sections, fieldRules: { ...fieldRules } };
+}
+
+/** One template per id: the greatest version, by number. Versions were checked when the file was read. */
+export function latestVersions<T extends { id: string; version: string }>(templates: readonly T[]): T[] {
+  const newest = new Map<string, T>();
+  const newer = (a: string, b: string) => { const x = a.split(".").map(Number), y = b.split(".").map(Number), i = x.findIndex((n, at) => n !== y[at]); return i >= 0 && x[i] > y[i]; };
+  for (const t of templates) { const held = newest.get(t.id); if (!held || newer(t.version, held.version)) newest.set(t.id, t); }
+  return [...newest.values()];
 }
 
 export function readTemplates(files: TemplateFiles) {

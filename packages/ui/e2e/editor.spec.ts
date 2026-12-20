@@ -179,6 +179,15 @@ test("a template file fills the sections of an artifact, and two artifacts may c
   await expect(artifacts.getByRole("button", { name: "Second 1.0.0" })).toBeVisible();
 });
 
+test("copying offers only the newest version of each template", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const artifacts = page.getByRole("group", { name: "Artifacts" });
+  await artifacts.getByRole("button", { name: "Add artifact" }).click();
+  const options = artifacts.getByLabel("Copy from a template").locator("option");
+  await expect(options.filter({ hasText: "Implementation Blueprint" })).toHaveText(["Implementation Blueprint 1.4.2"]);
+  await expect(options.filter({ hasText: "Execution Handoff" })).toHaveText(["Execution Handoff 1.2.0"]);
+});
+
 test("a template is designed in the draft, required on a Transition, and cannot be deleted while required", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   const artifacts = page.getByRole("group", { name: "Artifacts" });
