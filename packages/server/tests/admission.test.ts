@@ -58,7 +58,7 @@ test("a direct call never changes the status that a workflow governs", needsData
 
   await denied("taiga_tasks_update", { id: 1001, version: 1, subject: "Other", status: status("Done") }, /nomos_execute_transition/);
   assert.deepEqual([tables.tasks[0].subject, tables.tasks[0].status], ["One", status("To Do")]);
-  await passes("taiga_tasks_update", { id: 1001, version: 1, subject: "Other" });
+  await passes("taiga_tasks_update", { id: 1001, version: 2, subject: "Other" });
   await passes("taiga_tasks_update", { id: 1002, version: 1, status: 5 });
 
   await passes("taiga_tasks_create", { project, subject: "New", description, status: status("To Do") });
@@ -76,7 +76,7 @@ test("a direct call never changes the status that a workflow governs", needsData
   // Owner, blocked and the Story are properties of the workflow too.
   for (const [fields, why] of [[{ assigned_to: 7 }, /who owns/], [{ is_blocked: true }, /are blocked/], [{ blocked_note: "why" }, /are blocked/], [{ user_story: 3 }, /the Story of/]] as const) await denied("taiga_tasks_update", { id: 1001, version: 1, ...fields }, why);
   await denied("taiga_userstories_update", { id: 2001, version: 1, is_blocked: true }, /Stories are blocked/);
-  await passes("taiga_tasks_update", { id: 1002, version: 1, assigned_to: 7 });
+  await passes("taiga_tasks_update", { id: 1002, version: 2, assigned_to: 7 });
 
   // A tool that nobody declared does not run; a read does.
   const other = createNomosServer([{ id: "other", mutates: {}, reads: new Set(["other_read"]), register: (server) => { for (const name of ["other_read", "other_write"]) server.tool(name, name, {}, async () => ({ content: [{ type: "text" as const, text: "ran" }] })); } }], use);
