@@ -1499,6 +1499,8 @@ Regras:
 
 ### Descrições de Task e Story
 
+**Dono do template de descrição por tipo de item:** a biblioteca de Templates (`template_versions`, e `card_templates` para a escolha de cada tipo, feita na página Templates). Vale só para **Story e Task**; o `WorkflowDocument`, o Project Template e o Connector não guardam outra lista. A escolha para Epic e Issue existe no formato e na tela, mas nenhuma escrita a exige.
+
 Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra os títulos da versão mais nova do template de descrição escolhido na página Templates para o tipo (de fábrica, `task-description` e `story-description` de `templates/`; None não valida) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
 
 ### 14.1 Versões de Workflow e de Template
