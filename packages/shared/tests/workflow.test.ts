@@ -96,3 +96,8 @@ test("All Tasks closed asks a Story to have no open Task, and says what it will 
   assert.equal(ask({}).steps.at(-1)?.outcome, "planned");
   assert.match(ask({ itemType: "task", openTasks: [] }).reason, /Only a Story/);
 });
+
+test("the diff names the flow of each change and sees a new color", () => {
+  const after = { ...good, states: [{ ...good.states[0], color: "#000000" }, good.states[1]], settings: { ...good.settings, maxActiveTasks: 9 } };
+  assert.deepEqual(diffWorkflows(good, after).map((c) => [c.subject, c.detail.split(":")[0], c.itemType]), [["a", "color changed", "task"], ["Settings", "active tasks", undefined]]);
+});
