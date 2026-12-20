@@ -29,7 +29,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const [removing, setRemoving] = useState<Actor | null>(null);
   const [adding, setAdding] = useState(false);
   const agents = useAgents().data ?? [];
-  const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
+  const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.account.toLowerCase()) ?? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
   const revoke = useMutation({ mutationFn: (id: string) => api.agents.revoke(id), onError: (error) => toast(messageOf(error)), onSettled: () => queries.invalidateQueries({ queryKey: keys.agents }) });
   const save = useMutation({
     mutationFn: (next: ActorDirectory) => api.actors.save(project.id, next),

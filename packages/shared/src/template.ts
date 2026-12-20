@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PROJECT_SEED, WORKFLOW_SEED } from "./catalog.ts";
-import { Actor, ExecutionType, ItemType, type ActorDirectory, type ConnectorStatus } from "./project.ts";
+import { Actor, ExecutionType, ItemType, type ActorDirectory, type ConnectorStatus, cumulative } from "./project.ts";
 import { WorkflowDocument, type WorkflowState } from "./workflow.ts";
 
 // What a new project is born with, apart from its workflow: provisioning facts only. States, transitions, artifacts and card sections belong to the
@@ -44,7 +44,7 @@ export function bindStates(document: WorkflowDocument, statuses: readonly Connec
 }
 
 export const templateDirectory = ({ actors, defaultActor, executionDefaults = {} }: ProjectTemplate, account: string): ActorDirectory => ({
-  revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account })), defaults: Object.fromEntries([...ItemType.options, "epic"].map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
+  revision: 1, actors: actors.map((a) => ({ ...a, account: a.account ?? account, permissions: cumulative(a.permissions) })), defaults: Object.fromEntries([...ItemType.options, "epic"].map((t) => [t, defaultActor])) as ActorDirectory["defaults"],
   executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, executionDefaults[t] === undefined ? defaultActor : executionDefaults[t]])) as ActorDirectory["executionDefaults"],
 });
 

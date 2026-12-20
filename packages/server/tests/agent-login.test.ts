@@ -90,7 +90,7 @@ test("an agent login is saved after Taiga accepts it, encrypted for that agent, 
     assert.ok(!JSON.stringify([await use.agents.list(), saved, (await pool.query("SELECT * FROM audit_events")).rows]).includes("agentpass"));
 
     // The same bytes under another agent do not open.
-    await pool.query("INSERT INTO agent_logins (agent_id, username, secret) VALUES ($1, 'claude', $2)", [other.id, rows[0].secret]);
+    await pool.query("INSERT INTO agent_logins (agent_id, secret) VALUES ($1, $2)", [other.id, rows[0].secret]);
     await assert.rejects(createAgentLogins(pool).read(other.id), { code: "secret-unreadable", message: /Connector login of Other.*does not fall back/ });
     assert.equal((await createAgentLogins(pool).read(id))?.password, "agentpass");
 

@@ -112,10 +112,8 @@ export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewAc
   const existing = kind === "agent" ? agents.find((a) => same(a.name)) : undefined;
   const create = useMutation({
     mutationFn: async () => {
-      const created = await api.agents.create(account);
-      // A refused login leaves nothing behind.
-      await api.agents.setLogin(created.id, { ...login, username: account }).catch(async (error: unknown) => { await api.agents.revoke(created.id); throw error; });
-      return created;
+      // One request: a refused login leaves nothing behind.
+      return api.agents.create(account, login.password);
     },
     onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name); },
   });

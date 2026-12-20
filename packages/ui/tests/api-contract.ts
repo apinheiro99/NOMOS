@@ -103,20 +103,20 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
 
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
     const api = await create();
-    const { token, ...agent } = await api.agents.create("Claude");
+    const { token, ...agent } = await api.agents.create("Claude", "<agent-password>");
     assert.ok(token.length > 20);
     assert.deepEqual(await api.agents.list(), [agent]);
-    await rejectsWith(409, () => api.agents.create("claude"));
+    await rejectsWith(409, () => api.agents.create("claude", "<agent-password>"));
     await api.agents.revoke(agent.id);
     assert.deepEqual(await api.agents.list(), []);
     await rejectsWith(404, () => api.agents.revoke(agent.id));
-    assert.notEqual((await api.agents.create("Claude")).token, token);
+    assert.notEqual((await api.agents.create("Claude", "<agent-password>")).token, token);
   });
 
   test(`${name}: an agent login is saved only when the Connector accepts it, and never comes back`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
-    const agent = await api.agents.create("Claude");
+    const agent = await api.agents.create("Claude", "<agent-password>");
     await rejectsWith(422, () => api.agents.setLogin(agent.id, { username: "claude", password: "wrong" }));
     assert.equal((await api.agents.list())[0].account, null);
     const saved = await api.agents.setLogin(agent.id, { username: "claude", password: "<agent-password>" });
