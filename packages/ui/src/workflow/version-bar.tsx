@@ -43,14 +43,20 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   const [busy, setBusy] = useState(false);
   const publish = async (release: string, source?: WorkflowDocument) => {
     setBusy(true);
+    let cloned: number | null = null;
     try {
       const draft = !source && current.status === "draft" ? current : await api.workflows.createDraft(project.id, source ?? document, current.number);
+      if (source) cloned = draft.number;
       const published = await api.workflows.publish(project.id, draft.number, release, draft.revision);
       await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
       toast(`${versionName(project, release)} published`);
       onOpen(published.number);
     } catch (error) {
-      toast(messageOf(error));
+      if (cloned === null) return toast(messageOf(error));
+      // The clone stays as a draft, open to be fixed.
+      toast(`Cloned as draft v${cloned}, not published. ${messageOf(error)}`);
+      await queries.invalidateQueries({ queryKey: keys.versions(project.id) });
+      onOpen(cloned);
     } finally {
       setBusy(false);
     }

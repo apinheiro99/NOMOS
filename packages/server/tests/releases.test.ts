@@ -39,6 +39,16 @@ test("publish: the number only goes up, a published version never changes and ca
   assert.equal((await use.activations.activate(id, 3, 1, "e", "test")).release, "1.2.0");
 }));
 
+test("publish refuses a version with errors, lists them and leaves it a draft", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const { id } = await use.projects.create(imported, "k", "test");
+  const { document } = await use.workflows.get(id, 1);
+  const broken = await use.workflows.createDraft(id, { ...document, states: document.states.map((s) => ({ ...s, initial: false })) }, 1, "test");
+  await assert.rejects(use.workflows.publish(id, broken.number, "1.0.0", 1, "test"), { code: "workflow-invalid", message: /Choose the initial State/ });
+  assert.deepEqual([(await use.workflows.get(id, broken.number)).status, (await use.workflows.get(id, broken.number)).release], ["draft", null]);
+}));
+
 test("publish through the API and MCP", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const use = createUseCases(pool, fakeTaiga().source);

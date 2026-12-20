@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, released, withStoryFlow, type ConnectorStatus } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type ActorDirectory, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
@@ -30,8 +30,17 @@ export async function defaultDocument(pool: pg.Pool): Promise<WorkflowDocument> 
   return rows.length === 0 ? DEFAULT_WORKFLOW : WorkflowDocument.parse(rows[0].document);
 }
 
+/** What a document is checked against, to publish it and to put it in force. */
+export const validationContext = (capabilities: readonly string[], statuses: ConnectorStatus[], storyStatuses: ConnectorStatus[], directory: ActorDirectory): ValidationContext =>
+  ({ capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
+export const workflowInvalid = (document: WorkflowDocument, context: ValidationContext) => {
+  const problems = validateWorkflow(document, context);
+  if (!hasErrors(problems)) return null;
+  return new Problem(422, "workflow-invalid", "The workflow has errors", problems.filter((p) => p.severity === "error").map((p) => p.message).join(" "));
+};
+
 /** The use cases of workflow versions, shared by the API and MCP. A draft may be incomplete: only its shape is checked here, its rules on activation. */
-export function createWorkflows(pool: pg.Pool) {
+export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) => Promise<ValidationContext>) {
   /** Runs alone in the project: a draft, an activation and a deletion never happen at once. */
   async function locked<T>(projectId: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
@@ -50,6 +59,8 @@ export function createWorkflows(pool: pg.Pool) {
     /** Gives the draft its number. From here on the document never changes; putting it in force is another step. */
     async publish(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
       const release = parseInput(Release, input, "release");
+      // Read before the lock: it asks the Connector.
+      const context = await contextOf(projectId);
       return locked(projectId, async (client) => {
         const all = await this.versions(projectId, client);
         const version = all.find((v) => v.number === number);
@@ -57,6 +68,10 @@ export function createWorkflows(pool: pg.Pool) {
         if (version.status !== "draft") throw versionImmutable();
         const latest = released(all)[0]?.release;
         if (latest && compareReleases(release, latest) <= 0) throw new Problem(422, "release-not-higher", "Use a higher number", `The number must be above ${latest}.`);
+        // The revision is checked first, so the document validated is the one published.
+        if (version.revision !== revision) throw revisionConflict(version.revision);
+        const invalid = workflowInvalid(version.document, context);
+        if (invalid) throw invalid;
         // A save does not take the project row: naming the revision keeps an unseen document from being published.
         const { rows } = await client.query(`UPDATE workflow_versions SET status = 'published', release = $3 WHERE project_id = $1 AND number = $2 AND revision = $4 AND status = 'draft' RETURNING ${COLUMNS}`, [projectId, number, release, revision]);
         if (rows.length === 0) throw revisionConflict((await this.get(projectId, number)).revision);
