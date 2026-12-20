@@ -79,6 +79,7 @@ test("three newest versions as buttons, the others in a list, and plain tips", a
   await expect(page.locator(".strip button")).toHaveCount(3);
   await library(page).getByRole("button", { name: "Implementation Blueprint" }).hover();
   await expect(page.getByRole("tooltip")).toContainText("Used by 20");
+  await expect(page.getByRole("list", { name: "Users" }).getByRole("listitem")).toHaveCount(20);
   await expect(version(page, "1.4.2")).toHaveAttribute("title", "Used by 18");
 });
 

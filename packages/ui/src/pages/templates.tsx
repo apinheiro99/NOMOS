@@ -1,4 +1,4 @@
-import { CountCard } from "../components/users-popover.tsx";
+import { UsersPopover } from "../components/users-popover.tsx";
 import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -85,7 +85,7 @@ function Library({ library }: { library: TemplateLibrary }) {
             <h3 className="small muted">{KINDS[type]}</h3>
             <ul className="names">{newest.filter((t) => t.type === type).map((t) => (
               <li key={t.id}>
-                <CountCard name={t.name} count={usedBy(usersOf(t.id).length)}>{(control) => <button type="button" {...control} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>}</CountCard>
+                <UsersPopover users={usersOf(t.id)} name={t.name}>{(control) => <button type="button" {...control} aria-current={t.id === current?.id ? "true" : undefined} onClick={() => pick(t.id, t.version)}>{t.name}</button>}</UsersPopover>
               </li>
             ))}</ul>
             {!newest.some((t) => t.type === type) && <Button weight="tertiary" onClick={() => unlessDirty(() => create(type))}>+ {type === "artifact" ? "Template for moves" : "Card description"}</Button>}
