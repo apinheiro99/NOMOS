@@ -46,3 +46,47 @@ test("the token says who calls MCP, stops when revoked and is never stored", nee
     for (const server of servers) { server.close(); server.closeAllConnections(); }
   }
 }));
+
+test("a notifier token is shown once, replaces the previous one, reads only /notifications and dies with its revoke or its agent", needsDatabase, () => withDatabase(async (pool, db) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url }), (caller) => createNomosServer([], use, caller), undefined, use);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const get = async (path: string, token: string) => (await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } })).status;
+  const mcp = async (token: string) => (await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "x", version: "1" } } }),
+  })).status;
+  try {
+    const agent = await use.agents.create({ name: "Claude" });
+    const first = await use.agents.createNotifier(agent.id);
+    assert.equal(await get("/notifications/health", first.token), 200);
+    // The capabilities do not cross.
+    assert.equal(await mcp(first.token), 401);
+    assert.equal(await get("/notifications/health", agent.token), 401);
+    assert.equal(await mcp(agent.token), 200);
+    // Shown once: nothing the API lists can give it back, and only its digest is stored.
+    assert.ok(!JSON.stringify(await use.agents.list()).includes(first.token));
+    const stored = (await pool.query("SELECT notifier_tokens::text AS row, digest FROM notifier_tokens")).rows;
+    assert.equal(stored.length, 1);
+    assert.ok(!stored[0].row.includes(first.token) && stored[0].digest !== first.token);
+    // A new token replaces the old one at once.
+    const second = await use.agents.createNotifier(agent.id);
+    assert.notEqual(second.token, first.token);
+    assert.equal(await get("/notifications/health", first.token), 401);
+    assert.equal(await get("/notifications/health", second.token), 200);
+    // Revoking it stops it at once, twice is harmless, and the MCP token is untouched.
+    await use.agents.revokeNotifier(agent.id);
+    await use.agents.revokeNotifier(agent.id);
+    assert.equal(await get("/notifications/health", second.token), 401);
+    assert.equal(await mcp(agent.token), 200);
+    // Revoking the agent also stops a notifier created after.
+    const third = await use.agents.createNotifier(agent.id);
+    await use.agents.revoke(agent.id);
+    assert.equal(await get("/notifications/health", third.token), 401);
+    assert.equal((await pool.query("SELECT 1 FROM notifier_tokens")).rowCount, 0);
+  } finally {
+    server.close(); server.closeAllConnections();
+  }
+}));
