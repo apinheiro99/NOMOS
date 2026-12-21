@@ -83,6 +83,26 @@ test("three newest versions as buttons, the others in a list, and plain tips", a
   await expect(version(page, "1.4.2")).toHaveAttribute("title", "Used by 18");
 });
 
+test("a template nobody uses says so, also by keyboard focus", async ({ page }) => {
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
+  const row = library(page).getByRole("button", { name: "New template", exact: true });
+  await row.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Not used");
+  await expect(page.getByRole("list", { name: "Users" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
+test("a very long template name stays inside the library and the version strip", async ({ page }) => {
+  await pick(page, "Implementation Blueprint");
+  await page.getByRole("textbox", { name: "Name" }).fill("N".repeat(60));
+  const strip = await page.locator(".strip").boundingBox();
+  const head = await page.locator(".library-head").boundingBox();
+  expect(strip!.x + strip!.width).toBeLessThanOrEqual(head!.x + head!.width + 1);
+  await expect(page.locator(".strip button")).toHaveCount(3);
+});
+
 test("a new template and a copy are born at 1.0.0, and the round setting stays", async ({ page }) => {
   await page.getByRole("button", { name: "Add template" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
