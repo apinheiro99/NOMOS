@@ -109,3 +109,107 @@ test("delivery contract: every image is pinned by digest, and CI tests the Postg
   for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
   assert.ok(read(".gitlab-ci.yml").includes(images.find((image) => image.startsWith("postgres:"))!));
 });
+
+// Rules matrix: the `if:` of every job is evaluated for a feature push, a default-branch push and a tag pipeline.
+const ciText = () => readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");
+function rulesOf(ci: string, name: string): string[] {
+  const section = ci.split(`\n${name}:\n`)[1]; if (!section) return [];
+  const body = section.split(/\n(?=[".\w])/)[0]!;
+  const own = [...body.matchAll(/- if: '([^']+)'(?:\n\s+when: (\w+))?/g)].map((m) => `${m[1]}|${m[2] ?? "on_success"}`);
+  if (own.length) return own;
+  const parents = [...body.matchAll(/extends:\s*((?:- \S+\s*)+|\S+)/g)].flatMap((m) => m[1]!.match(/\.[\w-]+/g) ?? []);
+  for (const p of parents) { const r = rulesOf(ci, p); if (r.length) return r; }
+  return [];
+}
+function runs(rules: string[], ctx: { tag?: string; source: string; branch?: string }): string | null {
+  for (const rule of rules) {
+    const [cond, when] = rule.split("|") as [string, string];
+    const vars: Record<string, string> = { CI_COMMIT_TAG: ctx.tag ?? "", CI_PIPELINE_SOURCE: ctx.source, CI_COMMIT_BRANCH: ctx.branch ?? "", CI_DEFAULT_BRANCH: "main" };
+    const expr = cond.replace(/\$(\w+)/g, (_, v) => JSON.stringify(vars[v] ?? "")).replace(/&&/g, "&&");
+    if (new Function(`return (${expr}) ? true : false;`)()) return when === "never" ? null : when;
+  }
+  return null;
+}
+
+test("delivery contract: a feature branch or a tag pipeline never tags, publishes or deploys; main never runs validation", () => {
+  const ci = ciText();
+  const delivery = ["Build Release", "Image Check", "Deploy Staging", "Staging Gate", "Staging E2E", "Publish GitHub", "Deploy Production", "ci-tag-green", "ci-tag-red"];
+  const validation = ["Public Release Check", "Package Check", "Release Check"];
+  const feature = { source: "push", branch: "story/1-x" };
+  const main = { source: "push", branch: "main" };
+  const tagPipeline = { source: "push", tag: "v2026.12.000001" };
+  for (const name of delivery.map((n) => (n.startsWith("ci-") ? n : `"${n}"`))) {
+    assert.equal(runs(rulesOf(ci, name), feature), null, `${name} on a feature branch`);
+    assert.ok(["on_success", "on_failure"].includes(runs(rulesOf(ci, name), main) ?? ""), `${name} on main`);
+    assert.equal(runs(rulesOf(ci, name), tagPipeline), null, `${name} on a tag`);
+  }
+  for (const name of validation.map((n) => `"${n}"`)) {
+    assert.equal(runs(rulesOf(ci, name), feature), "on_success", name);
+    assert.equal(runs(rulesOf(ci, name), main), null, name);
+    assert.equal(runs(rulesOf(ci, name), tagPipeline), null, name);
+  }
+  assert.equal(runs(rulesOf(ci, '"Rollback Production"'), main), "manual");
+  assert.equal(runs(rulesOf(ci, '"Rollback Production"'), feature), null);
+  // Merge-request pipelines run nothing at all.
+  for (const name of [...delivery.map((n) => (n.startsWith("ci-") ? n : `"${n}"`)), ...validation.map((n) => `"${n}"`)]) assert.equal(runs(rulesOf(ci, name), { source: "merge_request_event", branch: "main" }), null, name);
+});
+
+test("delivery contract: the needs DAG makes a failed staging E2E block green tag, publication and production", () => {
+  const ci = ciText();
+  const job = (name: string) => ci.split(`\n${name}:\n`)[1]!.split(/\n(?=[".\w])/)[0]!;
+  const needs = (name: string) => [...(/needs:\n((?:\s+- .*\n?|\s+job: .*\n|\s+artifacts: .*\n)+)/.exec(job(name))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  assert.deepEqual(needs('"Deploy Staging"'), ["Build Release", "Image Check"]);
+  assert.deepEqual(needs('"Staging Gate"'), ["Build Release", "Deploy Staging"]);
+  assert.deepEqual(needs('"Staging E2E"'), ["Build Release", "Staging Gate"]);
+  assert.deepEqual(needs('"Publish GitHub"'), ["ci-tag-green", "Build Release", "Staging E2E"]);
+  assert.deepEqual(needs('"Deploy Production"'), ["Build Release", "Publish GitHub", "Staging E2E"]);
+  // ci-tag-green has no needs, so it waits for every earlier stage: on_success is "everything before it passed"; the red tag is its mirror.
+  assert.doesNotMatch(job("ci-tag-green"), /allow_failure/);
+  assert.match(job("ci-tag-red"), /CI_TAG_RESULT: fail/);
+  assert.match(job(".ci-tag"), /\[ "\$CI_TAG_RESULT" = "fail" \]; then TAG="\$\{TAG\}-fail"/);
+  assert.doesNotMatch(job('"Publish GitHub"'), /ci-tag-red/);
+});
+
+test("publish: a tag that is missing or points at another commit stops before any push to GitHub", async () => {
+  const { publish } = await import("../../scripts/git-ci/publish-github.ts");
+  const priv = mkdtempSync(path.join(tmpdir(), "nomos-priv-"));
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(path.join(priv, "credentials", "github"), { recursive: true });
+  writeFileSync(path.join(priv, "credentials", "github", "nomos"), "unused");
+  writeFileSync(path.join(priv, ".env"), "NOMOS_GITHUB_OWNER=x\nNOMOS_GITHUB_REPOSITORY=/nonexistent/github.git\n");
+  const calls: string[][] = [];
+  const env = { CI_COMMIT_SHA: "a".repeat(40), CI_PIPELINE_IID: "7", CI_PIPELINE_CREATED_AT: "2026-12-01T00:00:00Z", NOMOS_PRIVATE_PATH: priv };
+  const fake = (tagSha?: string) => (args: string[]) => {
+    calls.push(args);
+    if (args[0] === "fetch" && !tagSha) throw new Error("couldn't find remote ref");
+    return args[0] === "rev-parse" ? (tagSha as string) : "";
+  };
+  assert.throws(() => publish(env, fake()), /remote ref/);
+  assert.throws(() => publish(env, fake("b".repeat(40))), /not the tested commit/);
+  assert.equal(calls.some((c) => c[0] === "push"), false);
+  assert.throws(() => publish({ ...env, CI_COMMIT_SHA: "" }, fake("a".repeat(40))), /CI_COMMIT_SHA/);
+  // Exact commit only: the dry run records the two pushes and both carry the tested SHA and its own tag.
+  calls.length = 0;
+  assert.deepEqual(publish(env, fake("a".repeat(40))), { tag: "v2026.12.000007" });
+  assert.deepEqual(calls.filter((c) => c[0] === "push").map((c) => c.slice(2)), [[`${"a".repeat(40)}:refs/heads/main`], ["refs/tags/v2026.12.000007:refs/tags/v2026.12.000007"]]);
+});
+
+test("git helpers: post-merge and the tag CLI never push the integration branch", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { main } = await import("../../scripts/git-ci/cli.ts");
+  const root = mkdtempSync(path.join(tmpdir(), "nomos-hook-"));
+  const e = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  const run = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", env: e }).trim();
+  const [remote, work] = [path.join(root, "r.git"), path.join(root, "w")];
+  run(root, "init", "-q", "--bare", remote); run(root, "init", "-q", "-b", "main", work);
+  run(work, "remote", "add", "origin", remote);
+  writeFileSync(path.join(work, "f"), "1"); run(work, "add", "."); run(work, "commit", "-q", "-m", "one");
+  run(work, "push", "-q", "origin", "main");
+  writeFileSync(path.join(work, "f"), "2"); run(work, "commit", "-qam", "two"); // local main is ahead of the remote
+  const before = run(remote, "rev-parse", "refs/heads/main");
+  const stderr = console.error; console.error = () => {};
+  try { assert.equal(main(["post-merge"], work, { ...process.env }), 0); } finally { console.error = stderr; }
+  assert.equal(run(remote, "rev-parse", "refs/heads/main"), before);
+  const hook = readFileSync(path.resolve(import.meta.dirname, "../../.githooks/post-merge"), "utf8");
+  assert.doesNotMatch(hook, /git\s+push/);
+});
