@@ -986,6 +986,23 @@ test("notifiers read only their own pointers over HTTP, with a credential that c
   }
 }));
 
+test("pending is FIFO, a partial read keeps the rest, a pointer is only the owner's in its own project, and the table has no key but the pointer id", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use } = await governed(pool);
+  for (const ref of [3, 1, 2]) await use.notifications.emit(pool, id, { itemKind: "task", itemRef: ref, fromActor: "gpt", toActor: "claude" });
+  const all = await use.notifications.pending(id, "claude");
+  assert.deepEqual(all.map((n) => n.itemRef), [3, 1, 2]); // oldest first, by pointer id
+  assert.deepEqual(await use.notifications.pending(id, "gpt"), []);
+  assert.deepEqual(await use.notifications.pending("00000000-0000-7000-8000-000000000000", "claude"), []);
+  // Reading one leaves the others pending, in order; an unknown id and a wrong project read nothing.
+  assert.deepEqual(await use.notifications.markRead(id, "claude", [all[1].id, "not-a-pointer"]), { read: 1 });
+  assert.deepEqual(await use.notifications.markRead("00000000-0000-7000-8000-000000000000", "claude", [all[0].id]), { read: 0 });
+  assert.deepEqual((await use.notifications.pending(id, "claude")).map((n) => n.itemRef), [3, 2]);
+  // Only the primary key is unique: one move may owe the same item twice and each pointer is read on its own.
+  const { rows } = await pool.query("SELECT indexdef FROM pg_indexes WHERE tablename = 'notifications' AND indexdef LIKE '%UNIQUE%'");
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].indexdef, /\(id\)/);
+}));
+
 test("the work assigned to an actor is found again from the Connector even when its pointer was read", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, status, move } = await governed(pool);
   await ownAccounts(use, id, tables);

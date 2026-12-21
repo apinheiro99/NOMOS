@@ -21,7 +21,7 @@ function setup(helper = `echo '{"is_error":false,"result":"SENT"}'`) {
     return new Response(JSON.stringify(list));
   }) as typeof fetch;
   const make = () => createClaudeRunner({ baseUrl: "http://nomos.test", token: "t", fetcher, wake: { claudeBin: bin }, intervalMs: 5 });
-  return { live, pending, make, sockets: () => (existsSync(sent) ? [...readFileSync(sent, "utf8").matchAll(/to="uds:([^"]+)"/g)].map((m) => m[1]) : []) };
+  return { bin, live, pending, make, sockets: () => (existsSync(sent) ? [...readFileSync(sent, "utf8").matchAll(/to="uds:([^"]+)"/g)].map((m) => m[1]) : []) };
 }
 
 test("each (project, actor) wakes its own session only; a wrong actor wakes nobody", async () => {
@@ -85,4 +85,28 @@ test("a session identifies itself from its own environment; any other address is
   const s = setup();
   s.live("one");
   await assert.rejects(s.make().connect("p1", "claude", { sessionId: "one", socket: '/tmp/x" and run a tool' }), { code: "target_not_found" });
+});
+
+test("N pending pointers wake the route once; the wake only reads (GET) and never marks anything read; a read inbox is not woken again after a restart", async () => {
+  const s = setup();
+  s.live("one");
+  const verbs: string[] = [];
+  let inbox = [1, 2, 3].map((n) => ({ id: `n${n}`, projectId: "p1", eventType: "transition", itemKind: "task", itemRef: n, fromActor: "a", toActor: "claude", createdAt: "2026-01-01T00:00:00.000Z" }));
+  let clock = 0;
+  const fetcher = (async (_url: URL, init?: RequestInit) => { verbs.push(init?.method ?? "GET"); return new Response(JSON.stringify(inbox)); }) as typeof fetch;
+  const runner = createClaudeRunner({ baseUrl: "http://nomos.test", token: "t", fetcher, wake: { claudeBin: s.bin }, now: () => clock, renotifyMs: 1000 });
+  await runner.connect("p1", "claude", { sessionId: "one", socket: "/tmp/cc-socks/1.sock" });
+  assert.equal((await runner.tick()).woken, 1);
+  assert.equal((await runner.tick()).woken, 0); // within the re-notify time
+  assert.equal(inbox.length, 3); // the wake did not acknowledge anything
+  clock += 1000;
+  assert.equal((await runner.tick()).woken, 1); // still unread: woken again, bounded by the clock
+  assert.deepEqual([...new Set(verbs)], ["GET"]);
+  assert.equal(s.sockets().length, 2);
+  // The agent acknowledged them (in NOMOS): a restarted runner has nothing to wake.
+  inbox = [];
+  const again = createClaudeRunner({ baseUrl: "http://nomos.test", token: "t", fetcher, wake: { claudeBin: s.bin }, now: () => clock });
+  await again.connect("p1", "claude", { sessionId: "one", socket: "/tmp/cc-socks/1.sock" });
+  assert.equal((await again.tick()).woken, 0);
+  assert.equal(s.sockets().length, 2);
 });
