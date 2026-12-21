@@ -1205,3 +1205,90 @@ test("automatic promotion follows the active workflow version: without Tasks Clo
   assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
   assert.equal(state.writes, writes + 3);
 }));
+
+/** Pointer rows as SQL shows them: the proof is in the table, not in the answer. */
+const pointers = async (pool: pg.Pool) => (await pool.query("SELECT item_kind, item_ref, from_actor, to_actor, read_at IS NOT NULL AS read FROM notifications ORDER BY id")).rows;
+
+test("a crash at the transaction boundary leaves no pointer and no SUCCEEDED row; the next server settles it with exactly one pointer, read across instances", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, stateOf, open } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  // The pointer is written, then the process dies before COMMIT: the whole settlement rolls back.
+  const dying = createExecutions(pool, source, { ...use, notifications: { ...use.notifications, emit: async (db, ...rest) => { await use.notifications.emit(db, ...rest); throw new Error("killed before commit"); } } });
+  await dying.execute(id, request, "k1");
+  assert.deepEqual([stateOf(1), await pointers(pool), (await open()).includes("SUCCEEDED")], ["In Progress", [], false]);
+  // A new server, same database: the Connector proves the write, and one pointer is committed.
+  const second = createUseCases(pool, source);
+  assert.equal((await second.executions.execute(id, request, "k1")).decision, "ALLOW");
+  assert.deepEqual(await pointers(pool), [{ item_kind: "task", item_ref: 1, from_actor: "gpt", to_actor: "claude", read: false }]);
+  assert.deepEqual(await open(), ["SUCCEEDED"]);
+  // Killed after the commit and before the wake: two other servers each see the same single pointer; reading on one is seen by the other.
+  const [a, b] = [createUseCases(pool, source), createUseCases(pool, source)];
+  const [seenA, seenB] = [await a.notifications.pending(id, "claude"), await b.notifications.pending(id, "claude")];
+  assert.deepEqual([seenA.map((n) => n.id), seenB.map((n) => n.id)], [seenB.map((n) => n.id), seenA.map((n) => n.id)]);
+  assert.equal(seenA.length, 1);
+  assert.deepEqual(await a.notifications.markRead(id, "claude", [seenA[0].id]), { read: 1 });
+  assert.deepEqual([await b.notifications.pending(id, "claude"), await b.notifications.markRead(id, "claude", [seenA[0].id])], [[], { read: 0 }]);
+  assert.deepEqual((await pointers(pool)).map((p) => p.read), [true]);
+}));
+
+test("a write whose answer was lost is UNCERTAIN with no pointer; the Connector proving it later gives one, and retries add none", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, real, state, stateOf, open } = await governed(pool);
+  const hurried = createExecutions(pool, source, use, 50);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  assert.equal((await hurried.execute(id, request, "u1")).decision, "UNCERTAIN");
+  assert.deepEqual([stateOf(1), await open(), await pointers(pool)], ["In Progress", ["UNCERTAIN"], []]);
+  state.move = real.moveTask;
+  for (let i = 0; i < 3; i++) assert.equal((await use.executions.execute(id, request, "u1")).decision, "ALLOW");
+  assert.deepEqual(await open(), ["SUCCEEDED"]);
+  assert.equal((await pointers(pool)).length, 1);
+  assert.equal(state.writes, 1);
+}));
+
+test("an uncertain write the Connector does not show stays UNCERTAIN with no pointer, however often it is retried", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, open } = await governed(pool);
+  state.move = async () => { throw new Error("connection lost"); };
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  assert.equal((await use.executions.execute(id, request, "x1")).decision, "UNCERTAIN");
+  for (let i = 0; i < 2; i++) await use.executions.execute(id, { item: 2, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, `x-other${i}`);
+  assert.deepEqual([await open(), await pointers(pool)], [["UNCERTAIN"], []]);
+}));
+
+test("a person settling an uncertain move as succeeded leaves one pointer; as failed, none; settling again adds none", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, real, state, open, tables } = await governed(pool);
+  tables.tasks[2].assigned_to_extra_info = { username: "owner" };
+  const lose = async (item: number, to: string, key: string, artifact?: ArtifactInput) => {
+    state.move = async () => { throw new Error("connection lost"); };
+    assert.equal((await use.executions.execute(id, { item, to, actor: "GPT", artifact }, key)).decision, "UNCERTAIN");
+    state.move = real.moveTask;
+    return (await use.audit.list(id, { result: "uncertain" })).items.find((e) => e.summary.includes(`#${item}:`) && !e.resolution)!;
+  };
+  const resolve = (event: { id: string }, outcome: "succeeded" | "failed", key: string) => use.executions.resolve(id, event.id, { outcome, note: "Looked in Taiga" }, key);
+  // Succeeded: one pointer; the same key and a new key add none.
+  const first = await lose(1, "In Progress", "h1", BLUEPRINT);
+  assert.equal((await pointers(pool)).length, 0);
+  await resolve(first, "succeeded", "s1");
+  await resolve(first, "succeeded", "s1");
+  await assert.rejects(resolve(first, "succeeded", "s2"), { code: "already-settled" });
+  assert.deepEqual(await pointers(pool), [{ item_kind: "task", item_ref: 1, from_actor: "gpt", to_actor: "claude", read: false }]);
+  // Failed: no pointer.
+  const second = await lose(3, "Cancelled", "h3");
+  await resolve(second, "failed", "f3");
+  assert.equal((await pointers(pool)).length, 1);
+  assert.deepEqual((await open()).sort(), ["FAILED", "SUCCEEDED"]);
+}));
+
+test("the automatic Story promotion leaves its own single story pointer, and a retry of the trigger adds none", needsDatabase, () => withDatabase(async (pool) => {
+  const { storyIs, moveStory, finish, move, open } = await withStory(pool);
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  await move(2, "In Progress"); await move(2, "Validation");
+  const before = (await pointers(pool)).filter((p) => p.item_kind === "story").length;
+  assert.equal((await move(2, "Done", "last")).decision, "ALLOW");
+  assert.equal(storyIs(), "Validation");
+  assert.equal((await move(2, "Done", "last")).decision, "ALLOW");
+  const stories = (await pointers(pool)).filter((p) => p.item_kind === "story");
+  assert.deepEqual([stories.length - before, stories.at(-1)!.item_ref], [1, 5]);
+  assert.equal((await pool.query("SELECT 1 FROM notifications WHERE item_kind = 'story' AND item_ref = 5 AND to_actor = from_actor")).rowCount, 0);
+  assert.ok((await open()).every((s) => s === "SUCCEEDED"));
+}));
