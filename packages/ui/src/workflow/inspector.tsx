@@ -1,8 +1,9 @@
-import { DEFAULT_ACTOR, PILLS, findPill, type Actor, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
-import { useState, type ReactNode } from "react";
-import { Icon } from "../components/icons.tsx";
-import { Button, Field } from "../components/ui.tsx";
-import { ArtifactsEditor } from "./artifacts-editor.tsx";
+import { PillCard } from "../components/rules.tsx";
+import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { newId } from "../new-id.ts";
+import { useState } from "react";
+import { ActorOptions, Button, Field, DeleteButton } from "../components/ui.tsx";
+import { useLibrary } from "../api/context.ts";
 import type { Edit } from "./editor.ts";
 import type { Pill } from "@nomos/shared";
 
@@ -17,6 +18,8 @@ type Props = {
   onEdit: (edit: Edit) => void;
   onConnect: (from: string, to: string) => void;
   onAddPill: (pill: Pill) => void;
+  planned: { key: string; transitionId: string; item: { name: string; kind: "guard" | "effect" | "git"; slot: "guard" | "effect" } }[];
+  onDropPlanned: (key: string) => void;
   onDelete: () => void;
 };
 
@@ -54,19 +57,7 @@ function FlowInspector({ document, onSelect, onEdit }: Props) {
       <p className="muted small">States marked as active count against the limit.</p>
       {document.states.length > 0 && <Outline title="States" items={document.states.map((s) => ({ id: s.id, label: s.name }))} onSelect={(id) => onSelect({ type: "state", id })} />}
       {document.transitions.length > 0 && <Outline title="Transitions" items={document.transitions.map((t) => ({ id: t.id, label: `${nameOf(document, t.from)} → ${nameOf(document, t.to)}` }))} onSelect={(id) => onSelect({ type: "transition", id })} />}
-      <ArtifactsEditor document={document} onEdit={onEdit} />
-      <CardSectionsField key={document.cardSections.join("\n")} sections={document.cardSections} onCommit={(sections) => onEdit({ type: "update-card-sections", sections })} />
     </>
-  );
-}
-
-/** The sections of every card, one per line, committed when leaving the field. */
-function CardSectionsField({ sections, onCommit }: { sections: string[]; onCommit: (sections: string[]) => void }) {
-  const [value, setValue] = useState(sections.join("\n"));
-  return (
-    <Field label="Card sections, one per line">{(control) => (
-      <textarea {...control} rows={9} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => onCommit(value.split("\n").map((line) => line.trim()).filter(Boolean))} />
-    )}</Field>
   );
 }
 
@@ -89,10 +80,10 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
       <h2>State</h2>
       <NameField key={state.name} name={state.name} onCommit={(name) => update({ name })} />
       <Field label="Color">{(control) => <input {...control} type="color" value={state.color} onChange={(e) => update({ color: e.target.value })} />}</Field>
-      <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`}>{(control) => (
+      <Field label={`Status in ${project.connector === "taiga" ? "Taiga" : project.connector}`} error={statuses && state.connectorStatus && !statuses.some((s) => s.id === state.connectorStatus) ? "This column no longer exists. Choose another." : undefined}>{(control) => (
         <select {...control} value={state.connectorStatus ?? ""} onChange={(e) => update({ connectorStatus: e.target.value || null })}>
           <option value="">Create on activation</option>
-          {state.connectorStatus && !statuses?.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus}>{statuses ? "Missing status" : "Status not loaded"}</option>}
+          {state.connectorStatus && !statuses?.some((s) => s.id === state.connectorStatus) && <option value={state.connectorStatus} hidden={Boolean(statuses)}>{statuses ? "" : "Status not loaded"}</option>}
           {statuses?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}</Field>
@@ -103,8 +94,8 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
         {check("Active: counts against the limit", "active")}
       </fieldset>
       <Outline title={outgoing.length ? "Goes to" : "Goes nowhere yet"} items={outgoing.map((t) => ({ id: t.id, label: nameOf(document, t.to) }))} onSelect={(id) => onSelect({ type: "transition", id })} />
-      <Chooser label="Connect to" action="Add Transition" options={free.map((s) => ({ value: s.id, label: s.name }))} onChoose={(to) => onConnect(state.id, to)} />
-      <Button weight="destructive" onClick={onDelete}>Delete State</Button>
+      <Chooser label="Connect to" action="+ Transition" options={free.map((s) => ({ value: s.id, label: s.name }))} onChoose={(to) => onConnect(state.id, to)} />
+      <div><DeleteButton label="Delete State" onClick={onDelete} /></div>
     </>
   );
 }
@@ -138,7 +129,23 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
   );
 }
 
-function TransitionInspector({ document, project, actors, transition, onEdit, onAddPill, onSelect, onDelete }: Props & { transition: Transition }) {
+/** The effects that hand the card to somebody: chosen in the "Assign to" field, not in the palette. */
+
+function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
+  const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []).sort((a, b) => a.name.localeCompare(b.name));
+  /** A published template is copied into the workflow; one with the same name there is replaced by the newer text. */
+  const choose = (use: PillUse, name: string, chosen: string) => {
+    let value = chosen;
+    const template = published.find((t) => `lib:${t.id}` === chosen);
+    if (template) {
+      // Names are unique in a workflow whatever their letter case.
+      const existing = document.artifacts.find((a) => a.name.toLowerCase() === template.name.toLowerCase());
+      value = existing?.id ?? newId();
+      if (!existing) onEdit({ type: "add-artifact", id: value });
+      onEdit({ type: "update-artifact", id: value, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
+    }
+    onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [name]: value } });
+  };
   return (
     <>
       <h2>Transition</h2>
@@ -146,44 +153,75 @@ function TransitionInspector({ document, project, actors, transition, onEdit, on
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.from })}>{nameOf(document, transition.from)}</Button>→
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.to })}>{nameOf(document, transition.to)}</Button>
       </p>
+      <AssignTo document={document} actors={actors} transition={transition} onEdit={onEdit} />
       {(["guard", "effect"] as const).map((kind) => {
-        const uses = kind === "guard" ? transition.guards : transition.effects;
-        const kindOfItem = document.states.find((s) => s.id === transition.from)?.itemType;
-        const addable = PILLS.filter((p) => p.kind === kind && project.capabilities.includes(p.requires) && (p.item === undefined || p.item === kindOfItem) && !uses.some((u) => u.pill === p.id));
+        const uses = (kind === "guard" ? transition.guards : transition.effects).filter((u) => !isAssign(u.pill));
+        const coming = planned.filter((p) => p.transitionId === transition.id && p.item.slot === kind);
         return (
           <div key={kind} className="stack">
-            <h3 className={kind}>{kind === "guard" ? "Guards" : "Effects"}</h3>
+            <h3 className={kind}>{kind === "guard" ? "Require" : "Effects"}</h3>
             <p className="muted small">{kind === "guard" ? "All must pass before the move." : "Run after the move is allowed."}</p>
             {uses.map((use) => {
               const pill = findPill(use.pill, use.version);
               return (
                 <PillCard key={use.id} kind={kind} name={pill?.name ?? use.pill} onRemove={() => onEdit({ type: "remove-pill", transitionId: transition.id, id: use.id })}>
                   {pill?.params.map((param) => (
-                    <Field key={param.name} label={param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "an artifact"}`}>{(control) => (
-                      <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [param.name]: e.target.value } })}>
+                    <Field key={param.name} label={param.kind === "artifact" ? "Template" : param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
+                      <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => choose(use, param.name, e.target.value)}>
                         {!use.params[param.name] && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
                           <option value={DEFAULT_ACTOR}>Project default</option>
-                          {actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+                          <ActorOptions actors={actors} />
+                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : <>
+                          {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+                          {published.filter((t) => !document.artifacts.some((a) => a.name === t.name && a.version === t.version)).map((t) => <option key={t.id} value={`lib:${t.id}`}>{t.name} {t.version}</option>)}
+                        </>}
                       </select>
                     )}</Field>
                   ))}
                 </PillCard>
               );
             })}
-            {addable.map((pill) => <Button key={pill.id} onClick={() => onAddPill(pill)}><Icon name="plus" size={16} />Add {pill.name}</Button>)}
+            {coming.map((p) => (
+              <PillCard key={p.key} kind={p.item.kind} name={p.item.name} onRemove={() => onDropPlanned(p.key)}><p className="muted small">Soon: it does not run yet and is not saved.</p></PillCard>
+            ))}
+            {uses.length + coming.length === 0 && <p className="muted small">None. Drag or click one on the left.</p>}
           </div>
         );
       })}
-      <Button weight="destructive" onClick={onDelete}>Delete Transition</Button>
+      <div><DeleteButton label="Delete Transition" onClick={onDelete} /></div>
     </>
   );
 }
 
-const PillCard = ({ kind, name, onRemove, children }: { kind: "guard" | "effect"; name: string; onRemove: () => void; children?: ReactNode }) => (
-  <div className={`pill-card stack ${kind}`}>
-    <div className="row spread"><strong className="row"><Icon name={kind} />{name}</strong><Button weight="tertiary" aria-label={`Remove ${name}`} onClick={onRemove}>Remove</Button></div>
-    {children}
-  </div>
-);
+function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "document" | "actors" | "onEdit"> & { transition: Transition }) {
+  const current = transition.effects.find((u) => isAssign(u.pill));
+  const value = !current ? "keep" : current.pill === "assign-actor" ? `actor:${current.params.actor ?? ""}` : current.pill;
+  const assign = (next: string) => {
+    const id = next.startsWith("actor:") ? "assign-actor" : next;
+    const params: Record<string, string> = id === "assign-actor" ? { actor: next.slice(6) } : { artifact: current?.params.artifact ?? "" };
+    onEdit({ type: "set-assign", transitionId: transition.id, use: next === "keep" ? null : { id: newId(), pill: id, version: PILLS.find((p) => p.id === id)!.version, params } });
+  };
+  const pill = current && findPill(current.pill, current.version);
+  return (
+    <>
+      <Field label="Assign to">{(control) => (
+        <select {...control} value={value} onChange={(e) => assign(e.target.value)}>
+          <option value="keep">Keep the assignee</option>
+          <option value={`actor:${DEFAULT_ACTOR}`}>Project default</option>
+          {actors.map((a) => <option key={a.id} value={`actor:${a.id}`}>{a.name}</option>)}
+          <option value="assign-recipient">{PILLS.find((p) => p.id === "assign-recipient")!.name}</option>
+          <option value="assign-author">{PILLS.find((p) => p.id === "assign-author")!.name}</option>
+        </select>
+      )}</Field>
+      {current && pill?.params.some((p) => p.kind === "artifact") && (
+        <Field label="Template" error={current.params.artifact ? undefined : "Choose a template"}>{(control) => (
+          <select {...control} value={current.params.artifact ?? ""} onChange={(e) => onEdit({ type: "update-pill", transitionId: transition.id, id: current.id, params: { artifact: e.target.value } })}>
+            {!current.params.artifact && <option value="">Choose…</option>}
+            {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
+          </select>
+        )}</Field>
+      )}
+    </>
+  );
+}

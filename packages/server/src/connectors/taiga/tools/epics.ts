@@ -165,7 +165,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
     "List user stories related to an epic.",
     { epic_id: z.number().describe("Epic ID") },
     async ({ epic_id }) => {
-      const data = await client.get(`/epics/${epic_id}/related_userstories`);
+      const data = await client.getAll(`/epics/${epic_id}/related_userstories`);
       // The deployment returns creation order and ignores the stored `order`: sort here, API order breaks ties.
       const sorted = Array.isArray(data)
         ? data

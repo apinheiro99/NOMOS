@@ -37,7 +37,7 @@ test("a Task takes the actor of its Execution Type; with none, Stories, Issues a
 });
 
 const doc = {
-  schemaVersion: 1, artifacts: [], cardSections: ["Purpose"], settings: { maxActiveTasks: null, taskSelection: "FIRST" },
+  schemaVersion: 1, artifacts: [], settings: { maxActiveTasks: null, taskSelection: "FIRST" },
   states: [
     { id: "a", itemType: "task", name: "A", color: "#000000", initial: true, terminal: false, active: false, connectorStatus: "a" },
     { id: "b", itemType: "task", name: "B", color: "#000000", initial: false, terminal: true, active: false, connectorStatus: "b" },

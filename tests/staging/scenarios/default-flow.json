@@ -1,0 +1,168 @@
+{
+ "workflow": "template",
+ "cards": {
+  "delivery": {
+   "owned": true
+  },
+  "other": {
+   "owned": true
+  },
+  "unowned": {
+   "owned": false
+  }
+ },
+ "steps": [
+  {
+   "card": "unowned",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "DENY",
+   "artifact": true,
+   "why": "no assignee"
+  },
+  {
+   "card": "delivery",
+   "actor": "GPT",
+   "to": "Done",
+   "expect": "DENY",
+   "why": "the workflow has no such move"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "DENY",
+   "why": "no Blueprint"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "ALLOW",
+   "artifact": true,
+   "assigned": "Claude"
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "DENY",
+   "artifact": true,
+   "why": "one active Task at a time"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "Validation",
+   "expect": "DENY",
+   "why": "no Handoff"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "Validation",
+   "expect": "ALLOW",
+   "artifact": true
+  },
+  {
+   "card": "delivery",
+   "actor": "GPT",
+   "to": "In Progress",
+   "expect": "DENY",
+   "artifact": true,
+   "why": "not the assignee"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "ALLOW",
+   "artifact": true,
+   "assigned": "Claude"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "Validation",
+   "expect": "ALLOW",
+   "artifact": true
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "Done",
+   "expect": "DENY",
+   "why": "no Validation Approval"
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "Done",
+   "expect": "ALLOW",
+   "artifact": true
+  },
+  {
+   "card": "delivery",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "DENY",
+   "artifact": false,
+   "why": "Done is terminal"
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "In Progress",
+   "expect": "ALLOW",
+   "artifact": true
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "Request",
+   "expect": "DENY",
+   "artifact": true,
+   "recipient": "nobody",
+   "why": "unknown recipient"
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "Request",
+   "expect": "ALLOW",
+   "artifact": true,
+   "recipient": "GPT",
+   "assigned": "GPT"
+  },
+  {
+   "card": "other",
+   "actor": "GPT",
+   "to": "In Progress",
+   "expect": "ALLOW",
+   "artifact": true,
+   "assigned": "Claude"
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "Human Decision",
+   "expect": "ALLOW",
+   "artifact": true
+  },
+  {
+   "card": "other",
+   "actor": "Claude",
+   "to": "Validation",
+   "expect": "DENY",
+   "artifact": true,
+   "why": "only the owner decides"
+  },
+  {
+   "card": "unowned",
+   "actor": "Claude",
+   "to": "Cancelled",
+   "expect": "DENY",
+   "why": "nobody moves a card without an assignee"
+  }
+ ]
+}

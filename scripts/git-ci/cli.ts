@@ -1,8 +1,7 @@
 // scripts/git-ci/cli.ts — the only entry point of the publish + CI-feedback mechanism. Hooks, npm scripts and GitLab CI call this.
-//   node cli.ts post-merge [squash]    after ANY merge: warn (local tags, no fetch) if the integration branch is red (never blocks); on the
-//                                      integration branch also publishes it (always; there is no switch to turn this off)
+//   node cli.ts post-merge             after ANY merge: warn (local tags, no fetch) if the integration branch is red (never blocks). No helper
+//                                      pushes: the integration branch moves only through its Merge Request
 //   node cli.ts pre-merge-commit       before a merge commit: blocks a merge INTO the integration branch while a red is known
-//   node cli.ts publish                push the integration branch iff strictly ahead of the remote (node scripts/git-ci/cli.ts publish)
 //   node cli.ts tag --result pass|fail --sha <sha> --pipeline-iid <iid> --pipeline-created-at <iso> [--sandbox]   CI only: record the result as
 //                                      vYYYY.MM.NNNNNN[-fail] on <sha> (--sandbox: test namespace, deleted right after)
 //   node cli.ts selftest --sha <sha> [--pipeline-iid <iid>]   CI only: prove the tag path (create + delete its own ci-selftest/* tag)
@@ -12,7 +11,7 @@ import { chmodSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { DEFAULTS, sandboxTag, selfTest, afterMerge, beforeMerge, branchRef, loadConfig, makeGit, publish, redState, tagResult, toplevel, redMessage, redact } from './lib.ts';
+import { DEFAULTS, sandboxTag, selfTest, afterMerge, beforeMerge, branchRef, loadConfig, makeGit, redState, tagResult, toplevel, redMessage, redact } from './lib.ts';
 
 const say = (lines: string[]) => { for (const l of lines) console.error(l); };
 const arg = (argv: string[], name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -28,20 +27,11 @@ export function main(argv: string[], cwd = process.cwd(), env: NodeJS.ProcessEnv
     case 'post-merge': {
       if (nested) return 0;
       const o = afterMerge(git, cfg); say(o.lines);
-      const squash = rest[0] === '1';
-      const onBranch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']).out === cfg.branch;
-      if (onBranch && !squash) {
-        const p = publish(git, cfg); say(p.lines);
-        if (p.code !== 0) console.error(`git-ci: o merge está feito localmente, mas a publicação NÃO ocorreu. Resolva e rode: node scripts/git-ci/cli.ts publish`);
-      }
       return 0;   // post-merge can never undo the merge; failures are reported above, loudly, not swallowed
     }
     case 'pre-merge-commit': {
       if (nested) return 0;
       const o = beforeMerge(git, cfg, env); say(o.lines); return o.code;
-    }
-    case 'publish': {
-      const p = publish(git, cfg); say(p.lines); return p.code;
     }
     case 'tag': {
       const result = arg(rest, '--result'); const sha = arg(rest, '--sha');
@@ -72,7 +62,7 @@ export function main(argv: string[], cwd = process.cwd(), env: NodeJS.ProcessEnv
       const r = git(['config', 'core.hooksPath', '.githooks']);
       console.log(r.code === 0 ? 'core.hooksPath = .githooks' : r.err); return r.code;
     }
-    default: console.error('usage: cli.ts post-merge|pre-merge-commit|publish|tag|status|install'); return 2;
+    default: console.error('usage: cli.ts post-merge|pre-merge-commit|tag|status|install'); return 2;
   }
 }
 

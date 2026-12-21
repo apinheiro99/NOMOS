@@ -53,22 +53,22 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal((await api.projects.list()).find((p) => p.id === id)?.activeVersion, active.number);
   });
 
-  test(`${name}: any version has a name, only a draft is deleted and a number never comes back`, options, async () => {
+  test(`${name}: any version has a name, the one in force is not deleted and a number never comes back`, options, async () => {
     const api = await create();
     const { id } = await project(api, "import");
     const [draft] = await api.workflows.versions(id);
-    await rejectsWith(409, () => api.workflows.deleteDraft(id, draft.number));
+    await rejectsWith(409, () => api.workflows.deleteVersion(id, draft.number));
     const active = await api.activations.activate(id, await api.activations.plan(id, draft.number), "activate-1");
     const named = await api.workflows.rename(id, active.number, " Delivery ");
     assert.deepEqual(named, { ...active, name: "Delivery" });
     const next = await api.workflows.createDraft(id, active.document, active.number);
     const last = await api.workflows.createDraft(id, next.document, next.number);
     assert.equal(last.name, "Delivery");
-    await api.workflows.deleteDraft(id, next.number);
+    await api.workflows.deleteVersion(id, next.number);
     assert.equal((await api.workflows.versions(id))[0].basedOn, null);
-    await api.workflows.deleteDraft(id, last.number);
+    await api.workflows.deleteVersion(id, last.number);
     assert.equal((await api.workflows.createDraft(id, active.document, null)).number, last.number + 1);
-    await rejectsWith(409, () => api.workflows.deleteDraft(id, active.number));
+    await rejectsWith(409, () => api.workflows.deleteVersion(id, active.number));
     await rejectsWith(404, () => api.workflows.rename(id, next.number, "Gone"));
     assert.equal((await api.workflows.rename(id, active.number, " ")).name, null);
     const events = (await api.audit.list(id, { type: "configuration" })).items.map((e) => e.summary);
@@ -101,24 +101,39 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.ok(!JSON.stringify(status).includes(login.password));
   });
 
+  test(`${name}: a notifier token is apart from the MCP token, shown once and revocable`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const { token, ...agent } = await api.agents.create("Claude", "<agent-password>");
+    const notifier = await api.agents.createNotifier(agent.id);
+    assert.equal(notifier.agentId, agent.id);
+    assert.notEqual(notifier.token, token);
+    assert.ok(!JSON.stringify(await api.agents.list()).includes(notifier.token));
+    assert.notEqual((await api.agents.createNotifier(agent.id)).token, notifier.token);
+    await api.agents.revokeNotifier(agent.id);
+    assert.deepEqual(await api.agents.list(), [agent]);
+    await rejectsWith(404, () => api.agents.createNotifier("00000000-0000-7000-8000-000000000000"));
+  });
+
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
     const api = await create();
-    const { token, ...agent } = await api.agents.create("Claude");
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const { token, ...agent } = await api.agents.create("Claude", "<agent-password>");
     assert.ok(token.length > 20);
     assert.deepEqual(await api.agents.list(), [agent]);
-    await rejectsWith(409, () => api.agents.create("claude"));
+    await rejectsWith(409, () => api.agents.create("claude", "<agent-password>"));
     await api.agents.revoke(agent.id);
     assert.deepEqual(await api.agents.list(), []);
     await rejectsWith(404, () => api.agents.revoke(agent.id));
-    assert.notEqual((await api.agents.create("Claude")).token, token);
+    assert.notEqual((await api.agents.create("Claude", "<agent-password>")).token, token);
   });
 
   test(`${name}: an agent login is saved only when the Connector accepts it, and never comes back`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
-    const agent = await api.agents.create("Claude");
+    const agent = await api.agents.create("Claude", "<agent-password>");
     await rejectsWith(422, () => api.agents.setLogin(agent.id, { username: "claude", password: "wrong" }));
-    assert.equal((await api.agents.list())[0].account, null);
+    assert.equal((await api.agents.list())[0].account, "Claude");
     const saved = await api.agents.setLogin(agent.id, { username: "claude", password: "<agent-password>" });
     assert.equal(saved.account, "claude");
     assert.ok(!JSON.stringify(await api.agents.list()).includes("<agent-password>"));

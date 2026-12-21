@@ -41,7 +41,7 @@ interface Definition { id: number; name: string }
 // zero -> undefined; exactly one -> its id; more than one is an integrity error (never pick one arbitrarily).
 export async function uuidAttributeId(client: TaigaClient, kind: IdentityKind, project: number, create: boolean): Promise<number | undefined> {
   const find = async () => {
-    const defs = (await client.get(`/${IDENTITY[kind].definitions}`, { project })) as Definition[];
+    const defs = (await client.getAll(`/${IDENTITY[kind].definitions}`, { project })) as Definition[];
     const hits = Array.isArray(defs) ? defs.filter((d) => isReservedName(d.name)) : [];
     if (hits.length > 1) throw new IdentityIntegrityError(`integrity error: project ${project} has ${hits.length} "${UUID_ATTRIBUTE}" custom attribute definitions for ${kind} (ids ${hits.map((h) => h.id).join(", ")}); remove the duplicates by hand, nothing was chosen or written`);
     return hits[0]?.id;

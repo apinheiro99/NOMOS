@@ -1,17 +1,20 @@
+import { TemplatePanel } from "./template.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NewProject } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useApi, useProjects } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
-import { hrefTo, navigate } from "../router.ts";
+import { hrefTo, navigate, useRoute } from "../router.ts";
 
-export function Projects() {
+function ProjectList() {
   const projects = useProjects();
+  // The same choice as the selector of the menu: the one in the address, or the first.
+  const route = useRoute();
   const [creating, setCreating] = useState(false);
-  const create = <Button weight="primary" onClick={() => setCreating(true)}>New project</Button>;
+  const create = <Button weight="primary" onClick={() => setCreating(true)}>+ Project</Button>;
   return (
     <>
       <Loaded query={projects}>{(list) => list.length === 0 ? <EmptyState title="No projects yet" action={create}>A project connects one Connector project to the workflow that governs it.</EmptyState> : (
@@ -19,7 +22,7 @@ export function Projects() {
           <ul className="list">
             {list.map((p) => (
               <li key={p.id}>
-                <div><strong>{p.name}</strong><div className="muted small">Taiga · {p.connectorProject}</div></div>
+                <div><a className="pick" href={hrefTo("projects", p.id)} aria-current={p.id === (list.find((x) => x.id === route.projectId) ?? list[0]).id ? "true" : undefined}>{p.name}</a><div className="muted small">Taiga · {p.connectorProject}</div></div>
                 <Badge tone={p.activeVersion ? "ok" : "neutral"}>{p.activeVersion ? `v${p.activeVersion} active` : "Not active"}</Badge>
                 <LinkButton weight="tertiary" href={hrefTo("workflow", p.id)}>Open workflow<span className="sr-only"> of {p.name}</span></LinkButton>
               </li>
@@ -50,7 +53,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   });
 
   const parsed = NewProject.safeParse(form);
-  const errorOf = (field: keyof NewProject) => (submitted ? parsed.error?.issues.find((i) => i.path[0] === field)?.message : undefined);
+  const errorOf = (field: keyof NewProject) => (submitted ? issueOf(parsed, field) : undefined);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
@@ -86,5 +89,14 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
         </form>
       )}</Loaded>
     </Dialog>
+  );
+}
+
+export function Projects() {
+  return (
+    <>
+      <ProjectList />
+      <TemplatePanel />
+    </>
   );
 }

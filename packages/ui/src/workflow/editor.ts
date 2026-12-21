@@ -1,11 +1,11 @@
-import { STATE_COLOR, ArtifactModels, CardSections, findPill, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
+import { STATE_COLOR, ArtifactModels, isAssign, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
 export type Edit =
-  | { type: "add-state"; id: string; x: number; y: number }
+  | { type: "set-assign"; transitionId: string; use: PillUse | null }
+  | { type: "add-state"; id: string; x: number; y: number; itemType?: "task" | "story" }
   | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "color" | "initial" | "terminal" | "active" | "connectorStatus">> }
-  | { type: "update-card-sections"; sections: string[] }
   | { type: "move-states"; moves: readonly { id: string; x: number; y: number }[] }
   | { type: "remove-state"; id: string }
   | { type: "connect"; id: string; from: string; to: string }
@@ -15,8 +15,7 @@ export type Edit =
   | { type: "remove-pill"; transitionId: string; id: string }
   | { type: "update-settings"; patch: Partial<WorkflowSettings> }
   | { type: "add-artifact"; id: string }
-  | { type: "update-artifact"; id: string; patch: Partial<Omit<ArtifactModel, "id">> }
-  | { type: "remove-artifact"; id: string };
+  | { type: "update-artifact"; id: string; patch: Partial<Omit<ArtifactModel, "id">> };
 
 const LIST = { guard: "guards", effect: "effects" } as const;
 
@@ -43,29 +42,23 @@ function patchItems<T extends object>(items: T[], match: (item: T) => boolean, p
 const withStates = (doc: WorkflowDocument, states: WorkflowState[]) => (states === doc.states ? doc : { ...doc, states });
 const withTransitions = (doc: WorkflowDocument, transitions: WorkflowDocument["transitions"]) => (transitions === doc.transitions ? doc : { ...doc, transitions });
 
-/** Where an artifact model is used: the Transitions that require it and the artifacts that answer it. Empty means it can be deleted. */
-export function artifactReferences(doc: WorkflowDocument, id: string): string[] {
-  const label = (stateId: string) => doc.states.find((s) => s.id === stateId)?.name ?? "?";
-  const transitions = doc.transitions.filter((t) => [...t.guards, ...t.effects].some((u) => findPill(u.pill, u.version)?.params.some((p) => p.kind === "artifact" && u.params[p.name] === id)));
-  return [
-    ...transitions.map((t) => `Required by the Transition ${label(t.from)} → ${label(t.to)}`),
-    ...doc.artifacts.filter((a) => a.id !== id && a.answers.includes(id)).map((a) => `Answered by the artifact ${a.name}`),
-  ];
-}
-
 /** The document with a new artifact list, or the same document when the list would not be valid: the draft never holds what the server refuses. */
 const withArtifacts = (doc: WorkflowDocument, artifacts: ArtifactModel[]) => (artifacts === doc.artifacts || !ArtifactModels.safeParse(artifacts).success ? doc : { ...doc, artifacts });
+
+/** The patch with field rules that name exactly the sections: the editor cannot edit them yet, and activation refuses a mismatch. */
+function followSections(next: ArtifactModel, patch: Partial<ArtifactModel>): Partial<ArtifactModel> {
+  const rules = next.fieldRules;
+  if (!rules || !patch.sections) return patch;
+  return { ...patch, fieldRules: Object.fromEntries(next.sections.map((s) => [s, rules[s] ?? { requirement: "required" as const, instructions: `Write ${s}.` }])) };
+}
 
 /** Applies one edit. An edit that changes nothing returns the very same document, so it never becomes an undo step. */
 export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
   switch (edit.type) {
+    case "set-assign":
+      return { ...doc, transitions: doc.transitions.map((t) => (t.id !== edit.transitionId ? t : { ...t, effects: [...t.effects.filter((u) => !isAssign(u.pill)), ...(edit.use ? [edit.use] : [])] })) };
     case "add-state":
-      return { ...doc, states: [...doc.states, { id: edit.id, itemType: "task" as const, name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
-    case "update-card-sections": {
-      // Like the artifacts: the draft never holds what the server refuses.
-      const parsed = CardSections.safeParse(edit.sections);
-      return !parsed.success || JSON.stringify(parsed.data) === JSON.stringify(doc.cardSections) ? doc : { ...doc, cardSections: parsed.data };
-    }
+      return { ...doc, states: [...doc.states, { id: edit.id, itemType: edit.itemType ?? "task", name: freeName(doc.states), color: STATE_COLOR, initial: doc.states.length === 0, terminal: false, active: false, connectorStatus: null, x: edit.x, y: edit.y }] };
     case "update-state": {
       // There is one initial State: choosing a new one releases the previous.
       const states = edit.patch.initial ? patchItems(doc.states, (s) => s.id !== edit.id, () => ({ initial: false })) : doc.states;
@@ -103,10 +96,7 @@ export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
       return doc.artifacts.some((a) => a.id === edit.id) ? doc : withArtifacts(doc, [...doc.artifacts, { id: edit.id, name: `Artifact ${n}`, version: "1.0.0", startsRound: false, answers: [], sections: ["Summary"] }]);
     }
     case "update-artifact":
-      return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, () => edit.patch));
-    case "remove-artifact":
-      // An artifact in use is never removed behind its users' back.
-      return !doc.artifacts.some((a) => a.id === edit.id) || artifactReferences(doc, edit.id).length > 0 ? doc : { ...doc, artifacts: doc.artifacts.filter((a) => a.id !== edit.id) };
+      return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, (a) => followSections({ ...a, ...edit.patch }, edit.patch)));
     case "update-settings": {
       const [settings] = patchItems([doc.settings], () => true, () => edit.patch);
       return settings === doc.settings ? doc : { ...doc, settings };

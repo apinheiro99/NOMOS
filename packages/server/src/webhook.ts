@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { contentKey, readTaigaEvent } from "./webhook-event.js";
+import { contentKey, readTaigaEvent, type WebhookEvent } from "./webhook-event.js";
 
 const LIMIT = 1024 * 1024;
 const APP_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -38,16 +38,17 @@ async function keep(dir: string, name: string, body: Buffer | string): Promise<b
   }
 }
 
-/** The raw file first: it is what the 204 promises. Returns what was done with the meaning. */
-async function capture(dir: string, name: string, body: Buffer): Promise<string> {
+/** The raw file first: it is what the 204 promises. Returns what was done with the meaning, and the event when it is new. */
+async function capture(dir: string, name: string, body: Buffer): Promise<{ kind: string; event?: WebhookEvent }> {
   await keep(path.join(dir, "raw"), name, body);
   const hash = createHash("sha256").update(contentKey(body.toString("utf8"))).digest("hex");
   const event = readTaigaEvent(body.toString("utf8"));
-  if (!event) return (await keep(path.join(dir, "unknown"), `${hash}.json`, body)) ? "unknown" : "duplicate";
-  return (await keep(path.join(dir, "events"), `${hash}.json`, JSON.stringify({ ...event, raw: name }))) ? "event" : "duplicate";
+  if (!event) return { kind: (await keep(path.join(dir, "unknown"), `${hash}.json`, body)) ? "unknown" : "duplicate" };
+  return (await keep(path.join(dir, "events"), `${hash}.json`, JSON.stringify({ ...event, raw: name }))) ? { kind: "event", event } : { kind: "duplicate" };
 }
 
-export function handleTaigaWebhook(dir: string | undefined, req: IncomingMessage, res: ServerResponse): void {
+/** `consume` gets each new event once, after the delivery was answered. */
+export function handleTaigaWebhook(dir: string | undefined, req: IncomingMessage, res: ServerResponse, consume?: (event: WebhookEvent) => Promise<void>): void {
   const answer = (status: number, outcome: string, bytes?: number) => {
     console.log(`taiga-webhook ${outcome} status=${status}${bytes === undefined ? "" : ` bytes=${bytes}`}`);
     res.writeHead(status, status === 405 ? { allow: "POST" } : {}).end();
@@ -66,7 +67,10 @@ export function handleTaigaWebhook(dir: string | undefined, req: IncomingMessage
     if (size > LIMIT) return answer(413, "rejected too-large", size);
     const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.json`;
     void capture(dir, name, Buffer.concat(chunks)).then(
-      (kind) => answer(204, `accepted ${kind} file=${name}`, size),
+      ({ kind, event }) => {
+        answer(204, `accepted ${kind} file=${name}`, size);
+        if (event && consume) void consume(event).catch((error: Error) => console.log(`taiga-webhook not-reconciled file=${name} error=${error.name}`));
+      },
       (error: NodeJS.ErrnoException) => answer(500, `failed ${error.code ?? "error"}`, size),
     );
   });

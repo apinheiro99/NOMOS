@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ArtifactModels, CardSections, CARD_SECTIONS } from "./artifacts.ts";
+import { VERSION_PATTERN, bump, compareReleases } from "./version.ts";
+import { ArtifactModels } from "./artifacts.ts";
 
 // The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
 
@@ -59,8 +60,6 @@ export const WorkflowDocument = z.object({
   settings: WorkflowSettings,
   /** What a Transition can ask for with the pill Artifact Required. Documents saved before it existed have none. */
   artifacts: ArtifactModels.default([]),
-  /** The sections of the description of every card (the Card Contract). Documents saved before it existed have the default nine. */
-  cardSections: CardSections.default(CARD_SECTIONS),
 });
 export type WorkflowDocument = z.infer<typeof WorkflowDocument>;
 
@@ -70,7 +69,6 @@ export const emptyWorkflow = (): WorkflowDocument => ({
   transitions: [],
   settings: { maxActiveTasks: 1, taskSelection: "FIRST" },
   artifacts: [],
-  cardSections: CARD_SECTIONS,
 });
 
 /** What a person calls a version. Blank means no name. */
@@ -79,7 +77,9 @@ export const WorkflowName = z.object({ name: z.string().trim().max(60).nullable(
 export const WorkflowVersion = z.object({
   number: z.number().int().positive(),
   name: z.string().nullable(),
-  status: z.enum(["draft", "active", "archived"]),
+  status: z.enum(["draft", "published", "active", "archived"]),
+  /** X.Y.Z, given when the version is published or put in force. From then on the document never changes. */
+  release: z.string().nullable().default(null),
   /** Optimistic concurrency token: it changes on every save (ETag / If-Match). */
   revision: z.number().int().positive(),
   basedOn: z.number().int().positive().nullable(),
@@ -93,3 +93,15 @@ export type WorkflowVersion = z.infer<typeof WorkflowVersion>;
 /** The version whose copy new projects are born with. Null: the workflow that ships with NOMOS. */
 export const DefaultWorkflow = z.object({ projectId: z.string(), number: z.number().int().positive() }).nullable();
 export type DefaultWorkflow = z.infer<typeof DefaultWorkflow>;
+
+export const Release = z.string().regex(VERSION_PATTERN, "Use three numbers, like 1.2.0");
+
+/** The releases of a project, newest number first. */
+export const released = (versions: readonly WorkflowVersion[]): (WorkflowVersion & { release: string })[] =>
+  versions.filter((v): v is WorkflowVersion & { release: string } => v.release !== null).sort((a, b) => compareReleases(b.release, a.release));
+
+/** The number a version gets when it is put in force without having been published. */
+export function nextRelease(versions: readonly WorkflowVersion[]): string {
+  const latest = released(versions)[0]?.release;
+  return latest ? bump(latest, "minor") : "1.0.0";
+}

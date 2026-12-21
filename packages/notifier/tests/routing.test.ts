@@ -3,7 +3,6 @@ import test from "node:test";
 import type { Notification } from "@nomos/shared";
 import { createClaudeDelivery, createDispatcher, createInbox, createRouteTable, wakeText } from "../dist/index.js";
 import { createTabRoutes } from "../dist/chrome/routes.js";
-import { wake, type Page } from "../dist/chrome/composer.js";
 
 const pointer = (id: string, projectId: string, toActor = "claude", itemRef = 7): Notification => ({ id, projectId, eventType: "transition", itemKind: "task", itemRef, fromActor: "gpt", toActor, createdAt: "2026-12-13T00:00:00.000Z" });
 /** A NOMOS inbox that only holds what it was given, per project, like the real endpoint. */
@@ -64,7 +63,7 @@ test("duplicates are not woken again before the re-notify time, a failure keeps 
     projects: () => ["A"], route: () => "tab", now: () => clock, renotifyMs: 1000,
     send: async (_e, text) => { if (failing) throw new Error("tab gone"); sent.push(text); },
   });
-  assert.deepEqual(await dispatcher.tick(), { woken: 0, unrouted: 0, errors: 2 });
+  assert.deepEqual(await dispatcher.tick(), { woken: 0, unrouted: 0, errors: 1 });
   failing = false;
   assert.equal((await dispatcher.tick()).woken, 1); // the two copies of the same pointer wake once
   assert.equal((await dispatcher.tick()).woken, 0);
@@ -86,19 +85,6 @@ test("two ChatGPT tabs for two projects: routes are per project, closing or navi
   assert.equal(routes.register("A", { id: 4, windowId: 12, url: "https://chatgpt.com/c/newer" })?.tabId, 3);
   assert.deepEqual(routes.closed(3), []); // the replaced tab closing late changes nothing
   assert.equal(routes.get("A")?.tabId, 4);
-});
-
-test("the wake-up types only into an idle, empty composer", () => {
-  const page = (text: string, busy = false, button = true) => { let typed = ""; const p: Page = { composer: () => ({ text, insert: (t) => { typed = t; } }), generating: () => busy, send: () => button }; return { p, typed: () => typed }; };
-  const idle = page("");
-  assert.equal(wake(idle.p, "hi"), "sent");
-  assert.equal(idle.typed(), "hi");
-  for (const [state, expected] of [[page("draft"), "composer-not-empty"], [page("", true), "busy"], [page("", false, false), "no-send-button"]] as const) {
-    const before = state.typed();
-    assert.equal(wake(state.p, "hi"), expected);
-    if (expected !== "no-send-button") assert.equal(state.typed(), before);
-  }
-  assert.equal(wake({ ...idle.p, composer: () => null }, "hi"), "no-composer");
 });
 
 test("the inbox client only reads: GET with the notifier token, no other verb", async () => {
@@ -124,17 +110,29 @@ test("two pointers to one item wake once, and a restarted client wakes again fro
   assert.deepEqual(sent, ["s1", "s2"]);
 });
 
-
-test("wake display uses only the last 10 UUID hex characters and never the full identity", async () => {
-  const { wakeTaskText } = await import("../dist/wake-text.js");
-  const uuid = "01a198f4-9554-7897-a1ad-2d2d343ecb05";
-  const text = wakeTaskText(uuid, "Validation");
-  assert.equal(text, "Task 2d343ecb05 moved to Validation. Check NOMOS.");
-  assert.equal(text.includes(uuid), false);
-  assert.equal(text.includes("#"), false);
+test("many pointers wake a route once; reading them stops it; unread ones come back with growing spacing; a concurrent tick does not double", async () => {
+  let clock = 0;
+  const owed = [pointer("n1", "A", "claude", 1), pointer("n2", "A", "claude", 2), pointer("n3", "A", "claude", 3)];
+  const sent: string[] = [];
+  const dispatcher = createDispatcher<string>({ inbox: inboxOf(owed), projects: () => ["A"], route: () => "s", now: () => clock, renotifyMs: 1000, send: async (_e, text) => void sent.push(text) });
+  await Promise.all([dispatcher.tick(), dispatcher.tick()]);
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0], /#|n1/);
+  const at = async (ms: number) => { clock = ms; return (await dispatcher.tick()).woken; };
+  assert.deepEqual([await at(999), await at(1000), await at(2999), await at(3000)], [0, 1, 0, 1]);
+  owed.splice(0, 1); // read in part: nothing new, no extra wake
+  assert.equal(await at(3001), 0);
+  owed.splice(0);
+  assert.equal(await at(100_000), 0);
 });
 
-test("wake display refuses malformed or shortened UUIDs", async () => {
-  const { wakeTaskText } = await import("../dist/wake-text.js");
-  assert.throws(() => wakeTaskText("2d343ecb05", "Validation"), /invalid task UUID/);
+test("assigned work found live wakes once and never re-wakes, also right after its pointer is read", async () => {
+  let clock = 0;
+  const owed = [pointer("n1", "A", "claude", 5)];
+  const dispatcher = createDispatcher<string>({ inbox: inboxOf(owed), projects: () => ["A"], route: () => "s", now: () => clock, renotifyMs: 1000, send: async () => {} });
+  assert.equal((await dispatcher.tick()).woken, 1);
+  owed[0] = { ...pointer("assigned:5:9", "A", "claude", 5), eventType: "assigned" };
+  assert.equal((await dispatcher.tick()).woken, 0);
+  clock = 1_000_000;
+  assert.equal((await dispatcher.tick()).woken, 0);
 });

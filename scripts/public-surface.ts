@@ -7,7 +7,7 @@ import process from "node:process";
 const FORBIDDEN_PATHS = [/(^|\/)\.env(?!\.example$)(\.[^/]*)?$/, /\.(pem|key|p12|pfx|crt|cer)$/i];
 
 // The checker and its test necessarily contain the patterns they detect.
-const PATTERN_FILES = new Set(["scripts/public-surface.ts", "test/public-surface.test.ts"]);
+const PATTERN_FILES = new Set(["scripts/public-surface.ts"]);
 
 const CONTENT_RULES = [
   { category: "private-key-block", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },

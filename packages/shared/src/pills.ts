@@ -9,6 +9,8 @@ export type Pill = {
   id: string;
   version: number;
   kind: "guard" | "effect";
+  /** It gives the item to someone; a Transition has one of these at most. */
+  assigns?: true;
   name: string;
   description: string;
   params: readonly PillParam[];
@@ -26,7 +28,7 @@ export const PILLS: readonly Pill[] = [
     id: "owner-required",
     version: 1,
     kind: "guard",
-    name: "Owner Required",
+    name: "Require Assignee",
     description: "The work item must have an owner before it can move.",
     params: [],
     requires: "work_item.read",
@@ -35,7 +37,7 @@ export const PILLS: readonly Pill[] = [
     id: "artifact-required",
     version: 1,
     kind: "guard",
-    name: "Artifact Required",
+    name: "Template",
     description: "Whoever moves the work item must write an artifact. It becomes a comment of the item.",
     params: [{ name: "artifact", label: "Artifact", kind: "artifact" }],
     requires: "work_item.comment",
@@ -44,7 +46,7 @@ export const PILLS: readonly Pill[] = [
     id: "actor-required",
     version: 1,
     kind: "guard",
-    name: "Actor Required",
+    name: "Only This Actor Moves",
     description: "Only this actor can take the Transition, besides the permission to execute.",
     params: [{ name: "actor", label: "Actor", kind: "actor" }],
     requires: "work_item.read",
@@ -53,7 +55,7 @@ export const PILLS: readonly Pill[] = [
     id: "tasks-closed",
     version: 1,
     kind: "guard",
-    name: "Tasks Closed",
+    name: "All Tasks closed",
     description: "Every Task of the Story must be in a final State. On a Transition that leaves the Story's active State, NOMOS also takes it by itself when the last Task closes.",
     params: [],
     requires: "work_item.read",
@@ -61,27 +63,30 @@ export const PILLS: readonly Pill[] = [
   },
   {
     id: "assign-actor",
+    assigns: true,
     version: 1,
     kind: "effect",
-    name: "Assign Actor",
+    name: "Assign To",
     description: "Assigns the work item to an actor after the transition.",
     params: [{ name: "actor", label: "Actor", kind: "actor" }],
     requires: "work_item.assign",
   },
   {
     id: "assign-recipient",
+    assigns: true,
     version: 1,
     kind: "effect",
-    name: "Assign Recipient",
+    name: "Assign To Requested",
     description: "Assigns the work item to the actor the requester named in the Recipient actor section of this Transition's artifact.",
     params: [{ name: "artifact", label: "Artifact", kind: "artifact" }],
     requires: "work_item.assign",
   },
   {
     id: "assign-author",
+    assigns: true,
     version: 1,
     kind: "effect",
-    name: "Assign Author",
+    name: "Return To Author",
     description: "Assigns the work item back to the author of the latest artifact of this model written on it.",
     params: [{ name: "artifact", label: "Artifact", kind: "artifact" }],
     requires: "work_item.assign",
@@ -103,3 +108,5 @@ export const findPill = (id: string, version: number): Pill | undefined => PILLS
 export function pillParams(pill: Pill) {
   return z.strictObject(Object.fromEntries(pill.params.map((p) => [p.name, p.options ? z.enum(p.options as [string, ...string[]]) : z.string().min(1)])));
 }
+
+export const isAssign = (pillId: string): boolean => PILLS.some((p) => p.id === pillId && p.assigns);

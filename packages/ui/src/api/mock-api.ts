@@ -1,11 +1,11 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import type { SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
-import { ApiError, type NomosApi } from "./nomos-api.ts";
+import { ApiError, RETENTION_DAYS, type NomosApi } from "./nomos-api.ts";
 
 export const SCENARIOS = ["normal", "empty", "fresh", "slow", "error", "conflict"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -14,17 +14,61 @@ const problem = (status: number, code: string, title: string, detail: string, ex
   new ApiError({ type: `urn:nomos:problem:${code}`, title, status, code, detail, request_id: newId(), ...extra });
 
 /** In-memory NomosApi with example data. `conflict`: someone else saves the same draft right before the first save. */
-export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): NomosApi {
+export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demoAgents: readonly string[] = []): NomosApi {
   const data = new Map<string, ProjectData>(scenario === "empty" || scenario === "fresh" ? [] : seed().map((p) => [p.project.id, p]));
   const answered = new Map<string, unknown>();
   const moved = new Map<string, string>();
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let agents: AgentToken[] = [];
+  let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
+  const library = seedLibrary();
+  // how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
+  let retentionDays = RETENTION_DAYS;
+  let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
+  const bin = (name: string, kind: DeletedItem["kind"], undo: () => void) => {
+    if (retentionDays > 0) trash.unshift({ key: newId(), name, kind, deletedAt: now(), days: retentionDays, undo });
+  };
   let chosen: DefaultWorkflow = null;
+  // Demo data: uses by projects that are only a name here, so that the lists have one, several and many.
+  const portal = (i: number) => `Client portal ${String(i).padStart(2, "0")} v1.0.0 (in force)`;
+  let outside: (TemplateUse & { version: string })[] = data.size === 0 ? [] : [
+    ...Array.from({ length: 18 }, (_, i) => ({ templateId: "implementation-blueprint", version: "1.4.2", where: portal(i + 1) })),
+    { templateId: "implementation-blueprint", version: "1.4.1", where: "Billing v1.2.0" },
+    { templateId: "implementation-blueprint", version: "1.4.1", where: "Billing draft 4" },
+    { templateId: "execution-handoff", version: "1.2.0", where: portal(7) },
+    { templateId: "execution-handoff", version: "1.2.0", where: "Billing v1.2.0" },
+    { templateId: "workflow-request", version: "1.1.0", where: portal(7) },
+    { templateId: "validation-approval", version: "1.0.0", where: "Billing v1.2.0" },
+  ];
+  const named = (id: string, version: string) => library.versions.find((v) => v.id === id && v.version === version);
+  const lower = (s: string) => s.toLowerCase();
+  const uses = (): TemplateUse[] => [
+    ...[...data.values()].flatMap((p) => p.versions.flatMap((w) => w.document.artifacts.flatMap((a) => {
+      const found = library.versions.find((v) => v.type === "artifact" && lower(v.name) === lower(a.name) && v.version === a.version);
+      const where = `${p.project.name} ${w.release ? `v${w.release}` : `draft ${w.number}`}${w.status === "active" ? " (in force)" : ""}`;
+      return found ? [{ templateId: found.id, version: found.version, where }] : [];
+    }))),
+    ...outside,
+    ...Object.entries(library.cards).flatMap(([type, id]) => (id ? [{ templateId: id, version: null, where: `Card description of ${type === "story" ? "Stories" : `${type[0].toUpperCase()}${type.slice(1)}s`}` }] : [])),
+  ];
+  /** Puts `to` wherever one of `gone` was. A workflow that already has `to` keeps one of the two. */
+  const replace = (gone: TemplateLibrary["versions"], to: TemplateLibrary["versions"][number]) => {
+    const content = { name: to.name, version: to.version, startsRound: to.startsRound, sections: headings(to.text), fieldRules: to.fieldRules };
+    for (const p of data.values()) for (const w of p.versions) {
+      const old = w.document.artifacts.find((a) => gone.some((g) => lower(g.name) === lower(a.name) && g.version === a.version));
+      if (!old) continue;
+      const kept = w.document.artifacts.find((a) => a !== old && lower(a.name) === lower(to.name));
+      Object.assign(kept ?? old, content);
+      if (!kept) continue;
+      for (const t of w.document.transitions) for (const use of [...t.guards, ...t.effects]) for (const [key, value] of Object.entries(use.params)) if (value === old.id) Object.assign(use.params, { [key]: kept.id });
+      w.document.artifacts = w.document.artifacts.filter((a) => a !== old);
+    }
+    outside = outside.map((u) => (gone.some((g) => g.id === u.templateId && g.version === u.version) ? { ...u, templateId: to.id, version: to.version } : u))
+      .filter((u, i, all) => all.findIndex((x) => x.templateId === u.templateId && x.where === u.where) === i);
+  };
   const defaultDocument = () => (chosen ? findVersion(find(chosen.projectId), chosen.number).document : DEFAULT_WORKFLOW);
-  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
+  const setAccount = (agent: AgentToken, account: string | null) => { const next = { ...agent, name: account ?? agent.name, account }; agents = agents.map((a) => (a === agent ? next : a)); return next; };
   let conflictPending = scenario === "conflict";
   const now = () => new Date().toISOString();
 
@@ -55,7 +99,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const contextOf = ({ project, statuses, storyStatuses, directory }: ProjectData) => ({ capabilities: project.capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
   const addVersion = (p: ProjectData, document: WorkflowDocument, basedOn: number | null): WorkflowVersion => {
     const version: WorkflowVersion = {
-      number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
+      number: Math.max(p.lastDeleted ?? 0, ...p.versions.map((v) => v.number)) + 1, name: p.versions.find((v) => v.number === basedOn)?.name ?? null, status: "draft", release: null, revision: 1, basedOn, author: "You", updatedAt: now(), activatedAt: null, document: WorkflowDocument.parse(document),
     };
     p.versions.unshift(version);
     return version;
@@ -63,6 +107,10 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
   const record = (p: ProjectData, event: Pick<AuditEvent, "summary" | "type" | "steps">) =>
     p.audit.unshift({ id: `event-${newId()}`, at: now(), actor: "You", result: "allow", workflowVersion: p.project.activeVersion, requestId: `req-${newId()}`, resolution: null, ...event });
 
+  const refuseInvalid = (p: ProjectData, document: WorkflowDocument) => {
+    const problems = validateWorkflow(document, contextOf(p));
+    if (hasErrors(problems)) throw problem(422, "workflow-invalid", "The workflow has errors", problems.filter((x) => x.severity === "error").map((x) => x.message).join(" "));
+  };
   const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.statuses, p.storyStatuses);
 
   return {
@@ -81,7 +129,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
           id: newId(), name, connector: "taiga", connectorProject: source.id, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
         const storyStatuses = "storyStatuses" in source ? source.storyStatuses ?? [] : [];
-        const document = fromTemplate ? bindStates(defaultDocument(), source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId);
+        const document = fromTemplate ? bindStates(defaultDocument(), source.statuses, storyStatuses) : firstWorkflow(start, source.statuses, newId, storyStatuses);
         const created: ProjectData = { project, statuses: source.statuses, storyStatuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
@@ -97,7 +145,67 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         return template;
       }),
     },
+    retention: {
+      get: () => answer(() => ({ days: retentionDays, items: trash.map(({ key, name, kind, deletedAt, days }) => ({ key, name, kind, deletedAt, daysLeft: Math.max(0, days - Math.floor((Date.parse(now()) - Date.parse(deletedAt)) / 86_400_000)) })) })),
+      setDays: (days) => answer(() => { retentionDays = days; }),
+      restore: (key) => answer(() => {
+        const item = trash.find((t) => t.key === key);
+        if (!item) throw problem(404, "not-found", "Not found", "It is not on the list any more.");
+        item.undo();
+        trash = trash.filter((t) => t !== item);
+      }),
+    },
+    library: {
+      get: () => answer(() => library),
+      publish: (input) => answer(() => {
+        const draft = TemplateDraft.parse(input);
+        const latest = latestVersions(library.versions.filter((v) => v.id === draft.id))[0];
+        if (latest && compareReleases(draft.version, latest.version) <= 0) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+        if (latestVersions(library.versions).some((v) => v.id !== draft.id && v.name.toLowerCase() === draft.name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
+        library.versions.push({ ...draft, fieldRules: sectionRules(draft.text, latest?.fieldRules), startsRound: latest?.startsRound ?? false });
+        return library;
+      }),
+      setStartsRound: (id, startsRound) => answer(() => {
+        for (const v of library.versions) if (v.id === id) v.startsRound = startsRound;
+        return library;
+      }),
+      setCards: (cards) => answer(() => {
+        library.cards = CardTemplates.parse(cards);
+        return library;
+      }),
+      remove: (id, version, replacement) => answer(() => {
+        const gone = library.versions.filter((v) => v.id === id && (version === undefined || v.version === version));
+        if (gone.length === 0) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const kept = library.versions.filter((v) => !gone.includes(v));
+        const whole = !kept.some((v) => v.id === id);
+        const types = whole ? (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id) : [];
+        const inUse = types.length > 0 || uses().some((u) => u.templateId === id && gone.some((g) => g.version === u.version));
+        const to = replacement && named(replacement.id, replacement.version);
+        if (inUse && (!to || gone.includes(to) || to.type !== gone[0].type)) throw problem(409, "template-in-use", "This is in use", "Choose what takes its place.");
+        if (to) replace(gone, to);
+        library.versions = kept;
+        for (const type of types) library.cards[type] = to!.id;
+        bin(version ? `${gone[0].name} ${version}` : latestVersions(gone)[0].name, version ? "Template version" : "Template", () => {
+          if (gone.some((g) => named(g.id, g.version))) throw problem(409, "template-version-taken", "Cannot restore", "That number was published again.");
+          library.versions.push(...gone);
+        });
+        return library;
+      }),
+    },
+    usage: { list: () => answer(uses) },
     workflows: {
+      publish: (projectId, number, release, revision) => answer(() => {
+        const p = find(projectId);
+        const version = findVersion(p, number);
+        if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot change", "Only drafts can be published.");
+        const latest = released(p.versions)[0]?.release;
+        if (latest && compareReleases(Release.parse(release), latest) <= 0) throw problem(422, "release-not-higher", "Use a higher number", `The number must be above ${latest}.`);
+        checkRevision(version.revision, revision);
+        refuseInvalid(p, version.document);
+        Object.assign(version, { status: "published", release });
+        record(p, { type: "configuration", summary: `Workflow ${release} published`, steps: [{ name: "Publish", outcome: "done", detail: `Draft v${number} is version ${release}.` }] });
+        return version;
+      }),
       getDefault: () => answer(() => chosen),
       setDefault: (projectId, number) => answer(() => {
         if (findVersion(find(projectId), number).status === "draft") throw problem(409, "version-not-eligible", "A draft cannot be the default", "Activate it first: the default is a version that no longer changes.");
@@ -123,14 +231,16 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         record(p, { type: "configuration", summary: `Workflow v${number} renamed`, steps: [{ name: "Rename", outcome: "done", detail: version.name ?? "No name" }] });
         return version;
       }),
-      deleteDraft: (projectId, number) => answer(() => {
+      deleteVersion: (projectId, number) => answer(() => {
         const p = find(projectId);
         const version = findVersion(p, number);
-        if (version.status !== "draft") throw problem(409, "version-used", "This version cannot be deleted", "It is or was in force, so it stays in the history. Only drafts can be deleted.");
+        if (version.status === "active") throw problem(409, "version-in-force", "This version cannot be deleted", "It is in force. Put another version in force first.");
+        if (chosen?.projectId === projectId && chosen.number === number) throw problem(409, "version-default", "This version cannot be deleted", "It is the default for new projects. Choose another default first.");
         if (p.versions.length === 1) throw problem(409, "last-version", "This version cannot be deleted", "It is the only version of the project. Create another one first.");
         p.versions = p.versions.filter((v) => v !== version).map((v) => (v.basedOn === number ? { ...v, basedOn: null } : v));
         p.lastDeleted = Math.max(p.lastDeleted ?? 0, number);
-        record(p, { type: "configuration", summary: `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
+        bin(`${p.project.name} ${version.release ? `v${version.release}` : `draft ${number}`}`, "Workflow version", () => { p.versions = [...p.versions, version].sort((a, b) => b.number - a.number); });
+        record(p, { type: "configuration", summary: version.release ? `Workflow ${version.release} deleted` : `Workflow draft v${number} deleted`, steps: [{ name: "Delete", outcome: "done", detail: version.name ?? "No name" }] });
         return version;
       }),
     },
@@ -146,9 +256,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
     },
     agents: {
       list: () => answer(() => agents),
-      create: (input) => answer(() => {
-        const agent = { id: newId(), name: NewAgentToken.parse({ name: input }).name, createdAt: now(), account: null };
+      create: (input, password) => answer(() => {
+        const name = NewAgentToken.parse({ name: input }).name;
+        const agent = { id: newId(), name, createdAt: now(), account: name };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
+        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
+        if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
       }),
@@ -158,10 +271,19 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
         agents = agents.filter((a) => a !== agent);
         return { ...agent, account: null };
       }),
+      createNotifier: (id) => answer(() => {
+        if (!agents.some((a) => a.id === id)) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        return { agentId: id, token: ["nomos", "notify", "example", newId()].join("_") };
+      }),
+      revokeNotifier: (id) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        return agent;
+      }),
       setLogin: (id, input) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
-        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga, and then type the login of the agent.");
+        if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         const { username, password } = AgentLogin.parse(input);
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         return setAccount(agent, username);
@@ -177,15 +299,15 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500): Nom
       activate: (projectId, { version: number, revision }, key) => answer(() => once(key, () => {
         const p = find(projectId);
         const version = findVersion(p, number);
-        if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot be activated", "Only drafts can be activated. Restore it as a new draft first.");
+        if (version.status === "active") throw problem(409, "version-in-force", "This version is in force already", "Choose another version.");
         checkRevision(version.revision, revision);
-        if (hasErrors(validateWorkflow(version.document, contextOf(p)))) throw problem(422, "workflow-invalid", "The workflow has errors", "Open Problems in the editor, fix the errors and try again.");
+        refuseInvalid(p, version.document);
         const { replaces, connectorWrites } = plan(p, number);
         for (const s of version.document.states) s.connectorStatus ??= s.id;
         const kept = p.statuses.filter((x) => !version.document.states.some((s) => s.connectorStatus === x.id));
         p.statuses = [...version.document.states.map((s) => ({ id: s.connectorStatus!, name: s.name, closed: s.terminal })), ...kept];
         for (const v of p.versions) if (v.status === "active") v.status = "archived";
-        Object.assign(version, { status: "active", activatedAt: now() });
+        Object.assign(version, { status: "active", release: version.release ?? nextRelease(p.versions), activatedAt: now() });
         p.project.activeVersion = number;
         p.drift = null;
         record(p, {

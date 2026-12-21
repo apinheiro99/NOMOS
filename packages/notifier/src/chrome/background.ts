@@ -1,31 +1,66 @@
-import { createDispatcher } from "../dispatch.ts";
 import { createInbox } from "../inbox.ts";
+import { poll, type State } from "./delivery.ts";
+import { sendTrigger } from "./inject.ts";
+import { pageMark } from "./mark.ts";
 import { createTabRoutes } from "./routes.ts";
 
-const routes = createTabRoutes();
-const settings = async () => (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
+// The token stays in the storage that only extension pages can read; nothing of it is ever passed to a page.
+void chrome.storage["local"].setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
-const dispatcher = createDispatcher<number>({
-  inbox: { pending: async (projectId) => { const { baseUrl, token } = await settings(); if (!baseUrl || !token) throw new Error("not configured"); return createInbox({ baseUrl, token }).pending(projectId); } },
-  projects: () => routes.projects(),
-  route: (n) => routes.get(n.projectId)?.tabId,
-  send: async (tabId, text) => {
-    const result = await chrome.tabs.sendMessage(tabId, { type: "nomos-wake", text });
-    if (result !== "sent") throw new Error(`tab did not take the wake-up: ${String(result)}`);
-  },
+const load = async () => (await chrome.storage["local"].get(["enabled", "routes", "lastWake", "lastSendAt", "lastFailAt"])) as State;
+const save = (changes: State) => chrome.storage["local"].set(changes);
+const mark = async (tabId: number, on: boolean) => { await chrome.scripting.executeScript({ target: { tabId }, func: pageMark, args: [on] }).catch(() => {}); };
+
+// One change of the stored state at a time, so a poll and a tab event never overwrite each other.
+let queue: Promise<unknown> = Promise.resolve();
+const serial = <T>(job: () => Promise<T>): Promise<T> => {
+  const next = queue.then(job, job);
+  queue = next.catch(() => {});
+  return next;
+};
+
+const tick = () => serial(async () => {
+  const { enabled, routes } = await load();
+  for (const [, route] of routes ?? []) await mark(route.tabId, enabled === true); // again after a page reload
+  const { baseUrl, token } = (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
+  if (!baseUrl || !token) return save({ status: "not configured" });
+  await poll({
+    load, save,
+    inbox: createInbox({ baseUrl, token }),
+    tab: (tabId) => chrome.tabs.get(tabId),
+    run: async (tabId, text) => {
+      const [injected] = await chrome.scripting.executeScript({ target: { tabId }, func: sendTrigger, args: [text] });
+      return injected?.result ?? { success: false, reason: "no_result" };
+    },
+  });
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => void routes.closed(tabId));
-chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) routes.navigated(tabId, change.url); });
-chrome.alarms.create("nomos-poll", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => void dispatcher.tick());
+const changeRoutes = (change: (routes: ReturnType<typeof createTabRoutes>) => void) => serial(async () => {
+  const before = (await load()).routes ?? [];
+  const routes = createTabRoutes(before);
+  change(routes);
+  const after = routes.all();
+  await save({ routes: after });
+  for (const [, old] of before) if (!after.some(([, r]) => r.tabId === old.tabId)) await mark(old.tabId, false);
+});
 
-// The popup asks to register the tab it is open on for a project, or to list the routes.
+chrome.tabs.onRemoved.addListener((tabId) => void changeRoutes((routes) => routes.closed(tabId)));
+chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) void changeRoutes((routes) => routes.navigated(tabId, change.url)); });
+// Creating an alarm again restarts its period, so only create the missing one.
+void chrome.alarms.get("nomos-poll").then((alarm) => { if (!alarm) chrome.alarms.create("nomos-poll", { periodInMinutes: 0.5 }); });
+chrome.alarms.onAlarm.addListener(() => void tick());
+
+// The popup registers the tab it is open on, or asks for a round after a change.
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   const { type, projectId } = message as { type?: string; projectId?: string };
   if (type === "register" && projectId) {
-    void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => reply(routes.register(projectId, tab) ?? "registered"), (e: Error) => reply(e.message));
+    void chrome.tabs.query({ active: true, currentWindow: true })
+      .then(async ([tab]) => { await changeRoutes((routes) => { if (tab) routes.register(projectId, tab); }); await tick(); })
+      .then(() => reply("registered"), (e: Error) => reply(e.message));
     return true;
   }
-  if (type === "routes") { reply(routes.all()); return; }
+  if (type === "apply") {
+    void tick().then(() => reply("saved"), (e: Error) => reply(e.message));
+    return true;
+  }
 });

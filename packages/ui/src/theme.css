@@ -2,7 +2,12 @@
 :root {
   color-scheme: dark;
   --c-bg: #070a14;
-  --c-surface: rgba(15, 18, 32, 0.72);
+  --c-surface: rgba(15, 18, 32, 0.45);
+  --c-sidebar: rgba(15, 18, 32, 0.72);
+  --c-soon: rgba(150, 96, 190, 0.28);
+  --c-soon-text: #d09cf5;
+  --c-added: rgba(46, 204, 113, 0.18);
+  --c-removed: rgba(255, 102, 122, 0.18);
   --c-elevated: #161b2e;
   --c-border: rgba(139, 148, 199, 0.18);
   /* Outline of inputs and buttons: at least 3:1 on every surface. */
@@ -19,5 +24,7 @@
   --c-bad: #ff667a;
   --c-guard: #f2b829;
   --c-effect: #00b8d9;
+  --c-git: #ff6b5e;
+  --c-selection: rgba(124, 108, 255, 0.4);
   --c-backdrop: rgba(3, 5, 12, 0.72);
 }

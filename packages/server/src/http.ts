@@ -81,11 +81,13 @@ type Inbox = Pick<UseCases, "agents" | "actors" | "notifications" | "executions"
 /** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
   if (header === undefined) return config.databaseUrl ? null : {};
-  const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
+  const sent = bearer(header);
   if (!sent) return null;
   const holder = await agents?.holder(sent);
   return holder ? { caller: holder.name, agent: holder.id } : null;
 }
+
+const bearer = (header: string | undefined): string | undefined => /^Bearer (.+)$/.exec(header ?? "")?.[1];
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
@@ -96,7 +98,7 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
   if (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
   if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
   try {
-    const [, sent] = /^Bearer (.+)$/.exec(req.headers.authorization ?? "") ?? [];
+    const sent = bearer(req.headers.authorization);
     const holder = sent ? await use.agents.notifierHolder(sent) : undefined;
     if (!holder) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
     if (pathname === "/notifications/health") return sendJson(res, 200, { status: "ok" });
@@ -107,7 +109,7 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     const pending = await use.notifications.pending(projectId, actor.id);
     // After a restart a pointer that was read is gone, but the work stays assigned: the Connector says so. A Connector that does not answer leaves the pointers alone.
     const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
-    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemRef === a.itemRef))]);
+    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemKind === a.itemKind && p.itemRef === a.itemRef))]);
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");
@@ -155,7 +157,9 @@ export function startNomosHttpServer(
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
     if (pathname === "/notifications" || pathname === "/notifications/health") return void handleNotifications(config, pathname, useCases, req, res);
-    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res);
+    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res, useCases && (async (e) => {
+      for (const m of e.meanings) if (m.kind === "status-moved" && m.from !== null && m.to !== null) await useCases.executions.statusMoved(String(e.project), { entity: e.entity, ref: e.ref, from: m.from, to: m.to, at: e.at });
+    }));
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");

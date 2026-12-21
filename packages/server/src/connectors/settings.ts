@@ -3,7 +3,7 @@ import { ConnectorLogin } from "@nomos/shared";
 import { Problem } from "../problem.js";
 import { seal, unseal } from "../secrets.js";
 
-/** The login of one Connector, as saved in Config. The password is encrypted for the Connector that owns it; a row not yet converted still has it in login. */
+/** The login of one Connector, as saved in Connectors. The password is encrypted for the Connector that owns it; a row not yet converted still has it in login. */
 export const createConnectorSettings = (pool: pg.Pool, connector: string) => ({
   async read(): Promise<ConnectorLogin | null> {
     const { rows } = await pool.query("SELECT login, secret FROM connector_settings WHERE connector = $1", [connector]);

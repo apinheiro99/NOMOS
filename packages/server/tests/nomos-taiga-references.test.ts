@@ -24,6 +24,7 @@ test("code spans are not interpreted as entity references", async () => {
 test("project resolver remains scoped to project and UUID custom attribute", async () => {
   const calls = [];
   const client = {
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params = {}) {
       calls.push([path, params]);
       if (path === "/tasks/by_ref") return { id: 1874, project: 49 };

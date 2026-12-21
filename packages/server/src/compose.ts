@@ -24,10 +24,14 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
   const taiga = taigaSession(settings, logins);
   const useCases = createUseCases(pool, taigaProjectSource(taiga), settings, logins);
   await useCases.templates.get(); // the database is born with the template
+  // Erases what was deleted longer ago than the retention days.
+  await useCases.retention.purge();
+  setInterval(() => void useCases.retention.purge().catch((e: Error) => process.stderr.write(`nomos retention: ${e.message}\n`)), 3_600_000).unref();
+  await useCases.workflows.addStoryFlows((id) => useCases.projects.liveStoryStatuses(id));
   // Without a login there is nothing to offer: the Taiga tools appear once it is connected.
   // The Taiga tools act with the login of the caller. When a saved login cannot be used they refuse, and the rest of NOMOS still answers.
   const clientOf = (agent?: string) => taiga(agent).catch((error) => { if (error instanceof Problem) return refusingClient(error); throw error; });
   const connected = () => settings.read().then(Boolean, (error) => { if (error instanceof Problem) return true; throw error; });
-  const mcpServer = async (caller?: string, agent?: string) => createNomosServer((await connected()) ? [createTaigaConnector(await clientOf(agent))] : [], useCases, caller, agent);
+  const mcpServer = async (caller?: string, agent?: string) => createNomosServer((await connected()) ? [createTaigaConnector(await clientOf(agent), await useCases.templates.cardSections())] : [], useCases, caller, agent);
   return { mcpServer, pool, useCases };
 }

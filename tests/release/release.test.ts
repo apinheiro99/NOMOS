@@ -72,7 +72,7 @@ test("publish: an older pipeline can never overwrite a newer publication", async
 test("delivery contract: hosts are touched only from the default branch, and production comes after the staging E2E", () => {
   const ci = readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");
   const job = (name: string) => ci.split(`\n${name}:\n`)[1].split(/\n(?=[".\w])/)[0];
-  assert.deepEqual(/^stages:\n((?: {2}- .*\n)+)/m.exec(ci)![1].match(/\w+/g), ["validate", "tag", "release", "deploy_staging", "verify_staging", "e2e_staging", "deploy_production"]);
+  assert.deepEqual(/^stages:\n((?: {2}- .*\n)+)/m.exec(ci)![1].match(/\w+/g), ["validate", "release", "deploy_staging", "verify_staging", "e2e_staging", "tag", "deploy_production"]);
   assert.match(job(".delivery"), /\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH'/);
   for (const name of [".staging", ".production"]) assert.match(job(name), /extends: \.delivery/);
   for (const name of ["Deploy Staging", "Staging Gate", "Staging E2E"]) assert.match(job(`"${name}"`), /extends: \.staging/);
@@ -84,6 +84,22 @@ test("delivery contract: hosts are touched only from the default branch, and pro
   const gated = ["Deploy Staging", "Staging E2E", "Deploy Production", "Rollback Production"].flatMap((name) => calls(job(`"${name}"`)));
   assert.deepEqual(gated.map((call) => call.split(" ")[1]), ["deploy", "test-taiga-up", "test-taiga-down", "deploy", "rollback"]);
   assert.equal(calls(ci).length, gated.length);
+});
+
+test("delivery contract: nothing is tagged green or published before the staging E2E, and any earlier failure is tagged red", () => {
+  const read = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../..", file), "utf8");
+  const ci = read(".gitlab-ci.yml");
+  const job = (name: string) => ci.split(`\n${name}:\n`)[1]!.split(/\n(?=[".\w])/)[0]!;
+  // The tag stage follows the E2E, so on_success means the whole gate passed and on_failure sees a staging or E2E failure.
+  assert.match(job(".ci-tag"), /stage: tag/);
+  assert.match(job("ci-tag-green"), /when: on_success/);
+  assert.match(job("ci-tag-red"), /when: on_failure/);
+  for (const name of ["ci-tag-green", "ci-tag-red"]) assert.doesNotMatch(job(name), /needs:/);
+  const publication = job('"Publish GitHub"');
+  assert.match(publication, /stage: tag\n/);
+  for (const needed of ["ci-tag-green", "Staging E2E"]) assert.ok(publication.includes(needed), needed);
+  assert.doesNotMatch(job('"Build Release"'), /- "ci-tag/);
+  assert.match(read("README.md"), /E2E\] --> T\[Tag and publish\] --> P\[Production\]/);
 });
 
 test("delivery contract: every image is pinned by digest, and CI tests the PostgreSQL that is deployed", () => {

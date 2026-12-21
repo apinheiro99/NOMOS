@@ -1,5 +1,6 @@
 // Not a Playwright test on purpose: a failed one leaves a trace as an artifact, and here tokens travel.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -10,7 +11,7 @@ const TASK_DESCRIPTION = ["Execution Type", "Purpose", "Context", "What to do", 
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
 type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null>; executionDefaults: Record<string, string | null> };
-type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; connectorStatus: string | null }[] } };
+type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; itemType: string; connectorStatus: string | null }[] } };
 type Task = { id: number; ref: number; version: number; status: number };
 const clients: Client[] = [], created: { id: string }[] = [];
 
@@ -44,6 +45,43 @@ const ok = async <T>(call: Call, name: string, args: Record<string, unknown>) =>
 };
 const refused = async (call: Call, name: string, args: Record<string, unknown>, code: string) => assert.equal((await call<{ code: string }>(name, args)).code, code, name);
 
+/** Only the assignee moves a card, and who creates its type is the first one: the account of each actor named here, and who creates a Task. */
+async function cardsGoTo(call: Call, project_id: string, accounts: Record<string, string>, task: string | null, executionDefaults?: Record<string, string>) {
+  const dir = await ok<Directory>(call, "nomos_list_actors", { project_id });
+  await ok(call, "nomos_save_actors", { project_id, revision: dir.revision, actors: dir.actors.map((a) => ({ ...a, account: accounts[a.id] ?? a.account })), defaults: { ...dir.defaults, task }, executionDefaults: { ...dir.executionDefaults, ...executionDefaults } });
+}
+
+/** The artifact a move asks for, each section filled. */
+async function artifactFor(call: Call, project_id: string, item: number, to: string, actor: string, recipient?: string, type = "task") {
+  const shown = await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(call, "nomos_get_transitions", { project_id, item, actor, type });
+  const asked = shown.transitions.find((x) => x.to === to)?.artifact;
+  assert.ok(asked, `#${item} to ${to}: no artifact is asked for`);
+  return { model: "e2e-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((s) => [s, s === "Recipient actor" ? recipient : `E2E ${s}`])) };
+}
+
+/** A new project of the template in force, with the account "claude" among the members of its Taiga project. */
+async function projectFromTemplate(call: Call, suffix: string, members = ["claude"]) {
+  const project = await ok<{ id: string }>(call, "nomos_create_project", { name: `E2E ${number} ${suffix}`, start: "template", idempotency_key: `e2e-${number}-${suffix}` });
+  const draft = await ok<Version>(call, "nomos_get_workflow", { project_id: project.id });
+  await ok(call, "nomos_activate_workflow", { project_id: project.id, version: 1, revision: draft.revision, idempotency_key: `e2e-${number}-${suffix}-v1` });
+  const taiga = Number((await ok<{ connectorProject: string }>(call, "nomos_get_project", { project_id: project.id })).connectorProject);
+  const roles = await ok<{ id: number; slug: string }[]>(call, "taiga_roles_list", { project: taiga });
+  for (const username of members) await ok(call, "taiga_memberships_create", { project: taiga, role: (roles.find((r) => r.slug === "product-owner") ?? roles[0]).id, username });
+  return { id: project.id, taiga, document: (await ok<Version>(call, "nomos_get_workflow", { project_id: project.id })).document };
+}
+
+/** The two agents of the template, each with a fresh token. */
+async function agents() {
+  const calls: Record<string, Call> = {};
+  for (const name of ["Claude", "GPT"]) {
+    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
+    const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
+    created.push({ id });
+    calls[name] = await connect(token);
+  }
+  return calls;
+}
+
 after(async () => {
   for (const { id } of created) await api("DELETE", `/agents/${id}`).catch(() => undefined);
   await Promise.all(clients.map((c) => c.close()));
@@ -53,13 +91,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
   const { revision, template } = await api<{ revision: number; template: { actors: Actor[] } }>("GET", "/template");
   const claude = template.actors.find((a) => a.id === "claude")!;
   if (!claude.permissions.includes("administrator")) await api("PUT", "/template", { ...template, actors: template.actors.map((a) => (a === claude ? { ...a, permissions: [...a.permissions, "administrator"] } : a)) }, revision);
-  const calls: Record<string, Call> = {};
-  for (const name of ["Claude", "GPT"]) {
-    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
-    const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
-    created.push({ id });
-    calls[name] = await connect(token);
-  }
+  const calls = await agents();
   const [claudeCall, gpt] = [calls.Claude, calls.GPT];
   let project = { id: "", connectorProject: "" }, taiga = 0, task: Task, inProgress = 0, todo = 0;
 
@@ -87,9 +119,9 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const draft = await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id });
     assert.deepEqual([draft.number, draft.name], [3, "Delivery"]);
     await refused(gpt, "nomos_rename_workflow", { project_id: project.id, version: 2, name: "Mine" }, "permission-denied");
-    await refused(gpt, "nomos_delete_draft", { project_id: project.id, version: 3 }, "permission-denied");
-    await ok(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 3 });
-    await refused(claudeCall, "nomos_delete_draft", { project_id: project.id, version: 2 }, "version-used");
+    await refused(gpt, "nomos_delete_version", { project_id: project.id, version: 3 }, "permission-denied");
+    await ok(claudeCall, "nomos_delete_version", { project_id: project.id, version: 3 });
+    await refused(claudeCall, "nomos_delete_version", { project_id: project.id, version: 2 }, "version-in-force");
     assert.equal((await ok<Version>(claudeCall, "nomos_create_draft", { project_id: project.id })).number, 4);
   });
 
@@ -118,11 +150,14 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     await assert.rejects(api("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "incorrect" }), /422 agent-login-refused/);
     assert.equal((await api<{ account: string | null }[]>("GET", "/agents")).find((a) => a.name === "Claude")!.account, null);
     assert.equal((await api<{ account: string }>("PUT", `/agents/${agent.id}/login`, { username: "claude", password: "disposable" })).account, "claude");
+    // Claude creates and so holds its new Tasks; who implements them is GPT, so the start of one changes hands.
+    await cardsGoTo(claudeCall, project.id, { claude: "claude" }, "claude", { Implementation: "gpt" });
   });
 
   await t.test("Claude creates a Task in Taiga and moves it to In Progress, and Taiga records the move in the name of Claude", async () => {
     const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
-    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, description: TASK_DESCRIPTION, assigned_to: me.id });
+    task = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} task`, description: TASK_DESCRIPTION });
+    assert.equal((await ok<Task & { assigned_to: number }>(claudeCall, "taiga_tasks_get", { id: task.id })).assigned_to, me.id);
     const move = (key: string, artifact?: unknown) => ok<{ decision: string }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: task.ref, to: "In Progress", idempotency_key: `e2e-${number}-${key}`, artifact });
     // To Do → In Progress asks for an Implementation Blueprint.
     assert.equal((await move("no-artifact")).decision, "DENY");
@@ -133,7 +168,7 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const allowed = await move("move", { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) });
     assert.equal(allowed.decision, "ALLOW");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
-    // The Task was of Claude's own account. The receiver is the default actor, whose account in the template is the one of the Connector: one write changes both.
+    // The Task was of Claude's own account. The receiver is GPT, whose account is the one of the Connector: one write changes both.
     const moved = await ok<Task & { assigned_to: number }>(claudeCall, "taiga_tasks_get", { id: task.id });
     assert.notEqual(moved.assigned_to, me.id);
     const history = await ok<{ comment?: string; user?: { username?: string }; values_diff?: Record<string, unknown> }[]>(claudeCall, "taiga_task_history", { id: task.id });
@@ -218,9 +253,8 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     assert.deepEqual(saved.executionDefaults, executionDefaults);
     assert.deepEqual(saved.defaults, dir.defaults, "the defaults of Story and Issue did not change");
 
-    const me = await ok<{ id: number }>(claudeCall, "taiga_users_me", {});
     for (const type of TYPES) {
-      const card = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${type}`, description: TASK_DESCRIPTION.replace("**Execution Type**\nImplementation", `**Execution Type**\n${type}`), assigned_to: me.id });
+      const card = await ok<Task>(claudeCall, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${type}`, description: TASK_DESCRIPTION.replace("**Execution Type**\nImplementation", `**Execution Type**\n${type}`) });
       const asked = (await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(claudeCall, "nomos_get_transitions", { project_id: project.id, item: card.ref, actor: "Claude" })).transitions.find((x) => x.to === "In Progress")!.artifact!;
       const moved = await ok<{ decision: string; steps: { name: string; detail: string }[] }>(claudeCall, "nomos_execute_transition", { project_id: project.id, item: card.ref, to: "In Progress", idempotency_key: `e2e-${number}-type-${type}`, artifact: { model: "claude-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((name) => [name, `E2E ${name}`])) } });
       assert.equal(moved.decision, "ALLOW", type);
@@ -255,5 +289,176 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
     const current = await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id });
     await refused(claudeCall, "taiga_tasks_update", { id: task.id, version: current.version, status: current.status + 1 }, "governed-property");
     assert.equal((await ok<Task>(claudeCall, "taiga_tasks_get", { id: task.id })).status, inProgress);
+  });
+});
+
+type Scenario = {
+  cards: Record<string, { owned: boolean }>;
+  steps: { card: string; actor: string; to: string; expect: "ALLOW" | "DENY"; artifact?: boolean; recipient?: string; assigned?: string; why?: string }[];
+};
+
+// The moves are data: tests/staging/scenarios. After each one, Taiga must show the new status, or the old one when refused.
+test("the default workflow allows and refuses what the scenario file says", async () => {
+  const scenario = JSON.parse(readFileSync(new URL("scenarios/default-flow.json", import.meta.url), "utf8")) as Scenario;
+  const calls = await agents(), claude = calls.Claude;
+  const project = await projectFromTemplate(claude, "flow"), taiga = project.taiga;
+  const cards: Record<string, Task> = {};
+  for (const [name, card] of Object.entries(scenario.cards)) {
+    await cardsGoTo(claude, project.id, { claude: "claude" }, card.owned ? "claude" : null);
+    cards[name] = await ok<Task>(claude, "taiga_tasks_create", { project: taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION });
+  }
+  const statusOf = async (card: Task) => (await ok<Task>(claude, "taiga_tasks_get", { id: card.id })).status;
+
+  for (const [index, step] of scenario.steps.entries()) {
+    const label = `step ${index + 1}: ${step.actor} moves ${step.card} to ${step.to}${step.why ? ` (${step.why})` : ""}`;
+    const call = calls[step.actor], card = cards[step.card];
+    const artifact = step.artifact ? await artifactFor(call, project.id, card.ref, step.to, step.actor, step.recipient) : undefined;
+    const before = await statusOf(card);
+    const answer = await call<{ decision: string; reason: string; steps: { detail: string }[] }>("nomos_execute_transition", { project_id: project.id, item: card.ref, to: step.to, idempotency_key: `e2e-${number}-flow-${index}`, artifact });
+    assert.equal(answer.decision, step.expect, `${label}: ${JSON.stringify(answer)}`);
+    assert.equal((await statusOf(card)) !== before, step.expect === "ALLOW", `${label}: status in Taiga`);
+    if (step.assigned) assert.ok(answer.steps.some((s) => s.detail === `Assigned to ${step.assigned}.`), `${label}: ${JSON.stringify(answer.steps)}`);
+  }
+});
+
+
+type Card = { id: number; ref: number; version: number; status: number; assigned_to: number | null };
+type Answer = { decision?: string; reason?: string; code?: string; detail?: string; steps?: { name: string; detail: string }[]; promotion?: { from: string; to: string; decision: string } };
+
+// Each case rereads status, assignee and comments in Taiga. Two identities that are two real Taiga accounts, each with its own NOMOS token.
+test("only the assignee of a card moves or comments it", async (t) => {
+  const { Claude: claude, GPT: gpt } = await agents();
+  // Joined with the account of the Connector: an agent reads the project only once it is a member.
+  const project = await projectFromTemplate(claude, "assignee", ["claude", "gpt"]);
+  for (const { id, name } of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => created.some((c) => c.id === a.id))) await api("PUT", `/agents/${id}/login`, { username: name.toLowerCase(), password: "disposable" });
+  const [me, other] = [await ok<{ id: number; username: string }>(claude, "taiga_users_me", {}), await ok<{ id: number; username: string }>(gpt, "taiga_users_me", {})];
+  assert.deepEqual([me.username, other.username], ["claude", "gpt"]);
+  const stateId = (itemType: string, name: string) => Number(project.document.states.find((s) => s.itemType === itemType && s.name === name)!.connectorStatus);
+  /** Who creates a Task from here on, and so holds it; null: nobody. */
+  const creator = (task: string | null) => cardsGoTo(claude, project.id, { claude: "claude", gpt: "gpt" }, task);
+  const newTask = (name: string, extra: Record<string, unknown> = {}) => ok<Card>(claude, "taiga_tasks_create", { project: project.taiga, subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION, ...extra });
+  const read = async (card: Card, kind: "task" | "story" = "task") => {
+    const now = await ok<Card>(claude, kind === "task" ? "taiga_tasks_get" : "taiga_userstories_get", { id: card.id });
+    const history = await ok<{ comment?: string; delete_comment_date?: string | null; user?: { username?: string } }[]>(claude, `taiga_${kind === "task" ? "task" : "userstory"}_history`, { id: card.id });
+    return { status: now.status, assigned_to: now.assigned_to, comments: history.filter((h) => h.comment && !h.delete_comment_date).map((h) => ({ by: h.user?.username, text: h.comment! })) };
+  };
+  const seen = (s: Awaited<ReturnType<typeof read>>) => `status=${s.status} assigned_to=${s.assigned_to} comments=${s.comments.length}`;
+  const report = (step: string, card: Card, call: string, answer: Answer, before: Awaited<ReturnType<typeof read>>, after: Awaited<ReturnType<typeof read>>) =>
+    t.diagnostic(`${step} #${card.ref} | ${call} | ${answer.decision ?? answer.code ?? "ok"}: ${answer.reason ?? answer.detail ?? ""} | ${seen(before)} -> ${seen(after)}`);
+  const move = async (call: Call, card: Card, to: string, actor: string, key: string, type = "task") =>
+    call<Answer>("nomos_execute_transition", { project_id: project.id, item: card.ref, type, to, idempotency_key: `e2e-${number}-assignee-${key}`, artifact: await artifactFor(claude, project.id, card.ref, to, actor, undefined, type).catch(() => undefined) });
+  /** A call that must be refused and leave the card as it was. */
+  const unchanged = async (step: string, card: Card, kind: "task" | "story", label: string, call: () => Promise<Answer>) => {
+    const before = await read(card, kind), answer = await call(), after = await read(card, kind);
+    report(step, card, label, answer, before, after);
+    assert.deepEqual(after, before, `${step}: Taiga changed`);
+    return answer;
+  };
+  await creator("claude");
+  const task = await newTask("assigned");
+  const story = await ok<Card>(claude, "taiga_userstories_create", { project: project.taiga, subject: `E2E ${number} assignee story`, description: ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"].map((name) => `**${name}**\nE2E.`).join("\n\n") });
+
+  await t.test("A: another actor does not move an assigned Task", async () => {
+    const answer = await unchanged("A", task, "task", "GPT: To Do -> In Progress", () => move(gpt, task, "In Progress", "Claude", "a"));
+    assert.equal(answer.decision, "DENY");
+    assert.match(answer.reason!, /Only Claude moves it/);
+  });
+
+  await t.test("B: nobody moves a governed Task without an assignee", async () => {
+    await creator(null);
+    const free = await newTask("unassigned");
+    assert.equal((await read(free)).assigned_to, null);
+    for (const [call, actor] of [[claude, "Claude"], [gpt, "GPT"]] as const) {
+      const answer = await unchanged("B", free, "task", `${actor}: To Do -> In Progress`, () => move(call, free, "In Progress", actor, `b-${actor}`));
+      assert.equal(answer.decision, "DENY");
+      assert.match(answer.reason!, /no assignee/);
+    }
+    await creator("claude");
+  });
+
+  await t.test("C: the assignee moves the Task, and Taiga shows the status, the assignee and the artifact", async () => {
+    const before = await read(task);
+    const answer = await move(claude, task, "In Progress", "Claude", "c");
+    const after = await read(task);
+    report("C", task, "Claude: To Do -> In Progress", answer, before, after);
+    assert.equal(answer.decision, "ALLOW", JSON.stringify(answer));
+    assert.deepEqual([after.status, after.assigned_to, after.comments.length], [stateId("task", "In Progress"), me.id, before.comments.length + 1]);
+    const artifact = after.comments.find((c) => c.text.includes("Schema: Implementation Blueprint"));
+    assert.equal(artifact?.by, "claude");
+  });
+
+  await t.test("D: another actor comments neither the Task nor the Story; the assignee does", async () => {
+    for (const [card, kind, tool] of [[task, "task", "taiga_task_comment_create"], [story, "story", "taiga_userstory_comment_create"]] as const) {
+      const answer = await unchanged("D", card, kind, `GPT: ${tool}`, () => gpt<Answer>(tool, { id: card.id, comment: "Not mine." }));
+      assert.equal(answer.code, "not-the-assignee");
+      assert.match(answer.detail!, /Only Claude comments on it/);
+      // The same call by the assignee writes: the refusal above is about who calls.
+      const before = await read(card, kind);
+      await ok(claude, tool, { id: card.id, comment: "Mine." });
+      const after = await read(card, kind);
+      report("D (control)", card, `Claude: ${tool}`, {}, before, after);
+      assert.equal(after.comments.length, before.comments.length + 1);
+      assert.ok(after.comments.some((c) => c.text === "Mine." && c.by === "claude"));
+    }
+  });
+
+  await t.test("E: the assignee is not changed by a direct call, not even by who holds the card", async () => {
+    for (const [card, kind, tool] of [[task, "task", "taiga_tasks_update"], [story, "story", "taiga_userstories_update"]] as const) {
+      for (const [call, actor] of [[claude, "Claude"], [gpt, "GPT"]] as const) {
+        const { version } = await ok<Card>(claude, kind === "task" ? "taiga_tasks_get" : "taiga_userstories_get", { id: card.id });
+        const answer = await unchanged("E", card, kind, `${actor}: ${tool} assigned_to`, () => call<Answer>(tool, { id: card.id, version, assigned_to: other.id }));
+        assert.equal(answer.code, "governed-property");
+      }
+    }
+  });
+
+  await t.test("F: a card is born assigned to who the project says creates its type", async () => {
+    for (const [actor, account] of [["gpt", other.id], ["claude", me.id]] as const) {
+      await creator(actor);
+      const born = await newTask(`born to ${actor}`);
+      const now = await read(born);
+      t.diagnostic(`F #${born.ref} | Claude: taiga_tasks_create, creator ${actor} | ok | ${seen(now)}`);
+      assert.deepEqual([now.status, now.assigned_to], [stateId("task", "To Do"), account]);
+    }
+    assert.equal((await read(story, "story")).assigned_to, me.id);
+  });
+
+  await t.test("G: a creation that names the assignee is refused and creates nothing", async () => {
+    const count = async () => [await ok<unknown>(claude, "taiga_tasks_list", { project: project.taiga }), await ok<unknown>(claude, "taiga_userstories_list", { project: project.taiga })];
+    const before = await count();
+    for (const [tool, description] of [["taiga_tasks_create", TASK_DESCRIPTION], ["taiga_userstories_create", ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"].map((name) => `**${name}**\nE2E.`).join("\n\n")]]) {
+      const answer = await claude<Answer>(tool, { project: project.taiga, subject: `E2E ${number} chosen`, description, assigned_to: other.id });
+      t.diagnostic(`G | Claude: ${tool} assigned_to | ${answer.code}: ${answer.detail} | no new card`);
+      assert.equal(answer.code, "governed-property");
+    }
+    assert.deepEqual(await count(), before);
+  });
+
+  await t.test("H: the last Task that closes takes its Story to readiness, never to a final State, by NOMOS itself", async () => {
+    const started = await move(claude, story, "In Progress", "Claude", "h-story", "story");
+    assert.equal(started.decision, "ALLOW", JSON.stringify(started));
+    // The Task of A and C has no Story: it leaves the only active slot first.
+    assert.equal((await move(claude, task, "Cancelled", "Claude", "h-free")).decision, "ALLOW");
+    const children = [await newTask("first child", { user_story: story.id }), await newTask("last child", { user_story: story.id })];
+    const held = await read(story, "story");
+    for (const [index, child] of children.entries()) {
+      let closed: Answer = {};
+      for (const to of ["In Progress", "Validation", "Done"]) {
+        closed = await move(claude, child, to, "Claude", `h-${index}-${to}`);
+        assert.equal(closed.decision, "ALLOW", `#${child.ref} to ${to}: ${JSON.stringify(closed)}`);
+      }
+      const after = await read(story, "story");
+      report("H", story, `Claude: Task #${child.ref} -> Done`, { decision: closed.promotion?.decision ?? "no promotion", reason: closed.promotion && `NOMOS: Story ${closed.promotion.from} -> ${closed.promotion.to}` }, held, after);
+      if (index === 0) {
+        assert.equal(closed.promotion, undefined);
+        assert.deepEqual(after, held);
+      } else {
+        assert.deepEqual([closed.promotion?.to, closed.promotion?.decision], ["Validation", "ALLOW"]);
+        assert.deepEqual([after.status, after.assigned_to, after.comments.length], [stateId("story", "Validation"), me.id, held.comments.length + 1]);
+        assert.notEqual(after.status, stateId("story", "Done"));
+        // Written by the Connector account: no agent moved the Story.
+        assert.ok(after.comments.some((c) => c.by === "nomos" && c.text.includes("In Progress → Validation")), JSON.stringify(after.comments));
+      }
+    }
   });
 });

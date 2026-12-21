@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { ArtifactModel } from "./artifacts.ts";
 
 /** Where an item can go for one actor, and the artifact each destination asks for. */
 export const ItemTransitions = z.object({
   item: z.number(), subject: z.string(), state: z.string(), owner: z.string().nullable(), workflowVersion: z.number(),
   transitions: z.array(z.object({
     to: z.string(), decision: z.enum(["ALLOW", "DENY"]), reason: z.string(),
-    artifact: z.object({ name: z.string(), version: z.string(), sections: z.array(z.string()) }).optional(),
+    artifact: ArtifactModel.pick({ name: true, version: true, sections: true, fieldRules: true }).optional(),
   })),
 });
 export type ItemTransitions = z.infer<typeof ItemTransitions>;

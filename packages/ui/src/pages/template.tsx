@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ProjectTemplate, type StoredTemplate } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
-import { keys, useApi, useTemplate } from "../api/context.ts";
+import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, useTemplate } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
 import { useToast } from "../components/toast.tsx";
-import { Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { Button, Field, Loaded, Panel, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
 const LISTS = {
@@ -24,7 +24,8 @@ export function TemplatePanel() {
         ? <TemplateForm key={stored.revision} stored={stored} onDone={() => setEditing(false)} />
         : (
           <>
-            <p className="muted">Every new project is born with these lists and actors. Its workflow is the default one, chosen in Versions. Changing this never changes a project that exists.</p>
+            <DefaultWorkflowField />
+            <p className="muted">Every new project is born with these lists and actors. Its workflow is the one chosen above. Changing this never changes a project that exists.</p>
             <ul className="chips" aria-label="Actors">
               {stored.template.actors.map((a) => <li key={a.id}>{a.name}</li>)}
             </ul>
@@ -79,11 +80,11 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
             <input aria-label={`Name ${i + 1}`} maxLength={60} value={item.name} onChange={(e) => change(item.id, { name: e.target.value })} />
             <input type="color" aria-label={`Color of ${item.name || i + 1}`} value={item.color} onChange={(e) => change(item.id, { color: e.target.value })} />
             {item.closed !== undefined && <label className="check"><input type="checkbox" checked={item.closed} onChange={(e) => change(item.id, { closed: e.target.checked })} />Closed<span className="sr-only"> {item.name}</span></label>}
-            <Button weight="tertiary" aria-label={`Remove ${item.name || i + 1}`} disabled={items.length === 1} onClick={() => put(items.filter((x) => x.id !== item.id))}>Remove</Button>
+            <DeleteButton label={`Remove ${item.name || i + 1}`} disabled={items.length === 1} onClick={() => put(items.filter((x) => x.id !== item.id))} />
           </li>
         ))}
       </ul>
-      <div className="row"><Button onClick={add}>Add to {LISTS[list].toLowerCase()}</Button></div>
+      <div className="row"><Button onClick={add}>+ {LISTS[list]}</Button></div>
       <fieldset className="fieldset">
         <legend>Account in Taiga of each actor</legend>
         <p className="muted small">An actor with an account becomes a member of every new project. Leave it empty to use the account NOMOS connects with.</p>
@@ -99,5 +100,31 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
         <Button onClick={onDone}>Cancel</Button>
       </div>
     </form>
+  );
+}
+
+/** The published version new projects are born with; none chosen, the one that ships with NOMOS. */
+function DefaultWorkflowField() {
+  const api = useApi();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const chosen = useDefaultWorkflow();
+  const projects = useProjects().data ?? [];
+  const theirs = useReleasedByProject(projects);
+  const choose = useMutation({
+    mutationFn: (value: string) => { const [id, number] = value.split(":"); return value ? api.workflows.setDefault(id, Number(number)) : api.workflows.clearDefault(); },
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: keys.defaultWorkflow });
+      toast("Workflow of new projects saved");
+    },
+    onError: (error) => toast(messageOf(error)),
+  });
+  return (
+    <Field label="Workflow of every new project">{(c) => (
+      <select {...c} value={chosen.data ? `${chosen.data.projectId}:${chosen.data.number}` : ""} onChange={(e) => choose.mutate(e.target.value)}>
+        <option value="">NOMOS default</option>
+        {theirs.map(({ project: p, versions }) => versions.map((v) => <option key={`${p.id}:${v.number}`} value={`${p.id}:${v.number}`}>{p.name} v{v.release}</option>))}
+      </select>
+    )}</Field>
   );
 }

@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { released } from "@nomos/shared";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { NomosApi } from "./nomos-api.ts";
 
@@ -14,6 +15,7 @@ export function useApi(): NomosApi {
 export const keys = {
   system: ["system"],
   template: ["template"],
+  library: ["library"],
   defaultWorkflow: ["default-workflow"],
   agents: ["agents"],
   projects: ["projects"],
@@ -63,14 +65,25 @@ export function useSystem() {
 }
 export function useAgents() {
   const api = useApi();
-  // The first-run guide and Config both read it: the second one mounting must not fetch again.
+  // The first-run guide and the screens both read it: the second one mounting must not fetch again.
   return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list(), staleTime: 30_000 });
 }
 export function useTemplate() {
   const api = useApi();
   return useQuery({ queryKey: keys.template, queryFn: () => api.template.get() });
 }
+export function useLibrary() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.library, queryFn: () => api.library.get() });
+}
 export function useBuild() {
   const api = useApi();
   return useQuery({ queryKey: ["system", "build"], queryFn: () => api.system.build() });
+}
+
+/** The published versions of each of these projects, newest first: empty until they arrive. */
+export function useReleasedByProject<P extends { id: string }>(projects: readonly P[]) {
+  const api = useApi();
+  const versions = useQueries({ queries: projects.map((p) => ({ queryKey: keys.versions(p.id), queryFn: () => api.workflows.versions(p.id) })) });
+  return projects.map((project, i) => ({ project, versions: released(versions[i].data ?? []) }));
 }

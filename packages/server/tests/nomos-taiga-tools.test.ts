@@ -1,3 +1,4 @@
+import { cardText, TASK_SECTIONS as TASK } from "./support/builders.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -9,6 +10,7 @@ function fakeClient() {
   const calls = [];
   return {
     calls,
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       return { ok: true, path, params: params ?? null };
@@ -174,6 +176,7 @@ test("storyless task creation is native Taiga CRUD and still receives UUIDv7 ide
       if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
       throw new Error(`unexpected POST ${path}`);
     },
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       if (path === "/task-custom-attributes") return [{ id: 7, name: "UUID" }];
@@ -190,7 +193,7 @@ test("storyless task creation is native Taiga CRUD and still receives UUIDv7 ide
     },
   };
   const client = await connected(fake);
-  const result = await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "Standalone", description: FULL() } });
+  const result = await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "Standalone", description: cardText() } });
   assert.ok(calls.some(([method, path]) => method === "POST" && path === "/tasks"));
   const body = JSON.parse(result.content[0].text);
   assert.equal(body.identity, "complete");
@@ -202,7 +205,7 @@ test("history read is native and actor-independent", async () => {
   const fake = fakeClient();
   const client = await connected(fake);
   await client.callTool({ name: "taiga_task_history", arguments: { id: 3 } });
-  assert.deepEqual(fake.calls, [["GET", "/history/task/3", undefined]]);
+  assert.deepEqual(fake.calls, [["GET", "/history/task/3", { page: undefined }]]);
   await client.close();
 });
 
@@ -229,9 +232,7 @@ test("a list that fits one page answers the plain rows, a cut one says has_more 
   await client.close();
 });
 
-const TASK = ["Execution Type", "Purpose", "Context", "What to do", "Deliverables", "Acceptance / Evidence", "TDD Strategy", "Do not", "Dependencies", "Documentation", "Execution Notes"];
 const STORY = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"];
-const FULL = (purpose = "Text.", sections = TASK) => sections.map((s) => `**${s}**\n${s === "Execution Type" ? "Implementation" : s === sections.find((x) => x !== "Execution Type") ? purpose : "Text."}`).join("\n\n");
 const writes = (fake) => fake.calls.filter(([method]) => method !== "GET");
 
 test("task descriptions keep their Task refs resolved before Taiga persistence", async () => {
@@ -245,6 +246,7 @@ test("task descriptions keep their Task refs resolved before Taiga persistence",
       if (path === "/task-custom-attributes") return { id: 7, name: "UUID" };
       throw new Error(`unexpected POST ${path}`);
     },
+    async getAll(path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       if (path === "/tasks/by_ref") return { id: 1874, project: 49, ref: params.ref };
@@ -260,9 +262,9 @@ test("task descriptions keep their Task refs resolved before Taiga persistence",
     },
   };
   const client = await connected(fake);
-  await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "New", description: FULL("Do it after Task #874.") } });
+  await client.callTool({ name: "taiga_tasks_create", arguments: { project: 49, subject: "New", description: cardText("Do it after Task #874.") } });
   const create = calls.find(([method, path]) => method === "POST" && path === "/tasks");
-  assert.equal(create[2].description, FULL(`Do it after Task ${existingUuid} (#874).`));
+  assert.equal(create[2].description, cardText(`Do it after Task ${existingUuid} (#874).`));
   await client.close();
 });
 
@@ -271,17 +273,17 @@ test("a Task or Story description that breaks its contract is refused before any
   const client = await connected(fake);
   const call = async (name, args) => client.callTool({ name, arguments: args });
   const text = (r) => r.content[0].text;
-  const none = FULL().replace("**Purpose**\nText.", "**Purpose**\nNone.");
+  const none = cardText().replace("**Purpose**\nText.", "**Purpose**\nNone.");
   const bad = [
     ["taiga_tasks_create", { project: 49, subject: "A" }],
     ["taiga_tasks_create", { project: 49, subject: "A", description: "" }],
-    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL("x", STORY) }],
-    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("**Context**", "Context") }],
-    ["taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("Text.\n\n**Context**", "\n\n**Context**") }],
-    ["taiga_tasks_update", { id: 5, version: 1, description: FULL("x", TASK.slice(1)) }],
-    ["taiga_userstories_create", { project: 49, subject: "S", description: FULL() }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: cardText("x", STORY) }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: cardText().replace("**Context**", "Context") }],
+    ["taiga_tasks_create", { project: 49, subject: "A", description: cardText().replace("Text.\n\n**Context**", "\n\n**Context**") }],
+    ["taiga_tasks_update", { id: 5, version: 1, description: cardText("x", TASK.slice(1)) }],
+    ["taiga_userstories_create", { project: 49, subject: "S", description: cardText() }],
     ["taiga_userstories_create", { project: 49, subject: "S" }],
-    ["taiga_userstories_update", { id: 5, version: 1, description: FULL("x", [...STORY].reverse()) }],
+    ["taiga_userstories_update", { id: 5, version: 1, description: cardText("x", [...STORY].reverse()) }],
   ];
   for (const [name, args] of bad) {
     const reply = await call(name, args);
@@ -289,14 +291,14 @@ test("a Task or Story description that breaks its contract is refused before any
     assert.equal(reply.isError, true, `${name} ${JSON.stringify(args).slice(0, 60)}`);
   }
   assert.deepEqual(fake.calls, []);
-  const refused = await call("taiga_tasks_create", { project: 49, subject: "A", description: FULL().replace("**Context**", "**Context**\n\n**Context**") });
+  const refused = await call("taiga_tasks_create", { project: 49, subject: "A", description: cardText().replace("**Context**", "**Context**\n\n**Context**") });
   assert.match(text(refused), /twice: Context/);
   assert.deepEqual(writes(fake), []);
 
   const ok = await call("taiga_tasks_create", { project: 49, subject: "A", description: none });
   assert.notEqual(ok.isError, true);
   assert.deepEqual(writes(fake).filter(([, path]) => path === "/tasks").length, 1);
-  await call("taiga_userstories_create", { project: 49, subject: "S", description: FULL("Why.", STORY) });
+  await call("taiga_userstories_create", { project: 49, subject: "S", description: cardText("Why.", STORY) });
   assert.equal(writes(fake).filter(([, path]) => path === "/userstories").length, 1);
   await client.close();
 });
@@ -307,7 +309,7 @@ test("an update that does not touch the description is not checked, and a valid 
   await client.callTool({ name: "taiga_tasks_update", arguments: { id: 5, version: 1, subject: "Renamed" } });
   await client.callTool({ name: "taiga_userstories_update", arguments: { id: 6, version: 1, subject: "Renamed" } });
   assert.deepEqual(writes(fake).map(([m, p, b]) => [m, p, Object.keys(b)]), [["PATCH", "/tasks/5", ["subject", "version"]], ["PATCH", "/userstories/6", ["subject", "version"]]]);
-  await client.callTool({ name: "taiga_userstories_update", arguments: { id: 6, version: 1, description: FULL("Why.", STORY) } });
+  await client.callTool({ name: "taiga_userstories_update", arguments: { id: 6, version: 1, description: cardText("Why.", STORY) } });
   assert.equal(writes(fake).length, 3);
   await client.close();
 });
@@ -338,7 +340,6 @@ test("the built shared module carries the description contracts and the bootstra
   const files = await import("../../shared/dist/templates.gen.js");
   assert.deepEqual(shared.descriptionContract("task"), TASK);
   assert.deepEqual(shared.descriptionContract("story"), STORY);
-  for (const name of ["task-description-v1.0.0.md", "task-description-v1.1.0.md", "story-description-v1.0.0.md", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
-  assert.deepEqual(shared.DEFAULT_WORKFLOW.cardSections, TASK);
-  assert.equal(shared.descriptionProblem("task", FULL()), null);
+  for (const name of ["library.json", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
+  assert.equal(shared.descriptionProblem("task", cardText()), null);
 });
