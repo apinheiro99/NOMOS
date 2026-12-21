@@ -85,3 +85,19 @@ test("timeout is failure even if helper exits after SIGTERM with SENT", async ()
   const bin = fake([live()], `trap 'echo "{\\"is_error\\":false,\\"result\\":\\"SENT\\"}"; exit 0' TERM; sleep 30 & wait`);
   await assert.rejects(wakeSession(target, "hi", { claudeBin: bin, helperTimeoutMs: 200, killGraceMs: 1000 }), (e: WakeError) => e.code === "helper_failed");
 });
+
+test("human text stays one argv element: no shell interpolation, no extra flags", async () => {
+  const out = join(dir, "argv");
+  const evil = `$(touch ${join(dir, "pwned")}) ; \`id\` --resume x\n"quoted"`;
+  const bin = fake([live()], `printf '%s' "$2" > ${out}; ${SENT}`);
+  await wakeSession(target, evil, { claudeBin: bin });
+  assert.ok(readFileSync(out, "utf8").includes(evil));
+  assert.throws(() => readFileSync(join(dir, "pwned")));
+  const a = helperArgs(target.socket, evil);
+  assert.equal(a.filter((x) => x === "--resume").length, 0);
+});
+
+test("a helper that dies by signal or cannot start fails closed", async () => {
+  await assert.rejects(wakeSession(target, "hi", { claudeBin: fake([live()], `kill -9 $$`) }), (e: WakeError) => e.code === "helper_failed");
+  await assert.rejects(wakeSession(target, "hi", { claudeBin: join(dir, "missing") }), (e: WakeError) => e.code === "discovery_failed");
+});
