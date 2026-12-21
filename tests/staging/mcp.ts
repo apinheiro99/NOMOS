@@ -74,7 +74,7 @@ async function projectFromTemplate(call: Call, suffix: string, members = ["claud
 async function agents() {
   const calls: Record<string, Call> = {};
   for (const name of ["Claude", "GPT"]) {
-    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name === name)) await api("DELETE", `/agents/${old.id}`);
+    for (const old of (await api<{ id: string; name: string }[]>("GET", "/agents")).filter((a) => a.name.toLowerCase() === name.toLowerCase())) await api("DELETE", `/agents/${old.id}`);
     const { id, token } = await api<{ id: string; token: string }>("POST", "/agents", { name });
     created.push({ id });
     calls[name] = await connect(token);
