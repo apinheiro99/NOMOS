@@ -75,8 +75,8 @@ export interface NomosApi {
   /** The agents that may call MCP, each with its own token. */
   agents: {
     list(): Promise<AgentToken[]>;
-    /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
-    create(name: string, password: string, wakeKind?: WakeKind): Promise<CreatedAgentToken>;
+    /** The only answer that carries the token. Rejects with 409 when the agent already has one. With `join`, the agent also becomes an actor of that project in the same step: all of it is saved or none (412 when the actors changed since they were read). */
+    create(name: string, password: string, wakeKind?: WakeKind, join?: { projectId: string; revision: number }): Promise<CreatedAgentToken>;
     /** Which message the agent is woken with: the one for Claude or the one for GPT. */
     setWakeKind(id: string, wakeKind: WakeKind): Promise<AgentToken>;
     revoke(id: string): Promise<AgentToken>;

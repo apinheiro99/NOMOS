@@ -13,6 +13,14 @@ export function actorOf(actors: readonly Actor[], name: string): Actor | undefin
   return held.length === 1 ? held[0] : actors.find((a) => same(a.name));
 }
 
+/** The one write of the directory: the revision must be the one the person read, and the change is audited. */
+async function store(client: pg.PoolClient, projectId: string, revision: number, directory: Omit<ActorDirectory, "revision">, author: string): Promise<void> {
+  const { rows } = await client.query("UPDATE actor_directories SET directory = $3, revision = revision + 1 WHERE project_id::text = $1 AND revision = $2 RETURNING project_id", [projectId, revision, JSON.stringify(directory)]);
+  if (rows.length === 0) throw revisionConflict(((await client.query("SELECT revision FROM actor_directories WHERE project_id::text = $1", [projectId])).rows[0]?.revision) ?? revision);
+  const active = await client.query("SELECT number FROM workflow_versions WHERE project_id = $1 AND status = 'active'", [rows[0].project_id]);
+  await recordEvent(client, rows[0].project_id, { actor: author, type: "configuration", summary: "Actors changed", workflowVersion: active.rows[0]?.number ?? null, steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
+}
+
 export const createActors = (pool: pg.Pool) => ({
   async get(projectId: string): Promise<ActorDirectory> {
     const { rows } = await pool.query("SELECT revision, directory FROM actor_directories WHERE project_id::text = $1", [projectId]);
@@ -47,12 +55,18 @@ export const createActors = (pool: pg.Pool) => ({
     const ids = new Set(directory.actors.map((a) => a.id));
     if (ids.size !== directory.actors.length) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "Two actors have the same id.");
     if ([...Object.values(directory.defaults), ...Object.values(directory.executionDefaults)].some((id) => id !== null && !ids.has(id))) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", "A default actor is not in the list. Choose another default first.");
-    await inTransaction(pool, async (client) => {
-      const { rows } = await client.query("UPDATE actor_directories SET directory = $3, revision = revision + 1 WHERE project_id::text = $1 AND revision = $2 RETURNING project_id", [projectId, revision, JSON.stringify(directory)]);
-      if (rows.length === 0) throw revisionConflict((await this.get(projectId)).revision);
-      const active = await client.query("SELECT number FROM workflow_versions WHERE project_id = $1 AND status = 'active'", [rows[0].project_id]);
-      await recordEvent(client, rows[0].project_id, { actor: author, type: "configuration", summary: "Actors changed", workflowVersion: active.rows[0]?.number ?? null, steps: [{ name: "Save", outcome: "done", detail: `${directory.actors.length} actors.` }] });
-    });
+    await inTransaction(pool, (client) => store(client, projectId, revision, directory, author));
     return { ...directory, revision: revision + 1 };
+  },
+
+  /** A new actor joins the project inside the transaction of the caller, so that what it comes with (an agent and its token) is saved with it or not at all. The revision is the one the person read. */
+  async join(client: pg.PoolClient, projectId: string, revision: number, actor: Omit<Actor, "id" | "permissions">, author: string): Promise<void> {
+    const { rows } = await client.query("SELECT directory, revision FROM actor_directories WHERE project_id::text = $1 FOR UPDATE", [projectId]);
+    if (rows.length === 0) throw projectNotFound();
+    if (rows[0].revision !== revision) throw revisionConflict(rows[0].revision);
+    const sent = ActorDirectory.omit({ revision: true }).parse(rows[0].directory);
+    if (sent.actors.some((a) => a.account.toLowerCase() === actor.account.toLowerCase())) throw new Problem(422, "invalid-actor-directory", "The actors are not valid", `${actor.account} already takes part in this project.`);
+    const id = (await client.query("SELECT uuidv7() AS id")).rows[0].id as string;
+    await store(client, projectId, revision, { ...sent, actors: [...sent.actors, { ...actor, id, permissions: [] }] }, author);
   },
 });

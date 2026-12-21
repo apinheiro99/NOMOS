@@ -24,6 +24,6 @@ export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: C
   const actors = createActors(pool);
   const workflows = createWorkflows(pool, async (id) => validationContext((await projects.get(id)).capabilities, await projects.liveStatuses(id), await projects.liveStoryStatuses(id), await actors.get(id)));
   const notifications = createNotifications(pool);
-  return { admit: createAdmission(pool, workflows, actors), projects, templates, retention, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications, templates }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
+  return { admit: createAdmission(pool, workflows, actors), projects, templates, retention, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings, actors), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications, templates }), audit: createAudit(pool), system: createSystem(pool, source, settings) };
 }
 export type UseCases = ReturnType<typeof createUseCases>;

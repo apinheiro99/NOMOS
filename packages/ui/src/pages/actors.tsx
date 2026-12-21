@@ -112,7 +112,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
           </div>
         </div>
       </Panel>
-      {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} onAgent={(account) => join("agent", account)} onClose={() => setAdding(false)} />}
+      {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} join={{ projectId: project.id, revision: directory.revision }} onAgent={(account, created) => (created ? void queries.invalidateQueries({ queryKey: keys.actors(project.id) }) : join("agent", account))} onClose={() => setAdding(false)} />}
       {notifying && <NotifierDialog agent={notifying} projectId={project.id} onClose={() => setNotifying(null)} />}
       {removing && (
         <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>

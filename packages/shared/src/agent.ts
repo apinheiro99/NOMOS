@@ -18,7 +18,9 @@ export const AgentLogin = ConnectorLogin.pick({ username: true, password: true }
 export type AgentLogin = z.infer<typeof AgentLogin>;
 
 /** `name` is the Connector account of the agent. With `password` the login is checked and saved together with the token. */
-export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: z.string().min(1).optional(), wakeKind: WakeKind.optional() });
+export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: z.string().min(1).optional(), wakeKind: WakeKind.optional(),
+  /** The project to join in the same step: the agent, its token and its place in the project are saved together or not at all. `revision` is the one of the actors the person read. */
+  join: z.object({ projectId: z.string().min(1), revision: z.number().int().min(1) }).optional() });
 
 export const AgentWakeKind = z.object({ wakeKind: WakeKind });
 

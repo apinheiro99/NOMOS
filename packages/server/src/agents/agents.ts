@@ -7,6 +7,7 @@ import { Problem, parseInput } from "../problem.js";
 import type { ProjectSource } from "../projects/projects.js";
 import { seal } from "../secrets.js";
 import { refusal } from "../system/refusal.js";
+import type { createActors } from "../actors/actors.js";
 import type { AgentLogins } from "./logins.js";
 
 // The token has 256 random bits, so a plain digest is enough: nobody can guess it back, unlike a password.
@@ -15,7 +16,7 @@ const read = (row: { id: string; name: string; created_at: Date; account?: strin
 const SELECT = "SELECT t.id, t.name, t.created_at, t.wake_kind, CASE WHEN l.agent_id IS NOT NULL THEN t.name END AS account, (SELECT n.created_at FROM notifier_tokens n WHERE n.agent_id = t.id) AS notifier_created_at, (SELECT max(w.woke_at) FROM wake_log w WHERE w.agent = t.name) AS last_wake FROM agent_tokens t LEFT JOIN agent_logins l ON l.agent_id = t.id";
 
 /** The MCP token of each agent: it says who is calling. What the agent may do is in the actors of each project. */
-export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: ProjectSource, settings: ConnectorSettings) => {
+export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: ProjectSource, settings: ConnectorSettings, actors: ReturnType<typeof createActors>) => {
   const one = async (id: string): Promise<AgentToken> => {
     const { rows } = await pool.query(`${SELECT} WHERE t.id::text = $1`, [id]);
     if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
@@ -33,8 +34,8 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
     },
 
     /** The token and, with a password, the login: both or nothing. A login the Connector refuses creates nothing. */
-    async create(input: unknown): Promise<CreatedAgentToken> {
-      const { name, password, wakeKind = "claude" } = parseInput(NewAgentToken, input, "agent");
+    async create(input: unknown, author = "UI"): Promise<CreatedAgentToken> {
+      const { name, password, wakeKind = "claude", join } = parseInput(NewAgentToken, input, "agent");
       const taken = () => new Problem(409, "agent-exists", "This agent has a token", `${name} already has a token. Revoke it first to create another.`);
       if ((await pool.query("SELECT 1 FROM agent_tokens WHERE lower(name) = lower($1)", [name])).rowCount) throw taken();
       if (password !== undefined) await accepted(name, password);
@@ -43,6 +44,7 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
         const { rows } = await client.query("INSERT INTO agent_tokens (name, digest, wake_kind) VALUES ($1, $2, $3) ON CONFLICT (lower(name)) DO NOTHING RETURNING id, name, created_at, wake_kind", [name, digestOf(token), wakeKind]);
         if (rows.length === 0) throw taken();
         if (password !== undefined) await logins.save(rows[0].id, seal(password, rows[0].id), client);
+        if (join) await actors.join(client, join.projectId, join.revision, { name, kind: "agent", account: name }, author); // the same transaction: a refusal here leaves no agent and no token
         return read(rows[0]);
       });
       return { ...created, account: password === undefined ? null : created.name, token };

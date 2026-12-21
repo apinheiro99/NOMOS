@@ -117,3 +117,33 @@ test("a notifier token is shown once, replaces the previous one, reads only /not
     server.close(); server.closeAllConnections();
   }
 }));
+
+test("an agent made for a project is created and joined in one step: a refusal in between leaves no agent, no token and no actor", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const { rows } = await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ('Atlas', 'k') RETURNING id");
+  const project = rows[0].id as string;
+  const person = { id: "0192f1a0-0000-7000-8000-0000000000aa", name: "Ana", kind: "person", account: "Ana", permissions: [] };
+  await pool.query("INSERT INTO actor_directories (project_id, directory) VALUES ($1, $2)", [project, JSON.stringify({ actors: [person], defaults: { story: null, task: null, issue: null, epic: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null } })]);
+  const counts = async () => ({ agents: (await pool.query("SELECT count(*)::int AS n FROM agent_tokens")).rows[0].n, actors: (await use.actors.get(project)).actors.length });
+
+  // The directory changed after the person read it: the actor is refused after the agent was inserted, and nothing stays.
+  await assert.rejects(use.agents.create({ name: "Claude", join: { projectId: project, revision: 7 } }), { status: 412 });
+  assert.deepEqual(await counts(), { agents: 0, actors: 1 });
+  // The account is already in the project.
+  await assert.rejects(use.agents.create({ name: "ana", join: { projectId: project, revision: 1 } }), { status: 422 });
+  assert.deepEqual(await counts(), { agents: 0, actors: 1 });
+  // An unknown project.
+  await assert.rejects(use.agents.create({ name: "Claude", join: { projectId: "0192f1a0-0000-7000-8000-0000000000bb", revision: 1 } }), { status: 404 });
+  assert.deepEqual(await counts(), { agents: 0, actors: 1 });
+
+  const made = await use.agents.create({ name: "Claude", join: { projectId: project, revision: 1 } });
+  assert.ok(made.token);
+  const directory = await use.actors.get(project);
+  assert.equal(directory.revision, 2);
+  assert.deepEqual(directory.actors.filter((a) => a.kind === "agent").map((a) => [a.name, a.account, a.permissions]), [["Claude", "Claude", []]]);
+  assert.equal((await counts()).agents, 1);
+  // Reading the same revision again is a conflict: nothing more is created.
+  await assert.rejects(use.agents.create({ name: "GPT", join: { projectId: project, revision: 1 } }), { status: 412 });
+  assert.equal((await counts()).agents, 1);
+}));

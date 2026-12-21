@@ -267,12 +267,13 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     },
     agents: {
       list: () => answer(() => agents),
-      create: (input, password, wakeKind = "claude") => answer(() => {
+      create: (input, password, wakeKind = "claude", join) => answer(() => {
         const name = NewAgentToken.parse({ name: input }).name;
         const agent = { id: newId(), name, createdAt: now(), account: name, wakeKind };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
+        if (join) { const p = find(join.projectId); checkRevision(p.directory.revision, join.revision); p.directory = { ...p.directory, actors: [...p.directory.actors, { id: newId(), name, kind: "agent", account: name, permissions: [] }], revision: join.revision + 1 }; record(p, { type: "configuration", summary: "Actors changed", steps: [{ name: "Save", outcome: "done", detail: `${p.directory.actors.length} actors.` }] }); }
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
       }),

@@ -126,6 +126,21 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await rejectsWith(404, () => api.agents.createNotifier("00000000-0000-7000-8000-000000000000"));
   });
 
+  test(`${name}: an agent made for a project joins it in the same step, or nothing is created`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const { id } = await project(api, "blank");
+    const before = await api.actors.get(id);
+    await rejectsWith(412, () => api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: before.revision + 5 }));
+    assert.deepEqual(await api.agents.list(), []);
+    assert.equal((await api.actors.get(id)).actors.length, before.actors.length);
+    await api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: before.revision });
+    const after = await api.actors.get(id);
+    assert.equal(after.actors.length, before.actors.length + 1);
+    assert.equal(after.revision, before.revision + 1);
+    assert.equal((await api.agents.list()).length, 1);
+  });
+
   test(`${name}: the message an agent is woken with is chosen when it is made and can be changed`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });

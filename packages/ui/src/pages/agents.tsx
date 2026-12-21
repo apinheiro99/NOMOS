@@ -93,14 +93,16 @@ type NewActorProps = {
   /** Given, the person chooses between Person and Agent, and a person is added with this. */
   onPerson?: (account: string) => void;
   /** The agent exists and its login was accepted. */
-  onAgent?: (account: string) => void;
+  onAgent?: (account: string, created: boolean) => void;
+  /** The project the new actor joins. A new agent is then created and joined in one request: all of it or nothing. */
+  join?: { projectId: string; revision: number };
   /** Accounts that already take part. */
   taken?: readonly string[];
   onClose: () => void;
 };
 
 /** One window for a new actor: who it is, its Taiga account and, for an agent, its token. */
-export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewActorProps) {
+export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }: NewActorProps) {
   const api = useApi();
   const queries = useQueryClient();
   const agents = useAgents().data ?? [];
@@ -115,9 +117,9 @@ export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewAc
   const create = useMutation({
     mutationFn: async () => {
       // One request: a refused login leaves nothing behind.
-      return api.agents.create(account, login.password, wakeKind);
+      return api.agents.create(account, login.password, wakeKind, join);
     },
-    onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name); },
+    onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name, true); },
   });
   const error = {
     account: !NewAgentToken.safeParse({ name: account }).success ? "Enter the Taiga account" : taken.some(same) ? "This account already takes part" : undefined,
@@ -128,7 +130,7 @@ export function NewActorDialog({ onPerson, onAgent, taken = [], onClose }: NewAc
     setSubmitted(true);
     if (error.account || error.password) return;
     if (kind === "person") { onPerson!(account); onClose(); }
-    else if (existing) { onAgent?.(existing.name); onClose(); }
+    else if (existing) { onAgent?.(existing.name, false); onClose(); }
     else create.mutate();
   };
   if (create.data) return (
