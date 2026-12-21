@@ -1,0 +1,133 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { WAKE_VARIABLES, type AgentToken, type NotificationSettings } from "@nomos/shared";
+import { useEffect, useRef, useState } from "react";
+import { keys, useApi } from "../api/context.ts";
+import { SaveState } from "../components/save-status.tsx";
+import { Badge, Button, EmptyState, ErrorState, Field, LinkButton, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
+import type { SaveStatus } from "../workflow/draft-saver.ts";
+import { CopyField } from "./agents.tsx";
+
+/** Typing saves by itself this long after the last key. */
+const AUTOSAVE_MS = 500;
+
+export function Notifications() {
+  const api = useApi();
+  const settings = useQuery({ queryKey: [...keys.notifications, "settings"], queryFn: () => api.notifications.settings() });
+  return (
+    <>
+      <Loaded query={settings}>{(saved) => <Messages saved={saved} />}</Loaded>
+      <Tokens />
+      <Wakes />
+    </>
+  );
+}
+
+function Messages({ saved }: { saved: NotificationSettings }) {
+  const api = useApi();
+  const [text, setText] = useState(saved);
+  const [status, setStatus] = useState<SaveStatus>("saved");
+  const [error, setError] = useState<string>();
+  const last = useRef<"claudeText" | "gptText">("claudeText");
+  const boxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const save = useMutation({
+    mutationFn: (next: NotificationSettings) => api.notifications.saveSettings(next),
+    onSuccess: () => { setStatus("saved"); setError(undefined); },
+    onError: (e) => { setStatus("conflict"); setError(messageOf(e)); },
+  });
+  const edit = (field: "claudeText" | "gptText", value: string) => { setText((t) => ({ ...t, [field]: value })); setStatus("saving"); };
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const timer = setTimeout(() => save.mutate(text), AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+  const insert = (variable: string) => {
+    const box = boxes.current[last.current];
+    const at = box?.selectionStart ?? text[last.current].length;
+    const end = box?.selectionEnd ?? at;
+    edit(last.current, text[last.current].slice(0, at) + variable + text[last.current].slice(end));
+    requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + variable.length, at + variable.length); });
+  };
+  return (
+    <Panel title="Wake messages" actions={<SaveState status={status} />}>
+      <div className="two">
+        {(["claudeText", "gptText"] as const).map((field) => (
+          <Field key={field} label={field === "claudeText" ? "Message to Claude" : "Message to GPT"}>{(c) => (
+            <textarea {...c} ref={(el) => { boxes.current[field] = el; }} rows={4} value={text[field]} onFocus={() => { last.current = field; }} onChange={(e) => edit(field, e.target.value)} />
+          )}</Field>
+        ))}
+      </div>
+      {error && <p role="alert" className="error">{error}</p>}
+      <p className="muted small">Click a field below to add it to the message you are editing. Saved as you type.</p>
+      <div className="vars" role="group" aria-label="Variables">
+        {Object.entries(WAKE_VARIABLES).map(([variable, meaning]) => <Button key={variable} weight="secondary" title={meaning} onClick={() => insert(variable)}><code>{variable}</code></Button>)}
+      </div>
+    </Panel>
+  );
+}
+
+function Tokens() {
+  const api = useApi();
+  const queries = useQueryClient();
+  const agents = useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
+  const [shown, setShown] = useState<{ agent: string; token: string }>();
+  const refresh = () => queries.invalidateQueries({ queryKey: keys.agents });
+  const create = useMutation({ mutationFn: (agent: AgentToken) => api.agents.createNotifier(agent.id).then((c) => ({ agent: agent.name, token: c.token })), onSuccess: (made) => { setShown(made); void refresh(); } });
+  const revoke = useMutation({ mutationFn: (agent: AgentToken) => api.agents.revokeNotifier(agent.id), onSuccess: () => { setShown(undefined); void refresh(); } });
+  return (
+    <Panel title="Notifier tokens" actions={<><span className="muted small">One per agent. It only lists what is waiting and cannot move work.</span><LinkButton href="/chrome-extension.zip">Download Chrome extension</LinkButton></>}>
+      <Loaded query={agents}>{(list) => list.length === 0 ? (
+        <EmptyState title="No agents yet">Add an agent on the Actors page, then make its token here.</EmptyState>
+      ) : (
+        <div className="rows" role="table" aria-label="Notifier tokens">
+          <div className="h" role="row"><span role="columnheader">Agent</span><span role="columnheader">Created</span><span role="columnheader">Last wake</span><span role="columnheader"><span className="sr-only">Actions</span></span></div>
+          {list.map((a) => (
+            <div key={a.id} role="row">
+              <strong role="cell">{a.name}</strong>
+              <span role="cell" className={a.notifierCreatedAt ? "" : "muted"}>{a.notifierCreatedAt ? <When at={a.notifierCreatedAt} /> : "No token"}</span>
+              <span role="cell" className="muted">{a.lastWake ? <When at={a.lastWake} /> : "never"}</span>
+              <span role="cell" className="row">
+                <Button weight={a.notifierCreatedAt ? "secondary" : "primary"} disabled={create.isPending} onClick={() => create.mutate(a)}>{a.notifierCreatedAt ? "Generate new" : "Generate token"}</Button>
+                {a.notifierCreatedAt && <Button weight="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(a)}>Revoke</Button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}</Loaded>
+      {(create.isError || revoke.isError) && <p role="alert" className="error">{messageOf(create.error ?? revoke.error)}</p>}
+      {shown && (
+        <div className="shown">
+          <p className="small warn">Token of {shown.agent}. Shown once: paste it in the extension or the runner now. NOMOS keeps only a fingerprint.</p>
+          <CopyField label="Notifier token" value={shown.token} />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+const RESULT = { sent: ["ok", "Sent"], failed: ["bad", "Failed"] } as const;
+
+function Wakes() {
+  const api = useApi();
+  const wakes = useQuery({ queryKey: [...keys.notifications, "wakes"], queryFn: () => api.notifications.wakes(), refetchInterval: 15_000 });
+  return (
+    <Panel title="Wake log" actions={<span className="muted small">Ids and times only, never the message text</span>}>
+      {wakes.isError ? <ErrorState error={wakes.error} retry={() => void wakes.refetch()} /> : (
+        <Loaded query={wakes}>{(list) => list.length === 0 ? (
+          <EmptyState title="No wakes yet">A wake appears here when a client says it woke an agent.</EmptyState>
+        ) : (
+          <div className="rows log" role="table" aria-label="Wake log">
+            <div className="h" role="row"><span role="columnheader">When</span><span role="columnheader">Project</span><span role="columnheader">Agent</span><span role="columnheader">Card</span><span role="columnheader">Moved</span><span role="columnheader">Result</span></div>
+            {list.map((w) => (
+              <div key={w.id} role="row">
+                <span role="cell"><When at={w.at} /></span><span role="cell">{w.projectName ?? "Unknown"}</span><span role="cell">{w.agent}</span><span role="cell">#{w.itemRef}</span>
+                <span role="cell">{w.fromState && w.toState ? `${w.fromState} → ${w.toState}` : "Assigned work"}</span>
+                <span role="cell"><Badge tone={RESULT[w.result][0]}>{RESULT[w.result][1]}</Badge></span>
+              </div>
+            ))}
+          </div>
+        )}</Loaded>
+      )}
+    </Panel>
+  );
+}

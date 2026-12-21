@@ -175,6 +175,7 @@ export function NotifierDialog({ agent, projectId, onClose }: { agent: AgentToke
             <CopyField label="Project id" value={projectId} />
           </>
         ) : <p>Wake clients read the notifications of {agent.name} with this token. It cannot call MCP. Creating a token replaces the previous one; revoking stops the clients at once.</p>}
+        <p><a className="button secondary" href="/chrome-extension.zip" download>Download Chrome extension</a></p>
         {(create.isError || revoke.isError) && <p role="alert">{messageOf(create.error ?? revoke.error)}</p>}
         <footer>
           <Button onClick={() => revoke.mutate()} disabled={busy}>Revoke notifier token</Button>
@@ -186,7 +187,7 @@ export function NotifierDialog({ agent, projectId, onClose }: { agent: AgentToke
 }
 
 /** execCommand, because NOMOS may be opened over http, where navigator.clipboard does not exist. */
-function CopyField({ label, value, now = false }: { label: string; value: string; now?: boolean }) {
+export function CopyField({ label, value, now = false }: { label: string; value: string; now?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState<boolean>();
   const copy = () => {

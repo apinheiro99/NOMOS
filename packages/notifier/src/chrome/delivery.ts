@@ -21,7 +21,7 @@ export type State = {
 export type Delivery = {
   load: () => Promise<State>;
   save: (changes: State) => Promise<void>;
-  inbox: Pick<Inbox, "pending">;
+  inbox: Pick<Inbox, "pending"> & Partial<Pick<Inbox, "wake">>;
   tab: (tabId: number) => Promise<Tab>;
   /** Runs sendTrigger inside the tab. */
   run: (tabId: number, text: string) => Promise<SendResult>;
@@ -38,7 +38,7 @@ export async function poll({ load, save, inbox, tab, run, now = Date.now }: Deli
   let status = "ON: nothing to send";
   await createDispatcher<TabRoute>({
     // One wake per project and round: the woken GPT drains the whole inbox.
-    inbox: { pending: async (projectId) => (await inbox.pending(projectId)).slice(0, 1) },
+    inbox: { pending: async (projectId) => (await inbox.pending(projectId)).slice(0, 1), wake: inbox.wake },
     projects: routes.projects,
     route: (n) => routes.get(n.projectId),
     lastWake,

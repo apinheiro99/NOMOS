@@ -1,6 +1,7 @@
 import { createInbox } from "../inbox.ts";
 import { poll, type State } from "./delivery.ts";
 import { sendTrigger } from "./inject.ts";
+import { iconImages } from "./icon.ts";
 import { pageMark } from "./mark.ts";
 import { createTabRoutes } from "./routes.ts";
 
@@ -23,6 +24,7 @@ const tick = () => serial(async () => {
   const { enabled, routes } = await load();
   for (const [, route] of routes ?? []) await mark(route.tabId, enabled === true); // again after a page reload
   const { baseUrl, token } = (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
+  void chrome.action.setIcon({ imageData: iconImages(enabled === true && !!baseUrl && !!token) }).catch(() => {});
   if (!baseUrl || !token) return save({ status: "not configured" });
   await poll({
     load, save,
@@ -57,6 +59,11 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     void chrome.tabs.query({ active: true, currentWindow: true })
       .then(async ([tab]) => { await changeRoutes((routes) => { if (tab) routes.register(projectId, tab); }); await tick(); })
       .then(() => reply("registered"), (e: Error) => reply(e.message));
+    return true;
+  }
+  if (type === "unregister" && projectId) {
+    void changeRoutes((routes) => { routes.stopped(projectId); })
+      .then(() => reply("stopped"), (e: Error) => reply(e.message));
     return true;
   }
   if (type === "apply") {

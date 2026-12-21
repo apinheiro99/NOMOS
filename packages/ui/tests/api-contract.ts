@@ -26,6 +26,17 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
   });
 
+  test(`${name}: the wake texts are global, a variable that does not exist is refused, and no wake is logged until a client reports one`, options, async () => {
+    const api = await create();
+    const before = await api.notifications.settings();
+    await rejectsWith(422, () => api.notifications.saveSettings({ claudeText: "Hi {nobody}", gptText: "ok" }));
+    assert.deepEqual(await api.notifications.settings(), before);
+    const saved = await api.notifications.saveSettings({ claudeText: "{card} moved from {from} to {to}", gptText: "{project}: {title} by {by}" });
+    assert.deepEqual(await api.notifications.settings(), saved);
+    assert.deepEqual(await api.notifications.wakes(), []);
+    await api.notifications.saveSettings(before);
+  });
+
   test(`${name}: a stale save loses with 412 and changes nothing`, options, async () => {
     const api = await create();
     const { id } = await project(api, "blank");

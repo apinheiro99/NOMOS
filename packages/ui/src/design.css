@@ -265,3 +265,16 @@ h1 .of { margin-left: var(--s-3); padding-left: var(--s-3); border-left: 1px sol
 .anchor { display: contents; }
 .users-popover { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); font-size: var(--text-s); text-align: left; overflow-wrap: anywhere; }
 .users-popover ul { min-height: 0; overflow-y: auto; }
+
+/* Notifications: the two wake messages side by side, rows of tokens and wakes, and the variables that can be clicked in. */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+.two textarea { width: 100%; min-height: 96px; resize: vertical; }
+.rows { display: grid; }
+.rows > div { display: grid; grid-template-columns: 1.1fr 1fr 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-3) 0; border-top: 1px solid var(--c-border); }
+.rows.log > div { grid-template-columns: 110px 1fr 1fr 70px 1.6fr 1fr; }
+.rows > .h { color: var(--c-muted); font-size: var(--text-s); font-weight: 600; border-top: 0; padding-top: 0; }
+.rows .row { display: flex; gap: var(--s-2); }
+.vars { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+.vars .button { min-height: 0; padding: 2px 8px; border-color: var(--c-border); font-weight: 400; }
+.shown { margin-top: var(--s-3); padding: var(--s-3); border: 1px solid var(--c-warn); border-radius: var(--radius-s); }
+@media (max-width: 800px) { .two { grid-template-columns: 1fr; } }

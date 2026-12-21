@@ -13,7 +13,7 @@ const HUMAN = "Human";
 /** A delete may say what takes the place of what goes. No body: nothing does. */
 const replacementOf = async (req: IncomingMessage) => (req.headers["content-length"] || req.headers["transfer-encoding"] ? (await readBody(req)).replacement : undefined);
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -103,6 +103,10 @@ const ROUTES: Route[] = [
     const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
+  // The wake texts and the wakes that clients reported. Global: they belong to NOMOS, not to a project.
+  ["GET", /^\/notification-settings$/, 200, (use) => use.notifications.settings()],
+  ["PUT", /^\/notification-settings$/, 200, async (use, { req }) => use.notifications.saveSettings(await readBody(req))],
+  ["GET", /^\/wakes$/, 200, (use) => use.notifications.wakes()],
   // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
   ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id, type: itemType(new URL(req.url!, "http://localhost").searchParams.get("type")) })],
   ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {

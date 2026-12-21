@@ -11,8 +11,8 @@ import type { AgentLogins } from "./logins.js";
 
 // The token has 256 random bits, so a plain digest is enough: nobody can guess it back, unlike a password.
 const digestOf = (token: string) => createHash("sha256").update(token).digest();
-const read = (row: { id: string; name: string; created_at: Date; account?: string | null }): AgentToken => ({ id: row.id, name: row.name, createdAt: row.created_at.toISOString(), account: row.account ?? null });
-const SELECT = "SELECT t.id, t.name, t.created_at, CASE WHEN l.agent_id IS NOT NULL THEN t.name END AS account FROM agent_tokens t LEFT JOIN agent_logins l ON l.agent_id = t.id";
+const read = (row: { id: string; name: string; created_at: Date; account?: string | null; notifier_created_at?: Date | null; last_wake?: Date | null }): AgentToken => ({ id: row.id, name: row.name, createdAt: row.created_at.toISOString(), account: row.account ?? null, notifierCreatedAt: row.notifier_created_at?.toISOString() ?? null, lastWake: row.last_wake?.toISOString() ?? null });
+const SELECT = "SELECT t.id, t.name, t.created_at, CASE WHEN l.agent_id IS NOT NULL THEN t.name END AS account, (SELECT n.created_at FROM notifier_tokens n WHERE n.agent_id = t.id) AS notifier_created_at, (SELECT max(w.woke_at) FROM wake_log w WHERE w.agent = t.name) AS last_wake FROM agent_tokens t LEFT JOIN agent_logins l ON l.agent_id = t.id";
 
 /** The MCP token of each agent: it says who is calling. What the agent may do is in the actors of each project. */
 export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: ProjectSource, settings: ConnectorSettings) => {

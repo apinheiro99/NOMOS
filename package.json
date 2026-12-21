@@ -11,7 +11,9 @@
   "files": [
     "packages/*/dist/**",
     "packages/server/migrations/**",
-    "packages/*/package.json"
+    "packages/*/package.json",
+    "packages/notifier/manifest.json",
+    "packages/notifier/popup.html"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

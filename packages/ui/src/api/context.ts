@@ -18,6 +18,7 @@ export const keys = {
   library: ["library"],
   defaultWorkflow: ["default-workflow"],
   agents: ["agents"],
+  notifications: ["notifications"],
   projects: ["projects"],
   available: ["projects", "available"],
   versions: (projectId: string) => ["workflows", projectId],

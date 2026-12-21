@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NotificationSettings, Project, Wake, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -43,6 +43,11 @@ export function createHttpApi(origin = ""): NomosApi {
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
       setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
       remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),
+    },
+    notifications: {
+      settings: () => call(NotificationSettings, "/notification-settings"),
+      saveSettings: (body) => call(NotificationSettings, "/notification-settings", { method: "PUT", body }),
+      wakes: () => call(z.array(Wake), "/wakes"),
     },
     usage: { list: () => call(z.array(TemplateUse), "/template-usage") },
     retention: {

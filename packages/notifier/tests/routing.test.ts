@@ -136,3 +136,56 @@ test("assigned work found live wakes once and never re-wakes, also right after i
   clock = 1_000_000;
   assert.equal((await dispatcher.tick()).woken, 0);
 });
+
+test("one project per tab: registering another project on the same tab moves the tab, and stopping a project drops only its route", () => {
+  const routes = createTabRoutes();
+  routes.register("A", { id: 1, windowId: 10, url: "https://chatgpt.com/c/aaa" });
+  routes.register("B", { id: 2, windowId: 10, url: "https://chatgpt.com/c/bbb" });
+  routes.register("B", { id: 1, windowId: 10, url: "https://chatgpt.com/c/aaa" });
+  assert.equal(routes.get("A"), undefined);
+  assert.equal(routes.get("B")?.tabId, 1);
+  routes.register("A", { id: 3, windowId: 10, url: "https://chatgpt.com/c/ccc" });
+  assert.deepEqual(routes.stopped("A"), ["A"]);
+  assert.deepEqual(routes.projects(), ["B"]);
+  assert.deepEqual(routes.stopped("nothing"), []);
+});
+
+test("the inbox client lists projects with a GET and the notifier token only", async () => {
+  const calls: { url: string; method?: string; auth: string }[] = [];
+  const fetcher = (async (url: URL, init: RequestInit) => { calls.push({ url: String(url), method: init.method, auth: (init.headers as Record<string, string>).authorization }); return new Response(JSON.stringify([{ id: "p1", name: "NOMOS" }]), { status: 200 }); }) as typeof fetch;
+  assert.deepEqual(await createInbox({ baseUrl: "http://nomos.invalid", token: "t0k", fetcher }).projects(), [{ id: "p1", name: "NOMOS" }]);
+  assert.deepEqual(calls, [{ url: "http://nomos.invalid/notifications/projects", method: undefined, auth: "Bearer t0k" }]);
+});
+
+test("the wake sends the text the server rendered, unchanged, and reports a sent wake once; a failure is reported once and a wait never", async () => {
+  const reported: string[] = [];
+  const pointerWithText = { ...pointer("0192f1a0-0000-7000-8000-000000000009", "A", "claude", 5), renderedText: "#5 of Atlas moved from Request to In Progress" };
+  const sent: string[] = [];
+  let mode: "ok" | "fail" | "wait" = "fail";
+  const dispatcher = createDispatcher<string>({
+    inbox: { pending: async () => [pointerWithText], wake: async (id, result) => void reported.push(`${id}:${result}`) },
+    projects: () => ["A"], route: () => "endpoint", renotifyMs: 0,
+    send: async (_endpoint, text) => { if (mode === "fail") throw new Error("not sent: no_composer"); if (mode === "wait") throw new Error("waiting: cooldown"); sent.push(text); },
+  });
+  await dispatcher.tick();
+  await dispatcher.tick();
+  mode = "wait";
+  await dispatcher.tick();
+  mode = "ok";
+  await dispatcher.tick();
+  assert.deepEqual(sent, ["#5 of Atlas moved from Request to In Progress"]);
+  assert.deepEqual(reported, ["0192f1a0-0000-7000-8000-000000000009:failed", "0192f1a0-0000-7000-8000-000000000009:sent"]);
+});
+
+test("the inbox client reports a wake with one POST: the pointer in the path, a fresh attempt id and a result, and nothing else", async () => {
+  const calls: { url: string; method?: string; body: Record<string, string> }[] = [];
+  const fetcher = (async (url: URL, init: RequestInit) => { calls.push({ url: String(url), method: init.method, body: JSON.parse(String(init.body)) }); return new Response(null, { status: 204 }); }) as typeof fetch;
+  const inbox = createInbox({ baseUrl: "http://nomos.invalid", token: "t0k", fetcher });
+  await inbox.wake("0192f1a0-0000-7000-8000-000000000009", "sent");
+  await inbox.wake("assigned:5:9", "sent"); // work found live has no pointer: nothing is sent
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url, "http://nomos.invalid/notifications/0192f1a0-0000-7000-8000-000000000009/wakes");
+  assert.equal(calls[0]!.method, "POST");
+  assert.deepEqual(Object.keys(calls[0]!.body).sort(), ["attemptId", "result"]);
+  await assert.doesNotReject(createInbox({ baseUrl: "http://nomos.invalid", token: "t", fetcher: (async () => { throw new Error("down"); }) as typeof fetch }).wake("0192f1a0-0000-7000-8000-000000000009", "failed"));
+});

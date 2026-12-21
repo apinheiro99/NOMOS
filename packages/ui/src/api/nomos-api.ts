@@ -1,6 +1,6 @@
 import type {
   ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, TemplateDraft, TemplateLibrary, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
-  StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
+  NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
@@ -8,6 +8,14 @@ export type Replacement = { id: string; version: string };
 
 export interface NomosApi {
   usage: { list(): Promise<TemplateUse[]> };
+  /** What an agent is woken with, and the wakes that clients reported. The texts are the same for every project. */
+  notifications: {
+    settings(): Promise<NotificationSettings>;
+    /** Rejects with 422 when a text uses a variable that does not exist. */
+    saveSettings(settings: NotificationSettings): Promise<NotificationSettings>;
+    /** Newest first. */
+    wakes(): Promise<Wake[]>;
+  };
   /** What was deleted and can still come back. */
   retention: {
     get(): Promise<Retention>;

@@ -26,10 +26,13 @@ export function createTabRoutes(saved: (readonly [string, TabRoute])[] = []) {
     register: (projectId: string, tab: Tab): TabRoute | undefined => {
       const conversationPath = pathOf(tab.url);
       if (tab.id === undefined || conversationPath === undefined) throw new Error("open a https://chatgpt.com conversation first");
+      // One project per tab: the tab serves the project it was last registered for.
+      table.invalidate((r) => r.tabId === tab.id);
       return table.register(projectId, { tabId: tab.id, windowId: tab.windowId, conversationPath });
     },
     get: table.get,
     /** The tab closed: only its routes go. */
+    stopped: (projectId: string) => table.invalidate((_r, key) => key === projectId),
     closed: (tabId: number) => table.invalidate((r) => r.tabId === tabId),
     /** The tab went to another conversation: only that route goes. A new chat that got its id is kept. */
     navigated: (tabId: number, url: string | undefined) => {

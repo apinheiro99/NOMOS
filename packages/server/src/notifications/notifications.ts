@@ -1,16 +1,79 @@
 import type pg from "pg";
-import type { Notification } from "@nomos/shared";
+import { NotificationSettings, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
+import { Problem, parseInput } from "../problem.js";
 
 const LIMIT = 100;
-const read = (row: { id: string; project_id: string; event_type: "transition"; item_kind: "task" | "story"; item_ref: number; from_actor: string; to_actor: string; created_at: Date }): Notification => ({
+type Row = { id: string; project_id: string; event_type: "transition"; item_kind: "task" | "story"; item_ref: number; from_actor: string; to_actor: string; created_at: Date;
+  project_name: string | null; item_title: string | null; from_state: string | null; to_state: string | null; moved_by: string | null };
+const read = (row: Row): Notification => ({
   id: row.id, projectId: row.project_id, eventType: row.event_type, itemKind: row.item_kind, itemRef: row.item_ref, fromActor: row.from_actor, toActor: row.to_actor, createdAt: row.created_at.toISOString(),
+  projectName: row.project_name, itemTitle: row.item_title, fromState: row.from_state, toState: row.to_state, movedBy: row.moved_by,
 });
+
+/** What the wake says for work that is only assigned, found live: no move is known, so the text does not claim one. */
+const ASSIGNED_TEXT = "NOMOS: {card} of project {project} is assigned to you. Read your notifications in NOMOS before acting, and mark them read.";
+const UNKNOWN = "an earlier state";
+
+/** The six variables replaced, nothing else: the text is never run, only copied. */
+export function renderWake(template: string, n: Pick<Notification, "projectName" | "itemTitle" | "fromState" | "toState" | "movedBy" | "itemRef">): string {
+  const values: Record<string, string> = { "{project}": n.projectName ?? "this project", "{card}": `#${n.itemRef}`, "{title}": n.itemTitle ?? `#${n.itemRef}`, "{from}": n.fromState ?? UNKNOWN, "{to}": n.toState ?? UNKNOWN, "{by}": n.movedBy ?? "someone" };
+  return template.replace(/\{[a-z]+\}/g, (variable) => values[variable] ?? variable);
+}
+
+/** An agent named like ChatGPT reads the GPT text; every other agent reads the Claude text. */
+const forGpt = (agent: string) => /gpt/i.test(agent);
 
 /** The inbox. Only NOMOS writes it, after the workflow event is settled; an actor only ever sees its own. */
 export const createNotifications = (pool: pg.Pool) => ({
   /** One pointer to a Task or Story that moved. Written in the transaction that records the move as done. */
-  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemKind, itemRef, fromActor, toActor }: { itemKind: "task" | "story"; itemRef: number; fromActor: string; toActor: string }): Promise<void> {
-    await db.query("INSERT INTO notifications (project_id, event_type, item_kind, item_ref, from_actor, to_actor) VALUES ($1, 'transition', $5, $2, $3, $4)", [projectId, itemRef, fromActor, toActor, itemKind]);
+  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemKind, itemRef, fromActor, toActor, itemTitle, fromState, toState, movedBy }: { itemKind: "task" | "story"; itemRef: number; fromActor: string; toActor: string; itemTitle?: string; fromState?: string; toState?: string; movedBy?: string }): Promise<void> {
+    await db.query("INSERT INTO notifications (project_id, event_type, item_kind, item_ref, from_actor, to_actor, project_name, item_title, from_state, to_state, moved_by) VALUES ($1, 'transition', $5, $2, $3, $4, (SELECT name FROM projects WHERE id = $1), $6, $7, $8, $9)",
+      [projectId, itemRef, fromActor, toActor, itemKind, itemTitle ?? null, fromState ?? null, toState ?? null, movedBy ?? null]);
+  },
+
+  /** The row of one pointer, to find out whose it is. */
+  pointer: (id: string) => pool.query("SELECT project_id, to_actor FROM notifications WHERE id::text = $1", [id]),
+
+  /** The two wake texts of NOMOS. */
+  async settings(): Promise<NotificationSettings> {
+    const { rows: [row] } = await pool.query("SELECT claude_text, gpt_text FROM notification_settings");
+    return { claudeText: row.claude_text, gptText: row.gpt_text };
+  },
+
+  /** Saved whole. A variable that does not exist is refused, so a typo is seen when it is typed and not when a wake goes out. */
+  async saveSettings(input: unknown): Promise<NotificationSettings> {
+    const next = parseInput(NotificationSettings, input, "notification-settings");
+    for (const text of [next.claudeText, next.gptText]) {
+      const unknown = (text.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
+      if (unknown) throw new Problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
+    }
+    await pool.query("UPDATE notification_settings SET claude_text = $1, gpt_text = $2, updated_at = now()", [next.claudeText, next.gptText]);
+    return next;
+  },
+
+  /** The pointers with the text each one wakes with, for this agent. Assigned work found live has its own text. */
+  async render(agent: string, pointers: Notification[]): Promise<Notification[]> {
+    const { claudeText, gptText } = await this.settings();
+    const template = forGpt(agent) ? gptText : claudeText;
+    return pointers.map((n) => ({ ...n, renderedText: renderWake(n.eventType === "assigned" ? ASSIGNED_TEXT : template, n) }));
+  },
+
+  /** A client says it sent a wake for this pointer. Once per attempt: saying it again changes nothing. It marks nothing as read. */
+  async recordWake(agent: string, actorId: string, notificationId: string, input: unknown): Promise<void> {
+    const body = (input ?? {}) as { attemptId?: unknown; result?: unknown };
+    const attempt = typeof body.attemptId === "string" && /^[0-9a-f-]{36}$/i.test(body.attemptId) ? body.attemptId : undefined;
+    if (!attempt || (body.result !== "sent" && body.result !== "failed")) throw new Problem(422, "invalid-wake", "The wake report is not valid", "Send attemptId (a UUID) and result (sent or failed).");
+    const { rows } = await pool.query("SELECT project_id, item_ref, project_name, from_state, to_state FROM notifications WHERE id::text = $1 AND to_actor = $2", [notificationId, actorId]);
+    if (rows.length === 0) throw new Problem(404, "pointer-not-found", "No such pointer", "This pointer is not waiting for this agent.");
+    const n = rows[0];
+    await pool.query("INSERT INTO wake_log (attempt_id, notification_id, project_id, project_name, agent, item_ref, from_state, to_state, result) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (attempt_id) DO NOTHING",
+      [attempt, notificationId, n.project_id, n.project_name, agent, n.item_ref, n.from_state, n.to_state, body.result]);
+  },
+
+  /** The latest wakes, newest first, for the Notifications page. */
+  async wakes(limit = 50): Promise<Wake[]> {
+    const { rows } = await pool.query("SELECT id, woke_at, project_name, agent, item_ref, from_state, to_state, result FROM wake_log ORDER BY woke_at DESC, id DESC LIMIT $1", [Math.min(limit, 200)]);
+    return rows.map((r) => ({ id: r.id, at: r.woke_at.toISOString(), projectName: r.project_name, agent: r.agent, itemRef: r.item_ref, fromState: r.from_state, toState: r.to_state, result: r.result }));
   },
 
   /** What waits for this actor, oldest first. Listing does not mark anything as read. */

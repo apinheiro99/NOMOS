@@ -3,7 +3,9 @@ import { Actor } from "./project.ts";
 import { ConnectorLogin } from "./system.ts";
 
 /** An agent that may call MCP: one thing with its token. `name` is its Connector account, and in each project it is the actor of that account. `account`: the same name when it has its own login, null when it uses the one of the Connector. Never the password. */
-export const AgentToken = z.object({ id: z.string().min(1), name: Actor.shape.name, createdAt: z.iso.datetime(), account: z.string().nullable() });
+export const AgentToken = z.object({ id: z.string().min(1), name: Actor.shape.name, createdAt: z.iso.datetime(), account: z.string().nullable(),
+  /** When its notifier token was made, and when a client last reported a wake for it. Null: none. */
+  notifierCreatedAt: z.iso.datetime().nullable().optional(), lastWake: z.iso.datetime().nullable().optional() });
 export type AgentToken = z.infer<typeof AgentToken>;
 
 /** The login of an agent in the Connector: it only goes in, no answer carries the password. */

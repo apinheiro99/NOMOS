@@ -6,7 +6,7 @@ export const wakeText = (n: Pick<Notification, "projectId">): string =>
   `NOMOS: work of project ${n.projectId} is waiting for you. Read your notifications in NOMOS before acting, and mark them read.`;
 
 export type Dispatch<Endpoint> = {
-  inbox: Pick<Inbox, "pending">;
+  inbox: Pick<Inbox, "pending"> & Partial<Pick<Inbox, "wake">>;
   /** The projects this client serves. Each is polled by itself, so a pointer can only come back through its own project. */
   projects: () => string[];
   /** Where to wake this pointer, or undefined when nothing is registered for it. */
@@ -29,6 +29,7 @@ export function createDispatcher<Endpoint>({ inbox, projects, route, send, faile
   type Woken = { at: number; times: number; endpoint: Endpoint; ids: Set<string>; items: Set<string> };
   // Local and lost on restart: what is still owed wakes again.
   const routes = new Map<string, Woken>();
+  const failedLogged = new Set<string>();
   const itemOf = (n: Notification) => `${n.itemKind}/${n.itemRef}`;
   let running: Promise<{ woken: number; unrouted: number; errors: number }> | undefined;
 
@@ -60,13 +61,17 @@ export function createDispatcher<Endpoint>({ inbox, projects, route, send, faile
         if (!fresh && !due) continue;
         if (!last && now() - (lastWake.get(key) ?? -Infinity) < renotifyMs) continue;
         try {
-          await send(endpoint, wakeText(first), first);
+          // The text is the server's, sent unchanged. The fixed sentence is only for a NOMOS that does not render yet.
+          await send(endpoint, first.renderedText ?? wakeText(first), first);
+          await inbox.wake?.(first.id, "sent");
           routes.set(key, { at: now(), times: fresh ? 1 : last!.times + 1, endpoint, ids: new Set(stored.map((n) => n.id)), items: new Set(batch.map(itemOf)) });
           lastWake.set(key, now());
           result.woken++;
         } catch (error) {
           result.errors++;
           log(`wake ${first.id}: ${(error as Error).message}`);
+          // A failure is logged once per pointer, and a wait (cooldown, back-off) is not a failure.
+          if (!/^waiting/.test((error as Error).message) && !failedLogged.has(first.id)) { failedLogged.add(first.id); await inbox.wake?.(first.id, "failed"); }
           failed?.(endpoint, error as Error);
         }
       }

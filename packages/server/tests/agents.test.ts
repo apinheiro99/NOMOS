@@ -47,6 +47,33 @@ test("the token says who calls MCP, stops when revoked and is never stored", nee
   }
 }));
 
+test("the notifier token lists only the projects where its agent is an actor, and names no one else's", needsDatabase, () => withDatabase(async (pool, db) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url }), (caller) => createNomosServer([], use, caller), undefined, use);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const directory = (actors: unknown[]) => ({ actors, defaults: { story: null, task: null, issue: null, epic: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null } });
+  const add = async (name: string, key: string, actors: unknown[]) => {
+    const { rows } = await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ($1, $2) RETURNING id", [name, key]);
+    await pool.query("INSERT INTO connector_bindings (project_id, connector, connector_project) VALUES ($1, 'taiga', $2)", [rows[0].id, key]);
+    await pool.query("INSERT INTO actor_directories (project_id, directory) VALUES ($1, $2)", [rows[0].id, JSON.stringify(directory(actors))]);
+    return rows[0].id as string;
+  };
+  try {
+    const agent = await use.agents.create({ name: "Claude" });
+    const { token } = await use.agents.createNotifier(agent.id);
+    const mine = await add("Mine", "k1", [{ id: "c", name: "Claude", kind: "agent", account: "Claude", permissions: ["read"] }]);
+    await add("Other", "k2", [{ id: "g", name: "GPT", kind: "agent", account: "chatgpt", permissions: ["read"] }]);
+    const answer = await fetch(`${base}/notifications/projects`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(await answer.json(), [{ id: mine, name: "Mine" }]);
+    assert.equal((await fetch(`${base}/notifications/projects`)).status, 401);
+    assert.equal((await fetch(`${base}/notifications/projects`, { headers: { authorization: `Bearer ${agent.token}` } })).status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}));
+
 test("a notifier token is shown once, replaces the previous one, reads only /notifications and dies with its revoke or its agent", needsDatabase, () => withDatabase(async (pool, db) => {
   await migrate(pool);
   const use = createUseCases(pool, fakeTaiga().source);

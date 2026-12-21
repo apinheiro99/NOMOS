@@ -370,6 +370,7 @@ test("the notifier token of an agent is shown once, apart from the MCP token, an
   await page.goto("/#/actors/gpt-claude");
   await page.getByRole("button", { name: "Notifier token of Claude" }).click();
   const dialog = page.getByRole("dialog", { name: "Notifier token of Claude" });
+  await expect(dialog.getByRole("link", { name: "Download Chrome extension" })).toHaveAttribute("href", "/chrome-extension.zip");
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Create notifier token" }).click();
   await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
@@ -378,4 +379,24 @@ test("the notifier token of an agent is shown once, apart from the MCP token, an
   await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Revoke notifier token" }).click();
   await expect(page.getByText("Notifier token of Claude revoked")).toBeVisible();
+});
+
+test("Notifications: the wake messages save by themselves, a variable that does not exist is refused, a token is shown once and the extension can be downloaded", async ({ page }) => {
+  await page.goto("/#/notifications");
+  await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
+  await expectAccessible(page);
+  const claude = page.getByLabel("Message to Claude");
+  await claude.fill("{card} of {project} moved from {from} to {to}");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await claude.fill("{card} by {nobody}");
+  await expect(page.getByRole("alert")).toContainText("{nobody}");
+  await claude.fill("");
+  await page.getByRole("button", { name: "{title}" }).click();
+  await expect(claude).toHaveValue("{title}");
+  await expect(page.getByRole("link", { name: "Download Chrome extension" })).toHaveAttribute("href", "/chrome-extension.zip");
+  const row = page.getByRole("row", { name: /Claude/ });
+  await row.getByRole("button", { name: "Generate token" }).click();
+  await expect(page.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
+  await expect(page.getByRole("heading", { name: "Wake log" })).toBeVisible();
+  await expect(page.getByText("No wakes yet")).toBeVisible();
 });

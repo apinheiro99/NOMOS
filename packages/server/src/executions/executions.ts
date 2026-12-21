@@ -18,7 +18,7 @@ export type StatusMove = { entity: "task" | "userstory"; ref: number; from: stri
 /** The identity NOMOS signs with when it moves something by itself. It is not an actor of the project and grants nothing to anybody. */
 const SYSTEM = "NOMOS";
 /** Who must be told once the move is proved. Kept in the journal until then, so that every path that proves it leaves the same pointer. */
-type Handoff = { itemKind: GovernedItem; itemRef: number; fromActor: string; toActor: string };
+type Handoff = { itemKind: GovernedItem; itemRef: number; fromActor: string; toActor: string; itemTitle?: string; fromState?: string; toState?: string; movedBy?: string };
 /** intent: what the idempotency key was used for. The key answers only for that. */
 type Journaled = ExecutionAnswer & { handoff?: Handoff; intent?: string };
 /** A request that has not started its write after this long writes nothing. */
@@ -223,7 +223,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const current = directory.actors.find((a) => a.name === author);
     const next = assignee ?? directory.actors.find((a) => a.account === item.owner);
     const fromActor = current?.id ?? (author === SYSTEM ? SYSTEM : undefined);
-    const handoff: Handoff | undefined = fromActor && next && next.id !== fromActor ? { itemKind: type, itemRef: item_ref, fromActor, toActor: next.id } : undefined;
+    const handoff: Handoff | undefined = fromActor && next && next.id !== fromActor ? { itemKind: type, itemRef: item_ref, fromActor, toActor: next.id, itemTitle: item.subject, fromState: from.name, toState: to.name, movedBy: author } : undefined;
     const unknown = answer("UNCERTAIN", "NOMOS stopped before seeing the result. Do not repeat it: the next move reads the Connector, and what it cannot prove a person settles in Audit.", [...passed, { name: "Connector", outcome: "uncertain", detail: "The write started and its end was not seen." }]);
     // Nothing is journaled, so the same key may be used again.
     if (now() >= deadline) {
