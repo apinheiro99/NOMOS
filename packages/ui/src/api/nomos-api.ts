@@ -1,6 +1,6 @@
 import type {
   ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, TemplateDraft, TemplateLibrary, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
-  NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
+  NotificationSettings, WakeKind, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
@@ -76,7 +76,9 @@ export interface NomosApi {
   agents: {
     list(): Promise<AgentToken[]>;
     /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
-    create(name: string, password: string): Promise<CreatedAgentToken>;
+    create(name: string, password: string, wakeKind?: WakeKind): Promise<CreatedAgentToken>;
+    /** Which message the agent is woken with: the one for Claude or the one for GPT. */
+    setWakeKind(id: string, wakeKind: WakeKind): Promise<AgentToken>;
     revoke(id: string): Promise<AgentToken>;
     /** The read-only credential of the wake clients, apart from the MCP token. The only answer that carries it; it replaces the previous one. */
     createNotifier(id: string): Promise<CreatedNotifierToken>;

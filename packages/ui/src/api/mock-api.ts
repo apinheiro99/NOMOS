@@ -267,14 +267,21 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     },
     agents: {
       list: () => answer(() => agents),
-      create: (input, password) => answer(() => {
+      create: (input, password, wakeKind = "claude") => answer(() => {
         const name = NewAgentToken.parse({ name: input }).name;
-        const agent = { id: newId(), name, createdAt: now(), account: name };
+        const agent = { id: newId(), name, createdAt: now(), account: name, wakeKind };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
+      }),
+      setWakeKind: (id, wakeKind) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        const next = { ...agent, wakeKind };
+        agents = agents.map((a) => (a === agent ? next : a));
+        return next;
       }),
       revoke: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);

@@ -7,9 +7,8 @@ ALTER TABLE notifications
   ADD COLUMN to_state text,
   ADD COLUMN moved_by text;
 
--- Which of the two texts an agent reads is a fact of the agent, never read from its name. Agents that existed before are classified once, here.
+-- Which of the two texts an agent reads is a fact of the agent, never read from its name. Every agent starts as claude: the PO sets the others on the Agents panel, so nothing is guessed.
 ALTER TABLE agent_tokens ADD COLUMN wake_kind text NOT NULL DEFAULT 'claude' CHECK (wake_kind IN ('claude', 'gpt'));
-UPDATE agent_tokens SET wake_kind = 'gpt' WHERE name ~* 'gpt';
 
 -- The two wake texts, one row for the whole of NOMOS. The variables are filled in by the server when a pointer is read.
 CREATE TABLE notification_settings (

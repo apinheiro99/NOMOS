@@ -126,6 +126,16 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await rejectsWith(404, () => api.agents.createNotifier("00000000-0000-7000-8000-000000000000"));
   });
 
+  test(`${name}: the message an agent is woken with is chosen when it is made and can be changed`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    assert.equal((await api.agents.create("Claude", "<agent-password>")).wakeKind, "claude");
+    const gpt = await api.agents.create("Reviewer", "<agent-password>", "gpt");
+    assert.equal(gpt.wakeKind, "gpt");
+    assert.equal((await api.agents.setWakeKind(gpt.id, "claude")).wakeKind, "claude");
+    await rejectsWith(404, () => api.agents.setWakeKind("00000000-0000-7000-8000-000000000000", "gpt"));
+  });
+
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
