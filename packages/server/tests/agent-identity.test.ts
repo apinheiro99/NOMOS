@@ -3,6 +3,7 @@ import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { migrate } from "../dist/db/migrate.js";
 import { createUseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
@@ -64,6 +65,70 @@ test("old data: a token and an actor that may be one agent under two names stop 
     await pool.query("UPDATE actor_directories SET directory = $1", [JSON.stringify(directory([actor("g", "ChatGPT", "owner", ["execute"])]))]);
     await migrate(pool);
     assert.equal((await createUseCases(pool, fakeTaiga().source).actors.agent(id, "ChatGPT")).id, "g");
+  } finally {
+    await rm(before, { recursive: true, force: true });
+  }
+}));
+
+const connected = async (pool: import("pg").Pool) => {
+  process.env.NOMOS_SECRET_KEY = Buffer.alloc(32, 1).toString("base64");
+  await migrate(pool);
+  const source = fakeTaiga().source;
+  await createConnectorSettings(pool, source.connector).save({ url: "http://taiga.invalid", username: "helper", password: "p" });
+  return createUseCases(pool, source);
+};
+
+test("one Connector account is one agent, however it is written, and a login of another account or a wrong password creates nothing", needsDatabase, () => withDatabase(async (pool) => {
+  const use = await connected(pool);
+  const claude = await use.agents.create({ name: "claude", password: "right" });
+  await assert.rejects(use.agents.create({ name: "CLAUDE" }), { code: "agent-exists", status: 409 });
+  await assert.rejects(use.agents.create({ name: "Claude", password: "right" }), { code: "agent-exists" });
+  await assert.rejects(use.agents.create({ name: "gpt", password: "wrong" }), { code: "agent-login-refused", status: 422 });
+  await assert.rejects(use.agents.setLogin(claude.id, { username: "gpt", password: "right" }), { code: "agent-login-other-account", status: 422 });
+  await assert.rejects(use.agents.setLogin(claude.id, { username: "claude", password: "wrong" }), { code: "agent-login-refused" });
+  assert.deepEqual((await use.agents.list()).map((a) => [a.name, a.account]), [["claude", "claude"]]);
+  assert.equal((await pool.query("SELECT 1 FROM agent_logins")).rowCount, 1);
+}));
+
+test("permissions never escalate: a grant is cumulative and no more, only an administrator saves actors, and a person is no agent", needsDatabase, () => withDatabase(async (pool) => {
+  const use = await connected(pool);
+  const id = await project(pool, [actor("r", "Reader", "reader", ["read"]), actor("x", "Doer", "doer", ["execute"]), actor("a", "Boss", "boss", ["administrator"]), actor("p", "Ann", "ann", ["read", "execute", "administrator"], "person")]);
+  assert.equal((await use.actors.agent(id, "boss", "administrator")).id, "a");
+  for (const who of ["reader", "doer"]) await assert.rejects(use.actors.agent(id, who, "administrator"), { code: "permission-denied", status: 403 });
+  await assert.rejects(use.actors.agent(id, "reader", "execute"), { code: "permission-denied" });
+  await assert.rejects(use.actors.agent(id, "ann", "read"), { code: "not-an-agent", status: 403 });
+  const saved = await use.actors.save(id, directory([actor("r", "Reader", "reader", ["read"]), actor("x", "Doer", "doer", ["execute"])]), 1, "test");
+  assert.deepEqual(saved.actors.map((a) => a.permissions), [["read"], ["read", "execute"]]);
+  await assert.rejects(use.actors.save(id, { actors: [actor("r", "R", "r", ["root"])] }, 2, "test"), { status: 422 });
+  await assert.rejects(use.actors.save(id, directory([actor("r", "A", "a", []), actor("r", "B", "b", [])]), 2, "test"), { code: "invalid-actor-directory" });
+}));
+
+test("trash: revoking the agent stops its token, its notifier and its login at once, and the account can be added again", needsDatabase, () => withDatabase(async (pool) => {
+  const use = await connected(pool);
+  const created = await use.agents.create({ name: "claude", password: "right" });
+  const notifier = await use.agents.createNotifier(created.id);
+  assert.equal((await use.agents.holder(created.token))?.name, "claude");
+  assert.equal((await use.agents.notifierHolder(notifier.token))?.name, "claude");
+  await use.agents.revoke(created.id);
+  assert.equal(await use.agents.holder(created.token), undefined);
+  assert.equal(await use.agents.notifierHolder(notifier.token), undefined);
+  for (const table of ["agent_tokens", "agent_logins", "notifier_tokens"]) assert.equal((await pool.query(`SELECT 1 FROM ${table}`)).rowCount, 0, table);
+  await assert.rejects(use.agents.revoke(created.id), { code: "agent-not-found", status: 404 });
+  const again = await use.agents.create({ name: "claude" });
+  assert.notEqual(again.token, created.token);
+  assert.equal(await use.agents.holder(created.token), undefined);
+}));
+
+test("old data: two tokens that share one Connector account stop the upgrade, and nothing changes", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-migrations-"));
+  try {
+    for (const file of await readdir(MIGRATIONS)) if (file < "0023") await cp(path.join(MIGRATIONS, file), path.join(before, file));
+    await migrate(pool, before);
+    const { rows } = await pool.query("INSERT INTO agent_tokens (name, digest) VALUES ('A', 'a'), ('gpt-user', 'b') RETURNING id");
+    await pool.query("INSERT INTO agent_logins (agent_id, username, secret) VALUES ($1, 'GPT-User', 's')", [rows[0].id]);
+    await assert.rejects(migrate(pool), /share one Connector account \(A\)/);
+    assert.deepEqual((await pool.query("SELECT name FROM agent_tokens ORDER BY name")).rows.map((r) => r.name), ["A", "gpt-user"]);
+    assert.equal((await pool.query("SELECT username FROM agent_logins")).rows[0].username, "GPT-User");
   } finally {
     await rm(before, { recursive: true, force: true });
   }
