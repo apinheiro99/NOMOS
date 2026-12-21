@@ -31,7 +31,13 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const [notifying, setNotifying] = useState<AgentToken | null>(null);
   const agents = useAgents().data ?? [];
   const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.account.toLowerCase()) ?? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
-  const revoke = useMutation({ mutationFn: (id: string) => api.agents.revoke(id), onError: (error) => toast(messageOf(error)), onSettled: () => queries.invalidateQueries({ queryKey: keys.agents }) });
+  /** An agent leaves and its token is revoked in one request: both happen or neither does. */
+  const leave = useMutation({
+    mutationFn: ({ agent, actor }: { agent: AgentToken; actor: Actor }) => api.agents.leave(agent.id, { projectId: project.id, actorId: actor.id, revision: directory.revision }),
+    onSuccess: () => { setRemoving(null); toast("Actors saved"); },
+    onError: (error) => { if (isConflict(error)) void queries.invalidateQueries({ queryKey: keys.actors(project.id) }); toast(messageOf(error)); },
+    onSettled: () => Promise.all([keys.actors(project.id), keys.agents, keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey }))),
+  });
   const save = useMutation({
     mutationFn: (next: ActorDirectory) => api.actors.save(project.id, next),
     onSuccess: async (saved) => {
@@ -56,12 +62,13 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const remove = (actor: Actor) => {
     const { id } = actor;
     const token = tokenOf(actor);
+    if (token) return leave.mutate({ agent: token, actor });
     const without = (value: string | null) => (value === id ? null : value);
     const { story, task, issue, epic } = directory.defaults;
     save.mutate({
       ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue), epic: without(epic) },
       executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, without(directory.executionDefaults[t])])) as ActorDirectory["executionDefaults"],
-    }, { onSuccess: () => { if (token) revoke.mutate(token.id); } });
+    });
   };
 
   return (
@@ -115,7 +122,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
       {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} join={{ projectId: project.id, revision: directory.revision }} onAgent={(account, created) => (created ? void queries.invalidateQueries({ queryKey: keys.actors(project.id) }) : join("agent", account))} onClose={() => setAdding(false)} />}
       {notifying && <NotifierDialog agent={notifying} projectId={project.id} onClose={() => setNotifying(null)} />}
       {removing && (
-        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>
+        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending || leave.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>
           <p>{tokenOf(removing) ? "The agent leaves this project and its token is revoked: it stops reaching NOMOS in every project." : "Only from this project."} They stop being a default actor here. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
         </ConfirmDialog>
       )}

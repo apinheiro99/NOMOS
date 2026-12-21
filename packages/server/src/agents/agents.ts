@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
-import { AgentLogin, AgentWakeKind, NewAgentToken, type AgentToken, type CreatedAgentToken, type CreatedNotifierToken, type WakeKind } from "@nomos/shared";
+import { AgentLeave, AgentLogin, AgentWakeKind, NewAgentToken, type AgentToken, type CreatedAgentToken, type CreatedNotifierToken, type WakeKind } from "@nomos/shared";
 import type { ConnectorSettings } from "../connectors/settings.js";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput } from "../problem.js";
@@ -62,6 +62,20 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
       const { rows } = await pool.query("DELETE FROM agent_tokens WHERE id::text = $1 RETURNING id, name, created_at", [id]); // its login goes with it
       if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
       return read(rows[0]);
+    },
+
+    /** The actor leaves the project and the token is revoked (the login and the notifier go with it): one transaction, so a refusal anywhere leaves the actor and the token as they were. */
+    async leave(id: string, input: unknown, author = "UI"): Promise<AgentToken> {
+      const { projectId, actorId, revision } = parseInput(AgentLeave, input, "agent-leave");
+      return inTransaction(pool, async (client) => {
+        const { rows } = await client.query("SELECT id, name, created_at FROM agent_tokens WHERE id::text = $1 FOR UPDATE", [id]);
+        if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        await actors.leave(client, projectId, revision, actorId, author, (actor) => {
+          if (actor.kind !== "agent" || actor.account.toLowerCase() !== String(rows[0].name).toLowerCase()) throw new Problem(422, "actor-not-of-agent", "This actor is not that agent", `${actor.name} does not belong to the token being revoked. Nothing changed.`);
+        });
+        await client.query("DELETE FROM agent_tokens WHERE id = $1", [rows[0].id]); // its login and notifier go with it; a failure here undoes the actor too
+        return read(rows[0]);
+      });
     },
 
     /** The agent that holds the token, read on every call so that a revoked token stops at once. */

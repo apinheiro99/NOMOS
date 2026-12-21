@@ -53,6 +53,7 @@ const ROUTES: Route[] = [
     parseInput(AgentLogin.pick({ password: true }), body, "agent-login");
     return use.agents.create(body);
   }],
+  ["POST", /^\/agents\/([^/]+)\/leave$/, 200, async (use, { params: [id], req }) => use.agents.leave(id, await readBody(req))],
   ["PUT", /^\/agents\/([^/]+)\/wake-kind$/, 200, async (use, { params: [id], req }) => use.agents.setWakeKind(id, await readBody(req))],
   ["DELETE", /^\/agents\/([^/]+)$/, 200, (use, { params: [id] }) => use.agents.revoke(id)],
   ["POST", /^\/agents\/([^/]+)\/notifier-token$/, 201, (use, { params: [id] }) => use.agents.createNotifier(id)],

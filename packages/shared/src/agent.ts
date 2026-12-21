@@ -22,6 +22,9 @@ export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: 
   /** The project to join in the same step: the agent, its token and its place in the project are saved together or not at all. `revision` is the one of the actors the person read. */
   join: z.object({ projectId: z.string().min(1), revision: z.number().int().min(1) }).optional() });
 
+/** An agent leaves a project: the actor goes and the token is revoked in one step. All three fields are required: nothing is deduced. */
+export const AgentLeave = z.object({ projectId: z.string().uuid(), actorId: z.string().uuid(), revision: z.number().int().min(1) });
+
 export const AgentWakeKind = z.object({ wakeKind: WakeKind });
 
 /** The answer of the creation, the only one that carries the token. */

@@ -80,6 +80,8 @@ export interface NomosApi {
     /** Which message the agent is woken with: the one for Claude or the one for GPT. */
     setWakeKind(id: string, wakeKind: WakeKind): Promise<AgentToken>;
     revoke(id: string): Promise<AgentToken>;
+    /** The actor leaves the project and the token is revoked in one step: both or neither (412 when the actors changed since they were read, 422 when the actor is not that agent). */
+    leave(id: string, input: { projectId: string; actorId: string; revision: number }): Promise<AgentToken>;
     /** The read-only credential of the wake clients, apart from the MCP token. The only answer that carries it; it replaces the previous one. */
     createNotifier(id: string): Promise<CreatedNotifierToken>;
     revokeNotifier(id: string): Promise<AgentToken>;

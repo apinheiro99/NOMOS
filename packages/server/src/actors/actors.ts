@@ -69,4 +69,21 @@ export const createActors = (pool: pg.Pool) => ({
     const id = (await client.query("SELECT uuidv7() AS id")).rows[0].id as string;
     await store(client, projectId, revision, { ...sent, actors: [...sent.actors, { ...actor, id, permissions: [] }] }, author);
   },
+
+  /** An actor leaves the project inside the transaction of the caller (the same one that revokes what it came with). `check` sees the actor before it goes and may refuse. */
+  async leave(client: pg.PoolClient, projectId: string, revision: number, actorId: string, author: string, check?: (actor: Actor) => void): Promise<void> {
+    const { rows } = await client.query("SELECT directory, revision FROM actor_directories WHERE project_id::text = $1 FOR UPDATE", [projectId]);
+    if (rows.length === 0) throw projectNotFound();
+    if (rows[0].revision !== revision) throw revisionConflict(rows[0].revision);
+    const sent = ActorDirectory.omit({ revision: true }).parse(rows[0].directory);
+    const actor = sent.actors.find((a) => a.id === actorId);
+    if (!actor) throw new Problem(404, "actor-not-found", "Actor not found", "This actor is not in the project any more.");
+    check?.(actor);
+    const without = <T extends string | null>(value: T) => (value === actorId ? null : value);
+    const entries = (record: Record<string, string | null>) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key, without(value)]));
+    await store(client, projectId, revision, {
+      ...sent, actors: sent.actors.filter((a) => a.id !== actorId),
+      defaults: entries(sent.defaults) as typeof sent.defaults, executionDefaults: entries(sent.executionDefaults) as typeof sent.executionDefaults,
+    }, author);
+  },
 });

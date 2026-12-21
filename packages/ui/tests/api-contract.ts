@@ -141,6 +141,26 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal((await api.agents.list()).length, 1);
   });
 
+  test(`${name}: an agent leaves a project and its token is revoked in one step, or nothing changes`, options, async () => {
+    const api = await create();
+    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
+    const { id } = await project(api, "blank");
+    const start = await api.actors.get(id);
+    const claude = await api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: start.revision });
+    const gpt = await api.agents.create("GPT", "<agent-password>", "claude", { projectId: id, revision: start.revision + 1 });
+    const joined = await api.actors.get(id);
+    const actorOf = (account: string) => joined.actors.find((a) => a.account === account)!;
+    await rejectsWith(412, () => api.agents.leave(claude.id, { projectId: id, actorId: actorOf("Claude").id, revision: joined.revision - 1 }));
+    await rejectsWith(422, () => api.agents.leave(claude.id, { projectId: id, actorId: actorOf("GPT").id, revision: joined.revision }));
+    assert.equal((await api.agents.list()).length, 2);
+    assert.equal((await api.actors.get(id)).actors.length, joined.actors.length);
+    await api.agents.leave(claude.id, { projectId: id, actorId: actorOf("Claude").id, revision: joined.revision });
+    const after = await api.actors.get(id);
+    assert.equal(after.revision, joined.revision + 1);
+    assert.equal(after.actors.length, joined.actors.length - 1);
+    assert.deepEqual((await api.agents.list()).map((a) => a.id), [gpt.id]);
+  });
+
   test(`${name}: the message an agent is woken with is chosen when it is made and can be changed`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });

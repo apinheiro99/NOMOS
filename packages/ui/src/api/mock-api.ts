@@ -284,6 +284,20 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         agents = agents.map((a) => (a === agent ? next : a));
         return next;
       }),
+      leave: (id, input) => answer(() => {
+        const agent = agents.find((a) => a.id === id);
+        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        const p = find(input.projectId);
+        checkRevision(p.directory.revision, input.revision);
+        const actor = p.directory.actors.find((a) => a.id === input.actorId);
+        if (!actor) throw problem(404, "actor-not-found", "Actor not found", "This actor is not in the project any more.");
+        if (actor.kind !== "agent" || actor.account.toLowerCase() !== agent.name.toLowerCase()) throw problem(422, "actor-not-of-agent", "This actor is not that agent", "Nothing changed.");
+        const without = (value: string | null) => (value === actor.id ? null : value);
+        const { story, task, issue, epic } = p.directory.defaults;
+        p.directory = { ...p.directory, actors: p.directory.actors.filter((a) => a !== actor), defaults: { story: without(story), task: without(task), issue: without(issue), epic: without(epic) }, executionDefaults: Object.fromEntries(Object.entries(p.directory.executionDefaults).map(([k, v]) => [k, without(v as string | null)])) as typeof p.directory.executionDefaults, revision: input.revision + 1 };
+        agents = agents.filter((a) => a !== agent);
+        return { ...agent, account: null };
+      }),
       revoke: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");

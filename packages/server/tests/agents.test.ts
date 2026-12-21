@@ -147,3 +147,52 @@ test("an agent made for a project is created and joined in one step: a refusal i
   await assert.rejects(use.agents.create({ name: "GPT", join: { projectId: project, revision: 1 } }), { status: 412 });
   assert.equal((await counts()).agents, 1);
 }));
+
+test("an agent leaves a project and its token is revoked in one step: a failure anywhere leaves both as they were", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const { rows } = await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ('Atlas', 'k') RETURNING id");
+  const project = rows[0].id as string;
+  const person = { id: "0192f1a0-0000-7000-8000-0000000000aa", name: "Ana", kind: "person", account: "Ana", permissions: [] };
+  await pool.query("INSERT INTO actor_directories (project_id, directory) VALUES ($1, $2)", [project, JSON.stringify({ actors: [person], defaults: { story: null, task: null, issue: null, epic: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null } })]);
+  const claude = await use.agents.create({ name: "Claude", join: { projectId: project, revision: 1 } });
+  await use.agents.create({ name: "GPT", join: { projectId: project, revision: 2 } });
+  await use.agents.createNotifier(claude.id);
+  const actorOf = async (name: string) => (await use.actors.get(project)).actors.find((a) => a.name === name)!;
+  const state = async () => ({ revision: (await use.actors.get(project)).revision, actors: (await use.actors.get(project)).actors.length, tokens: (await use.agents.list()).length, notifiers: (await pool.query("SELECT count(*)::int AS n FROM notifier_tokens")).rows[0].n });
+  const before = await state();
+  assert.deepEqual(before, { revision: 3, actors: 3, tokens: 2, notifiers: 1 });
+  const claudeActor = await actorOf("Claude");
+  const gptActor = await actorOf("GPT");
+
+  // The input is not deduced: a missing or malformed field changes nothing.
+  for (const bad of [{}, { projectId: project, actorId: claudeActor.id }, { projectId: "x", actorId: claudeActor.id, revision: 3 }, { projectId: project, actorId: claudeActor.id, revision: "3" }]) await assert.rejects(use.agents.leave(claude.id, bad), { status: 422 });
+  // An old revision, an unknown project, an unknown actor, and an actor that belongs to another agent.
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 2 }), { status: 412 });
+  await assert.rejects(use.agents.leave(claude.id, { projectId: "0192f1a0-0000-7000-8000-0000000000bb", actorId: claudeActor.id, revision: 3 }), { status: 404 });
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: "0192f1a0-0000-7000-8000-0000000000cc", revision: 3 }), { status: 404 });
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: gptActor.id, revision: 3 }), { status: 422 });
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: person.id, revision: 3 }), { status: 422 });
+  assert.deepEqual(await state(), before);
+
+  // The revocation fails after the actor was taken out: the actor is back, the token lives.
+  await pool.query("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$");
+  await pool.query("CREATE TRIGGER refuse_revoke BEFORE DELETE ON agent_tokens FOR EACH ROW EXECUTE FUNCTION refuse()");
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 }), /injected failure/);
+  assert.deepEqual(await state(), before);
+  await pool.query("DROP TRIGGER refuse_revoke ON agent_tokens");
+  // The directory cannot be written: the token is not revoked either.
+  await pool.query("CREATE TRIGGER refuse_store BEFORE UPDATE ON actor_directories FOR EACH ROW EXECUTE FUNCTION refuse()");
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 }), /injected failure/);
+  assert.deepEqual(await state(), before);
+  await pool.query("DROP TRIGGER refuse_store ON actor_directories");
+
+  // Done: the actor goes, the token and the notifier are revoked, a default pointing at it is cleared, and the revision rises by one.
+  const done = await use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 });
+  assert.equal(done.name, "Claude");
+  assert.deepEqual(await state(), { revision: 4, actors: 2, tokens: 1, notifiers: 0 });
+  assert.equal((await use.agents.list())[0].name, "GPT");
+  // Repeating it changes nothing more.
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 4 }), { status: 404 });
+  assert.equal((await state()).revision, 4);
+}));
