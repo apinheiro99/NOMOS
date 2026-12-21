@@ -196,3 +196,40 @@ test("an agent leaves a project and its token is revoked in one step: a failure 
   await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 4 }), { status: 404 });
   assert.equal((await state()).revision, 4);
 }));
+
+test("POST /agents takes exactly the contract of a new agent: the password is optional, and when sent it must be valid and accepted", needsDatabase, () => withDatabase(async (pool, db) => {
+  process.env.NOMOS_SECRET_KEY = Buffer.alloc(32, 1).toString("base64");
+  await migrate(pool);
+  const base = fakeTaiga().source;
+  const source = { ...base, check: async (login: { password: string }) => { if (login.password !== "right") throw Object.assign(new Error("no"), { status: 401 }); } };
+  const use = createUseCases(pool, source);
+  await use.system.connect({ url: "https://taiga.example.com", username: "helper", password: "right" });
+  const { rows } = await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ('Atlas', 'k') RETURNING id");
+  const project = rows[0].id as string;
+  await pool.query("INSERT INTO actor_directories (project_id, directory) VALUES ($1, $2)", [project, JSON.stringify({ actors: [], defaults: { story: null, task: null, issue: null, epic: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null } })]);
+  const server = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url }), (caller) => createNomosServer([], use, caller), undefined, use);
+  try {
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const post = (body: unknown) => fetch(`${origin}/api/v1/agents`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body) });
+    const count = async () => (await pool.query("SELECT count(*)::int AS n FROM agent_tokens")).rows[0].n as number;
+    // A bad password never creates anything.
+    for (const [body, status] of [[{ name: "Claude", password: "" }, 422], [{ name: "Claude", password: 123 }, 422], [{ name: "Claude", password: "wrong" }, 422]] as const) {
+      assert.equal((await post(body)).status, status, JSON.stringify(body));
+      assert.equal(await count(), 0);
+    }
+    // A stale revision after the agent was inserted leaves nothing.
+    assert.equal((await post({ name: "Claude", join: { projectId: project, revision: 9 } })).status, 412);
+    assert.equal(await count(), 0);
+    // Without a password the agent and its token are created, with no login.
+    const bare = await post({ name: "Claude" });
+    assert.equal(bare.status, 201);
+    const made = await bare.json() as { token: string; account: string | null };
+    assert.equal(made.account, null);
+    assert.ok(made.token);
+    // With the right password the login is saved with it.
+    const full = await post({ name: "GPT", password: "right" });
+    assert.equal(full.status, 201);
+    assert.equal(((await full.json()) as { account: string }).account, "GPT");
+    assert.equal(await count(), 2);
+  } finally { server.close(); }
+}));
