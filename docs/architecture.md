@@ -1694,7 +1694,7 @@ O tamanho do lote de integração é decisão operacional e **não deriva de `ma
 
 ### 17.2 Tooling transitório
 
-Scripts operacionais em `nomos-private/tools/*.mjs` são permitidos somente como tooling de transição/dogfood porque rodam direto com Node sem etapa de build. Eles **não** definem a arquitetura alvo.
+`nomos-private` não tem mais `tools/`, `runtime/` nem `audits/` rastreados: só `.env`, `README.md` e a chave de publicação em `credentials/github`. Um script operacional em `.mjs` só é permitido como tooling de transição/dogfood e não define a arquitetura alvo.
 
 Quando um helper passa a ser parte permanente do produto ou do fluxo governado, deve migrar para capability/runner tipado em TypeScript, com owner, contrato e testes claros. Helpers temporários devem ser removidos quando sua função for absorvida. Não criar uma camada permanente de automação paralela em `.mjs`.
 
