@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { extensionFiles as filesOf, zip } from "../packages/server/dist/extension-zip.js";
+import { extensionFiles as filesOf, zip } from "../packages/server/src/extension-zip.ts";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const MANIFEST = "manifest.json";
