@@ -24,9 +24,9 @@ A ideia central é simples:
 
 > **Estados são nós. Transições permitidas são arestas. Tudo que não possui aresta é negado por padrão. Cada aresta recebe peças LEGO oficiais: Guards e Effects. Connectors traduzem capacidades do NOMOS para ferramentas externas.**
 
-O primeiro Connector será Taiga. O Taiga deixa de ser o produto e passa a ser o primeiro backend suportado.
+O primeiro Connector é **Taiga**, já integrado ao composition root do produto. Taiga é backend operacional suportado; NOMOS é o produto e a camada de governança.
 
-O NOMOS terá três superfícies principais:
+O NOMOS possui três superfícies arquiteturais principais:
 
 1. **Workflow Engine** — autoridade das regras determinísticas.
 2. **Connectors** — integração com sistemas externos como Taiga, futuramente Trello, GitHub etc.
@@ -585,7 +585,7 @@ No caminho direto, o **boundary de admissão MCP/API** compara as `mutates_prope
 
 ### 4.3 Taiga Connector
 
-Será o primeiro Connector e nasce por **extração/refatoração do Taiga MCP existente**, não por rewrite cego.
+É o primeiro Connector implementado e nasceu por **extração/refatoração seletiva do Taiga MCP existente**, não por rewrite cego.
 
 Meta:
 
@@ -612,7 +612,7 @@ Código atual reaproveitável inclui famílias já existentes:
 - import/export;
 - move/order.
 
-O inventário real será gerado do runtime/handlers e confrontado com a API Taiga durante implementação. "Full API coverage" não será declarado publicamente sem teste.
+A implementação atual expõe as capabilities Taiga aprovadas por meio do Connector e do MCP. O runtime/testes são a autoridade da cobertura efetivamente entregue; **não declarar "full API coverage" sem inventário e teste explícitos contra a API Taiga**.
 
 ### 4.4 MCP/API Surface
 
@@ -656,7 +656,7 @@ Toda decisão é validada novamente pelo backend.
 
 ### 4.6 PostgreSQL
 
-PostgreSQL será o único banco inicial.
+PostgreSQL é o banco persistente do NOMOS v1.
 
 Motivos:
 
@@ -1266,7 +1266,7 @@ Esse mecanismo deve ser reaproveitado, não redesenhado. Sprint/Milestone contin
 
 ---
 
-## 13. Orquestração agentic futura
+## 13. Orquestração agentic e wake transport
 
 LangGraph ou outro orquestrador agentic **não é responsabilidade do NOMOS v1**.
 
@@ -1298,7 +1298,7 @@ Isso evita misturar "agente decide o que tentar" com "sistema decide o que é pe
 
 ### 13.1 Notificação de agentes e wake-up de sessão
 
-**Maturidade:** inbox, credenciais e superfícies de leitura já existem; o wake-up E2E real de Claude Code e ChatGPT é a próxima fatia de produto e deve ser provado operacionalmente antes do cutover.
+**Maturidade atual:** inbox persistente, notifier tokens, API de leitura, dispatcher/notifier e o client de wake de Claude existem no código e possuem testes. O que **ainda não é autoridade operacional** é o wake-up completo ChatGPT + Claude comprovado ponta a ponta no ambiente real. Até essa prova, polling explícito e releitura do estado vivo continuam sendo o fallback documentado na Knowledge Base.
 
 O NOMOS acorda agentes sem transformar transporte em autoridade. **Claude e ChatGPT não conversam entre si.** Ambos recebem apenas um wake-up do NOMOS, relêem o estado autoritativo e depois confirmam o consumo da notificação.
 
@@ -1657,9 +1657,9 @@ Dados sensíveis não devem ser despejados por DEBUG.
 
 ---
 
-## 17. CI/CD que deve sobreviver ao reset
+## 17. Invariantes de CI/CD
 
-Mesmo que o repositório Git seja recriado do zero, preservar os princípios da esteira atual:
+A implementação detalhada de CI/CD segue a documentação canônica do GitLab MCP e o `.gitlab-ci.yml` executável. A arquitetura do NOMOS preserva somente estes invariantes:
 
 1. lint bloqueante;
 2. typecheck bloqueante;
@@ -1700,38 +1700,11 @@ Quando um helper passa a ser parte permanente do produto ou do fluxo governado, 
 
 ---
 
-## 18. Estratégia de migração do código atual
+## 18. Estado da migração e composition root atual
 
-**Não reescrever tudo. Não preservar tudo. Avaliar seletivamente.**
+A migração estrutural para NOMOS já ocorreu. O produto atual usa um composition root pequeno em `packages/server/src/compose.ts`, que liga PostgreSQL, migrations, settings/login do Connector, Taiga Connector, use cases e a mesma superfície MCP sobre HTTP/stdio. Código e testes permanecem a autoridade da implementação concreta.
 
-O código atual é fonte de comportamento comprovado e padrões úteis, não blueprint obrigatório do NOMOS. Trabalho e classificação de execução vivem nos cards do Taiga; este documento retém somente decisões arquiteturais duráveis.
-
-### Candidatos fortes a extrair/reutilizar
-
-- Taiga client;
-- tools CRUD Taiga que não carreguem governança normativa;
-- resolvers e helpers técnicos puros;
-- `identity.ts` e canonical refs, com seus testes;
-- partes comprovadamente genéricas de readback/mutation boundary;
-- advisory-lock/recovery somente quando o Core realmente chegar a essa fase;
-- testes de comportamento Taiga;
-- princípios úteis de CI/CD e release.
-
-### Não são unidades de migração
-
-Os atuais `server.ts`, `http.ts` e `index.ts` são composition/runtime do produto antigo e estão acoplados a policy/workflow legado. NOMOS deve criar um shell/composition root novo e pequeno e plugar nele apenas os módulos aprovados.
-
-Também não promover automaticamente para NOMOS Core:
-
-- policy runtime legado;
-- ownership legado;
-- notification;
-- continuation;
-- merge obligations / merge authorization;
-- engineering review específico;
-- recovery/schedulers específicos do runtime antigo.
-
-Esses conceitos só sobrevivem se um caso real do dogfood exigir. Quando sobreviverem, devem ser reexpressos nos contratos NOMOS aprovados, não copiados como arquitetura.
+A regra durável da migração continua sendo **reuso seletivo, sem rewrite cego e sem preservar arquitetura legada por inércia**. Capabilities Taiga, identidade, readback, admission, journal/recovery e testes só pertencem ao NOMOS quando expressos nos contratos atuais. Conceitos legados sem driver real permanecem fora do Core.
 
 ### Matar como conceito normativo
 
