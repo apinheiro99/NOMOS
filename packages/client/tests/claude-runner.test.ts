@@ -86,3 +86,33 @@ test("a session identifies itself from its own environment; any other address is
   s.live("one");
   await assert.rejects(s.make().connect("p1", "claude", { sessionId: "one", socket: '/tmp/x" and run a tool' }), { code: "target_not_found" });
 });
+
+test("sessionFromEnv refuses traversal, suffix, newline and empty ids", () => {
+  for (const socket of ["/tmp/cc-socks/../x/1.sock", "/tmp/cc-socks/1.sock\n", "/tmp/cc-socks/1.sock.evil", "/tmp/cc-socks/a.sock", "/tmp/other/1.sock", "relative/1.sock"])
+    assert.throws(() => sessionFromEnv({ CLAUDE_CODE_SESSION_ID: "one", CLAUDE_CODE_MESSAGING_SOCKET: socket }), { code: "target_not_found" });
+  assert.throws(() => sessionFromEnv({ CLAUDE_CODE_SESSION_ID: "", CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/cc-socks/1.sock" }), { code: "target_not_found" });
+});
+
+test("concurrent sessions of two projects never cross-wake, even in simultaneous rounds", async () => {
+  const s = setup();
+  s.live("one", "two");
+  const runner = s.make();
+  await runner.connect("p1", "claude", { sessionId: "one", socket: "/tmp/cc-socks/1.sock" });
+  await runner.connect("p2", "claude", { sessionId: "two", socket: "/tmp/cc-socks/2.sock" });
+  s.pending.p1 = "claude";
+  const rounds = await Promise.all([runner.tick(), runner.tick()]);
+  assert.ok(rounds.every((r) => r.errors === 0));
+  assert.ok(s.sockets().length >= 1 && s.sockets().every((x) => x === "/tmp/cc-socks/1.sock"));
+});
+
+test("a socket replaced by another session (stale id) fails closed and sends nothing", async () => {
+  const s = setup();
+  s.live("one");
+  const runner = s.make();
+  await runner.connect("p1", "claude", { sessionId: "one", socket: "/tmp/cc-socks/1.sock" });
+  s.live("replacement");
+  s.pending.p1 = "claude";
+  assert.equal((await runner.tick()).woken, 0);
+  assert.deepEqual(runner.routes(), []);
+  assert.deepEqual(s.sockets(), []);
+});
