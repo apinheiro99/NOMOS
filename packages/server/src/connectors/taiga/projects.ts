@@ -64,7 +64,10 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     storyStatuses,
     async create(name, template, states, governed) {
       const taiga = await client();
-      const left = (await mine(taiga)).find((p) => p.name === name && p.description?.includes(CREATING) && !governed.has(String(p.id)));
+      const unfinished = (await mine(taiga)).filter((p) => p.name === name && p.description?.includes(CREATING) && !governed.has(String(p.id)));
+      // Two unfinished projects of one name: which one is ours cannot be known, so none is claimed and none is created.
+      if (unfinished.length > 1) throw new Problem(409, "ambiguous-unfinished-project", "More than one unfinished project", `Taiga holds ${unfinished.length} unfinished projects named "${name}" (${unfinished.map((p) => p.id).join(", ")}). Remove all but one in Taiga, then create the project again.`);
+      const left = unfinished[0];
       const { id } = left ?? ((await taiga.post("/projects", { name, description: `${name}\n\n${CREATING}`, is_private: true })) as { id: number });
       if (left) process.stderr.write(`nomos taiga: resuming the creation of project ${id}\n`);
       try {
