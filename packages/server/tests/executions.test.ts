@@ -908,6 +908,21 @@ test("a move leaves a pointer for who acts next, after the move, once, and a fai
   assert.deepEqual(await use.notifications.pending(id, "claude"), []);
 }));
 
+test("a pointer and its read survive a restart of the server", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source } = await governed(pool);
+  assert.equal((await use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "r1")).decision, "ALLOW");
+  // The process dies right after the move: a new one, on the same database, still owes the pointer once.
+  const second = createUseCases(pool, source);
+  const owed = await second.notifications.pending(id, "claude");
+  assert.deepEqual(owed.map((n) => n.itemRef), [1]);
+  assert.deepEqual(await second.notifications.markRead(id, "claude", [owed[0].id]), { read: 1 });
+  // The reading is kept: nothing is owed again after another restart, and the same key does not write a second pointer.
+  const third = createUseCases(pool, source);
+  assert.deepEqual(await third.notifications.pending(id, "claude"), []);
+  assert.equal((await third.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT }, "r1")).decision, "ALLOW");
+  assert.equal((await pool.query("SELECT 1 FROM notifications")).rowCount, 1);
+}));
+
 test("the inbox failing never undoes the move", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, source, stateOf } = await governed(pool);
   const broken = createExecutions(pool, source, { ...use, notifications: { ...use.notifications, emit: async () => { throw new Error("inbox down"); } } });
