@@ -7,6 +7,10 @@ ALTER TABLE notifications
   ADD COLUMN to_state text,
   ADD COLUMN moved_by text;
 
+-- Which of the two texts an agent reads is a fact of the agent, never read from its name. Agents that existed before are classified once, here.
+ALTER TABLE agent_tokens ADD COLUMN wake_kind text NOT NULL DEFAULT 'claude' CHECK (wake_kind IN ('claude', 'gpt'));
+UPDATE agent_tokens SET wake_kind = 'gpt' WHERE name ~* 'gpt';
+
 -- The two wake texts, one row for the whole of NOMOS. The variables are filled in by the server when a pointer is read.
 CREATE TABLE notification_settings (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
@@ -15,8 +19,8 @@ CREATE TABLE notification_settings (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO notification_settings (claude_text, gpt_text) VALUES
-  ('NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.',
-   'NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.');
+  ('NOMOS: {card} {title} of project {project} moved from {from} to {to} by {by}. Read your notifications in NOMOS before acting, and mark them read.',
+   'NOMOS: {card} {title} of project {project} moved from {from} to {to} by {by}. Read your notifications in NOMOS before acting, and mark them read.');
 
 -- One row per wake a client says it sent. Ids, names and times only: never the text that was sent.
 CREATE TABLE wake_log (

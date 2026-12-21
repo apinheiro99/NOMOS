@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { NotificationSettings, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
+import { NotificationSettings, WAKE_VARIABLES, type Notification, type Wake, type WakeKind } from "@nomos/shared";
 import { Problem, parseInput } from "../problem.js";
 
 const LIMIT = 100;
@@ -20,8 +20,6 @@ export function renderWake(template: string, n: Pick<Notification, "projectName"
   return template.replace(/\{[a-z]+\}/g, (variable) => values[variable] ?? variable);
 }
 
-/** An agent named like ChatGPT reads the GPT text; every other agent reads the Claude text. */
-const forGpt = (agent: string) => /gpt/i.test(agent);
 
 /** The inbox. Only NOMOS writes it, after the workflow event is settled; an actor only ever sees its own. */
 export const createNotifications = (pool: pg.Pool) => ({
@@ -52,9 +50,9 @@ export const createNotifications = (pool: pg.Pool) => ({
   },
 
   /** The pointers with the text each one wakes with, for this agent. Assigned work found live has its own text. */
-  async render(agent: string, pointers: Notification[]): Promise<Notification[]> {
+  async render(kind: WakeKind, pointers: Notification[]): Promise<Notification[]> {
     const { claudeText, gptText } = await this.settings();
-    const template = forGpt(agent) ? gptText : claudeText;
+    const template = kind === "gpt" ? gptText : claudeText;
     return pointers.map((n) => ({ ...n, renderedText: renderWake(n.eventType === "assigned" ? ASSIGNED_TEXT : template, n) }));
   },
 
