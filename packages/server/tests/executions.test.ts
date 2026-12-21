@@ -1222,3 +1222,63 @@ test("automatic promotion follows the active workflow version: without Tasks Clo
   assert.equal((await move(3, "Cancelled")).decision, "ALLOW");
   assert.equal(state.writes, writes + 3);
 }));
+
+test("the key answers only for its intent: actor, item and destination, even while the Connector is offline", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, state } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  const first = await use.executions.execute(id, request, "i1");
+  let calls = 0;
+  const count = () => { calls++; throw new Error("offline"); };
+  const offline = createExecutions(pool, { ...source, liveTasks: async () => count(), liveStories: async () => count(), moveTask: async () => count(), moveStory: async () => count() }, use);
+  assert.deepEqual(await offline.execute(id, request, "i1"), JSON.parse(JSON.stringify(first)));
+  assert.deepEqual(await offline.execute(id, { ...request, actor: "gpt", to: "in progress" }, "i1"), JSON.parse(JSON.stringify(first)));
+  for (const changed of [{ actor: "Claude" }, { item: 2 }, { to: "Cancelled" }, { type: "story" as const }]) await assert.rejects(offline.execute(id, { ...request, ...changed }, "i1"), { code: "idempotency-conflict" });
+  assert.deepEqual([calls, state.writes], [0, 1]);
+}));
+
+test("a request already past its deadline writes nothing and journals nothing, so the key stays free", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, state, open } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  let clock = 0;
+  const late = createExecutions(pool, source, use, 5000, 500, () => (clock += 1000));
+  assert.equal((await late.execute(id, request, "e1")).decision, "DENY");
+  assert.deepEqual([state.writes, await open()], [0, []]);
+  assert.equal((await use.executions.execute(id, request, "e1")).decision, "ALLOW");
+  assert.deepEqual([state.writes, await open()], [1, ["SUCCEEDED"]]);
+}));
+
+test("a write that started and got no answer in time is UNCERTAIN, is never repeated, and a late finish cannot rewrite it", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, source, state, stateOf, open } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  let release!: () => void, sent = 0;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const slow = createExecutions(pool, { ...source, moveTask: async (...args) => { sent++; await gate; return source.moveTask(...args); } }, use, 1);
+  const lost = await slow.execute(id, request, "u1");
+  assert.equal(lost.decision, "UNCERTAIN");
+  assert.deepEqual([sent, state.writes, await open()], [1, 0, ["UNCERTAIN"]]);
+  // Same key and a new key are refused a second write while the first is unknown.
+  assert.equal((await slow.execute(id, request, "u1")).decision, "UNCERTAIN");
+  assert.equal((await use.executions.execute(id, request, "u2")).decision, "DENY");
+  assert.deepEqual([sent, state.writes], [1, 0]);
+  // The late write finishes after NOMOS gave up: the journal is not rewritten by it.
+  release();
+  await gate;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await open(), ["UNCERTAIN"]);
+  // The Connector shows the move later: the next read proves it without writing again.
+  assert.equal(stateOf(1), "In Progress");
+  await use.executions.execute(id, { item: 2, to: "Cancelled", actor: "Claude" }, "u3");
+  assert.deepEqual([await open(), state.writes], [["SUCCEEDED", "SUCCEEDED"], 2]);
+}));
+
+test("two requests with the same key at once make one write", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state } = await governed(pool);
+  const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
+  const results = await Promise.allSettled([use.executions.execute(id, request, "c1"), use.executions.execute(id, request, "c1")]);
+  const settled = results.filter((r) => r.status === "fulfilled");
+  assert.ok(settled.length >= 1);
+  for (const r of results) if (r.status === "rejected") assert.match((r.reason as { code: string }).code, /busy/);
+  assert.equal(state.writes, 1);
+  assert.equal((await use.executions.execute(id, request, "c1")).decision, "ALLOW");
+  assert.equal(state.writes, 1);
+}));
