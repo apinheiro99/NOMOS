@@ -5,7 +5,7 @@
 //   node scripts/git-ci/remote-deploy.ts deploy|rollback --evidence <file> --target staging|production
 //   node scripts/git-ci/remote-deploy.ts test-taiga-up --project <number> | test-taiga-down      (staging)
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -44,7 +44,15 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
   if (request.command === "install") {
     const settings = [need("CI_REGISTRY_IMAGE"), need(names.host), need("NOMOS_ADMIN_ALLOW_FROM"), env.NOMOS_ALLOWED_HOSTS || "-"];
     for (const value of settings) if (!/^[A-Za-z0-9._:/,-]+$/.test(value)) throw new Error("a value for the target has unexpected characters: nothing was sent");
-    const packed = spawnSync("tar", ["-czf", "-", "deploy/prod", "package.json"], { maxBuffer: 32 * 1024 * 1024 });
+    // The CA the runner trusts for GitLab goes along, so a new host can pull from a registry with an internal certificate.
+    const staging = mkdtempSync(path.join(tmpdir(), "nomos-ca-"));
+    const ca: string[] = [];
+    if (env.CI_SERVER_TLS_CA_FILE) {
+      copyFileSync(env.CI_SERVER_TLS_CA_FILE, path.join(staging, "registry-ca.crt"));
+      ca.push("-C", staging, "registry-ca.crt");
+    }
+    const packed = spawnSync("tar", ["-czf", "-", "deploy/prod", "package.json", ...ca], { maxBuffer: 32 * 1024 * 1024 });
+    rmSync(staging, { recursive: true, force: true });
     if (packed.status !== 0) throw new Error("could not pack the deploy files");
     stdin = packed.stdout.toString("base64");
     remote = `d=$(mktemp -d) && base64 -d | tar -xzf - -C $d && sudo -n bash $d/deploy/prod/install-host.sh $d ${settings.join(" ")}; rc=$?; rm -rf $d; exit $rc`;

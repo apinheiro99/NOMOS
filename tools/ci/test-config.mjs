@@ -1,6 +1,6 @@
 // What is this project's own: which tests exist and how one of them runs. The algorithm is test-split.mjs.
 import { spawnSync } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const files = (...patterns) => () => patterns.flatMap((p) => globSync(p)).sort();
@@ -27,7 +27,11 @@ function playwright(items) {
 const node = {
   command: (file) => {
     const cwd = /^packages\/[^/]+/.exec(file)?.[0] ?? ".";
-    return { cmd: process.execPath, args: ["--test", "--test-timeout=120000", path.relative(cwd, file)], cwd };
+    // Each file leaves its own report in the artifact, besides the job trace.
+    mkdirSync("ci-summary", { recursive: true });
+    const report = path.resolve("ci-summary", `${file.replace(/[^A-Za-z0-9.]+/g, "-")}.xml`);
+    const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", `--test-reporter-destination=${report}`];
+    return { cmd: process.execPath, args: ["--test", "--test-timeout=120000", ...reporters, path.relative(cwd, file)], cwd };
   },
   setup: ["df -h /", "npm run build"],
   job: {

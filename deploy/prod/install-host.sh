@@ -29,6 +29,13 @@ if need_docker || need_node; then
   fi
 fi
 
+# A registry behind an internal CA: Docker and the server trust the CA sent by the deploy job.
+if [ -f "$SRC/registry-ca.crt" ]; then
+  install -D -m 644 "$SRC/registry-ca.crt" "/etc/docker/certs.d/${IMAGE%%/*}/ca.crt"
+  install -D -m 644 "$SRC/registry-ca.crt" /usr/local/share/ca-certificates/nomos-registry-ca.crt
+  update-ca-certificates >&2
+fi
+
 install -d -m 755 "$LIB/deploy"
 rm -rf "$LIB/deploy/prod"
 cp -r "$SRC/deploy/prod" "$LIB/deploy/prod"
