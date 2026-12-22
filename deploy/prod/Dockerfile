@@ -13,7 +13,7 @@ ENV NODE_ENV=production \
     NOMOS_HTTP_ALLOW_NON_LOOPBACK=1
 ADD nomos.tgz /opt/nomos/
 WORKDIR /opt/nomos
-# The webhook volume takes its owner from this directory.
+# Where the host mounts the webhook folder.
 RUN install -d -o node -g node /var/lib/nomos/webhooks
 USER node
 EXPOSE 8800

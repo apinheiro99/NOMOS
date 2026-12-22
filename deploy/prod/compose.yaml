@@ -29,7 +29,7 @@ services:
     volumes:
       # The server trusts the certificates its host trusts, so a tool behind a proxy with an internal CA works once the host knows that CA.
       - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
-      - webhooks:/var/lib/nomos/webhooks
+      - ${NOMOS_PRIVATE_PATH:?}/webhooks:/var/lib/nomos/webhooks
     ports:
       - "${NOMOS_BIND:?host address of the UI and API port}:${NOMOS_PORT:-8800}:8800"
     networks: [default, data]
@@ -53,9 +53,6 @@ services:
       timeout: 5s
       retries: 24
     networks: [data]
-
-volumes:
-  webhooks:
 
 networks:
   default:

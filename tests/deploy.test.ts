@@ -221,6 +221,15 @@ test("remote deploy: pinned host key, only the installed script runs, and neithe
   assert.equal(readFileSync(evidence, "utf8"), '{"ok":false}');
 });
 
+test("remote deploy: install sends the deploy files and the host settings, and runs only the installer", () => {
+  const r = sshRecorder(0, "");
+  const env = { ...sshEnv, CI_REGISTRY_IMAGE: "registry.example.com/nomos", NOMOS_ADMIN_ALLOW_FROM: "10.0.0.1,10.0.0.2" };
+  assert.equal(remoteDeploy(parseRequest(["install", "--target", "staging"]), env, r.run), 0);
+  assert.match(r.all[0]!.args.at(-1)!, /sudo -n bash \$d\/deploy\/prod\/install-host\.sh \$d registry\.example\.com\/nomos \S+ 10\.0\.0\.1,10\.0\.0\.2 -;/);
+  assert.ok(r.all[0]!.stdin!.length > 1000);
+  assert.throws(() => remoteDeploy({ command: "install", target: "staging" }, { ...env, NOMOS_ADMIN_ALLOW_FROM: "1; reboot" }, r.run), /unexpected characters/);
+});
+
 test("remote deploy: a missing variable or an unexpected character stops before anything is sent", () => {
   const r = sshRecorder();
   assert.throws(() => remoteDeploy({ command: "rollback", target: "staging", evidence: "x" }, { ...sshEnv, STAGING_HOST: "" }, r.run), /STAGING_HOST is not set/);

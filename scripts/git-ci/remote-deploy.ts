@@ -1,5 +1,7 @@
 // Asks the target host, over SSH, to run its installed deploy script (deploy/prod/nomos-deploy) and keeps the JSON result.
-// The runner sends no code and no setting of the host: only the image digest, the pipeline number and, on stdin, the job token.
+// `install` sends deploy/prod and runs install-host.sh, which makes a new host ready. `deploy` sends only the image digest, the pipeline number
+// and, on stdin, the job token.
+//   node scripts/git-ci/remote-deploy.ts install --target staging|production
 //   node scripts/git-ci/remote-deploy.ts deploy|rollback --evidence <file> --target staging|production
 //   node scripts/git-ci/remote-deploy.ts test-taiga-up --project <number> | test-taiga-down      (staging)
 import { spawnSync } from "node:child_process";
@@ -13,6 +15,7 @@ import { parseArgs } from "node:util";
 export type Run = (command: string, args: string[], stdin?: string) => { status: number; stdout: string };
 export type Request =
   | { command: "deploy" | "rollback"; target: "staging" | "production"; evidence: string }
+  | { command: "install"; target: "staging" | "production" }
   | { command: "test-taiga-up"; project: string }
   | { command: "test-taiga-down" };
 
@@ -37,6 +40,15 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
 
   const args: string[] = [request.command];
   let stdin: string | undefined;
+  let remote: string | undefined;
+  if (request.command === "install") {
+    const settings = [need("CI_REGISTRY_IMAGE"), need(names.host), need("NOMOS_ADMIN_ALLOW_FROM"), env.NOMOS_ALLOWED_HOSTS || "-"];
+    for (const value of settings) if (!/^[A-Za-z0-9._:/,-]+$/.test(value)) throw new Error("a value for the target has unexpected characters: nothing was sent");
+    const packed = spawnSync("tar", ["-czf", "-", "deploy/prod", "package.json"], { maxBuffer: 32 * 1024 * 1024 });
+    if (packed.status !== 0) throw new Error("could not pack the deploy files");
+    stdin = packed.stdout.toString("base64");
+    remote = `d=$(mktemp -d) && base64 -d | tar -xzf - -C $d && sudo -n bash $d/deploy/prod/install-host.sh $d ${settings.join(" ")}; rc=$?; rm -rf $d; exit $rc`;
+  }
   if (request.command === "deploy") {
     args.push(need("RELEASE_IMAGE"), need("CI_PIPELINE_IID"), need("CI_REGISTRY_USER"));
     // Only production has it: the tag is created after staging approved the commit.
@@ -52,7 +64,7 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
     const keyFile = path.join(local, "key");
     writeFileSync(keyFile, key, { mode: 0o600 });
     const options = ["IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=yes", `UserKnownHostsFile=${knownHosts}`, "GlobalKnownHostsFile=/dev/null", "ConnectTimeout=15", "ServerAliveInterval=15"];
-    const { status, stdout } = run("ssh", ["-i", keyFile, ...options.flatMap((o) => ["-o", o]), target, `sudo -n /usr/local/sbin/nomos-deploy ${args.join(" ")}`], stdin);
+    const { status, stdout } = run("ssh", ["-i", keyFile, ...options.flatMap((o) => ["-o", o]), target, remote ?? `sudo -n /usr/local/sbin/nomos-deploy ${args.join(" ")}`], stdin);
     if ("evidence" in request) {
       // An exit 0 without a result means the deploy did not really run.
       if (status === 0 && stdout.trim() === "") throw new Error("the target finished without a deployment result");
@@ -72,8 +84,9 @@ export function parseRequest(argv: string[]): Request {
   // The number becomes an id in Taiga.
   if (command === "test-taiga-up" && argv.length === 3 && /^[1-9]\d{0,8}$/.test(values.project ?? "")) return { command, project: values.project! };
   const { target, evidence } = values;
+  if (command === "install" && argv.length === 3 && (target === "staging" || target === "production")) return { command, target };
   if ((command !== "deploy" && command !== "rollback") || extra.length > 0 || values.project !== undefined || !evidence || (target !== "staging" && target !== "production")) {
-    throw new Error("usage: remote-deploy.ts deploy|rollback --target staging|production --evidence <file> | test-taiga-up --project <number> | test-taiga-down");
+    throw new Error("usage: remote-deploy.ts install --target staging|production | deploy|rollback --target staging|production --evidence <file> | test-taiga-up --project <number> | test-taiga-down");
   }
   return { command, target, evidence };
 }

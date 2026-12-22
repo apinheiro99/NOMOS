@@ -165,6 +165,7 @@ workflow:
     name: staging
   resource_group: nomos-staging
   script:
+    - node scripts/git-ci/remote-deploy.ts install --target staging
     - node scripts/git-ci/remote-deploy.ts deploy --target staging --evidence deploy-evidence/staging.json
   artifacts:
     when: always
@@ -253,6 +254,7 @@ workflow:
       optional: true
   # RELEASE_TAG, from "Release Tag", is the version production shows.
   script:
+    - node scripts/git-ci/remote-deploy.ts install --target production
     - node scripts/git-ci/remote-deploy.ts deploy --target production --evidence deploy-evidence/production.json
 
 # Goes back to the previous image of production. It is always available and never keeps a pipeline waiting.
