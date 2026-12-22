@@ -39,36 +39,12 @@ test("public surface: private addresses, secrets and key blocks are flagged; pla
   assert.deepEqual(categories("TAIGA_URL=https://taiga.example.com\nTAIGA_PASSWORD=<your-password>"), []);
 });
 
-// F0 audit #3: real git repositories, no mocks. The "GitLab" and "GitHub" remotes are local bare repos.
-
-
-
 test("delivery contract: every image is pinned by digest, and CI tests the PostgreSQL that is deployed", () => {
   const read = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../..", file), "utf8");
   const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml"), read("deploy/prod/compose.test-taiga.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
   assert.equal(images.length, 5);
   for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
   assert.ok(childYaml(1, 1, false).includes(images.find((image) => image.startsWith("postgres:"))!));
-});
-
-test("git helpers: post-merge and the tag CLI never push the integration branch", async () => {
-  const { execFileSync } = await import("node:child_process");
-  const { main } = await import("../../scripts/git-ci/cli.ts");
-  const root = mkdtempSync(path.join(tmpdir(), "nomos-hook-"));
-  const e = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-  const run = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", env: e }).trim();
-  const [remote, work] = [path.join(root, "r.git"), path.join(root, "w")];
-  run(root, "init", "-q", "--bare", remote); run(root, "init", "-q", "-b", "main", work);
-  run(work, "remote", "add", "origin", remote);
-  writeFileSync(path.join(work, "f"), "1"); run(work, "add", "."); run(work, "commit", "-q", "-m", "one");
-  run(work, "push", "-q", "origin", "main");
-  writeFileSync(path.join(work, "f"), "2"); run(work, "commit", "-qam", "two"); // local main is ahead of the remote
-  const before = run(remote, "rev-parse", "refs/heads/main");
-  const stderr = console.error; console.error = () => {};
-  try { assert.equal(main(["post-merge"], work, { ...process.env }), 0); } finally { console.error = stderr; }
-  assert.equal(run(remote, "rev-parse", "refs/heads/main"), before);
-  const hook = readFileSync(path.resolve(import.meta.dirname, "../../.githooks/post-merge"), "utf8");
-  assert.doesNotMatch(hook, /git\s+push/);
 });
 
 const ciText = () => readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");

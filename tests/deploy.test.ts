@@ -31,7 +31,7 @@ function host({ broken = [] as number[], tunnel = false, tunnelReady = true } = 
       calls.push({ args, ...(io.env ? { env: io.env } : {}) });
       if (io.output) writeFileSync(io.output, "bytes");
       if (args[0] === "compose" && !args.includes("nomos-postgres")) running = io.env!.NOMOS_IMAGE.split(":")[1];
-      if (args[0] === "exec" && args[1] === "nomos-server") {
+      if (args[0] === "exec" && args[1] === "nomos") {
         if (broken.some((n) => buildId(n) === running)) throw new Error("docker exec failed (exit 1)");
         return JSON.stringify({ ok: true, build: running, commit: COMMIT });
       }
@@ -54,11 +54,22 @@ test("deploy: the candidate is promoted after a valid backup, and the one it rep
   assert.equal((await deploy(h.target, image(2), 2, h.deps)).ok, true);
   const state = readState(h.target);
   assert.deepEqual([state.current?.build, state.previous?.build, state.order], [buildId(2), buildId(1), 2]);
-  const steps = ["pull", "pg_dump", "pg_restore", "--remove-orphans", "nomos-server"].map(h.order);
+  const steps = [...["pull", "pg_dump", "pg_restore", "--remove-orphans"].map(h.order), h.calls.findIndex((c) => c.args[0] === "exec" && c.args[1] === "nomos")];
   assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
   assert.equal(h.backups().length, 2);
   assert.equal(h.calls.find((c) => c.env)!.env!.NOMOS_ALLOWED_HOSTS, "nomos.example.com");
   assert.ok(!existsSync(path.join(h.target.root, "state", "deploy.lock")));
+});
+
+test("deploy: the release tag reaches the server, and a rollback brings back the one of the image it restores", async () => {
+  const h = host();
+  const shown = () => h.calls.filter((c) => c.env?.NOMOS_IMAGE && !c.args.includes("nomos-postgres")).at(-1)!.env!.NOMOS_RELEASE;
+  await deploy(h.target, image(1), 1, h.deps, "v2026.12.000139");
+  await deploy(h.target, image(2), 2, h.deps, "v2026.12.000140");
+  assert.equal(shown(), "v2026.12.000140");
+  assert.equal(readState(h.target).current?.release, "v2026.12.000140");
+  await rollback(h.target, h.deps);
+  assert.equal(shown(), "v2026.12.000139");
 });
 
 test("deploy: only the seven newest backups and the images of current and previous stay", async () => {
@@ -86,7 +97,7 @@ test("deploy: a candidate that never gets ready is replaced by the current image
 test("deploy: a first deployment that fails is stopped, not left restarting", async () => {
   const h = host({ broken: [1] });
   assert.equal((await deploy(h.target, image(1), 1, h.deps)).ok, false);
-  assert.deepEqual(h.calls.at(-1)!.args, ["stop", "nomos-server"]);
+  assert.deepEqual(h.calls.at(-1)!.args, ["stop", "nomos"]);
   assert.equal(readState(h.target).current, null);
 });
 

@@ -1,5 +1,5 @@
 // The deploy transaction. It runs ON the target host (scripts/git-ci/remote-deploy.ts brings it there) and needs only Node 26 and Docker Compose.
-//   node deploy/prod/deploy.ts deploy   --image <registry image@sha256> --order <pipeline iid> --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
+//   node deploy/prod/deploy.ts deploy   --image <registry image@sha256> --order <pipeline iid> [--release <tag>] --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   node deploy/prod/deploy.ts rollback --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   both also take: --allowed-hosts <list>  --tunnel on|off (default off)  and, for a rehearsal beside a real stack, --stack <name> --port <n>
 // <root>/state/state.json names two known-good deployments, `current` and `previous`. A candidate becomes `current` only after /readyz answers with
@@ -17,7 +17,8 @@ type Io = { env?: Record<string, string>; input?: string; output?: string; /** S
 /** Runs docker, returns its stdout, throws when it does not exit 0. */
 export type Docker = (args: string[], io?: Io) => string;
 export type Deps = { docker: Docker; sleep: (ms: number) => Promise<unknown>; freeBytes: (dir: string) => number };
-export type Deployment = { build: string; commit: string; image: string; deployedAt: string };
+/** `release` is the release tag of the commit, what people see; `build` is the pipeline that built the image, what the deploy checks. */
+export type Deployment = { build: string; commit: string; image: string; deployedAt: string; release?: string };
 export type State = { current: Deployment | null; previous: Deployment | null; /** Newest pipeline ever promoted here. */ order: number };
 export type Target = { root: string; private: string; bind: string; adminAllowFrom: string; allowedHosts: string; tunnel: boolean; stack: string; port: number; attempts: number };
 
@@ -99,11 +100,11 @@ function preflight(t: Target, deps: Deps) {
   if (problems.length > 0) throw new Error(`the host is not ready, nothing was changed:\n  ${problems.join("\n  ")}`);
 }
 
-function compose(t: Target, deps: Deps, image: string, ...args: string[]) {
+function compose(t: Target, deps: Deps, { image, release }: Pick<Deployment, "image" | "release">, ...args: string[]) {
   const files = ["compose.yaml", ...(t.tunnel ? ["compose.tunnel.yaml"] : [])].flatMap((file) => ["-f", path.join(import.meta.dirname, file)]);
   deps.docker(["compose", "-p", t.stack, "--env-file", path.join(t.private, ".env"), ...files, ...args], {
     env: {
-      NOMOS_STACK: t.stack, NOMOS_IMAGE: image, NOMOS_PRIVATE_PATH: t.private, NOMOS_BIND: t.bind, NOMOS_PORT: String(t.port),
+      NOMOS_STACK: t.stack, NOMOS_IMAGE: image, NOMOS_RELEASE: release ?? "", NOMOS_PRIVATE_PATH: t.private, NOMOS_BIND: t.bind, NOMOS_PORT: String(t.port),
       NOMOS_ADMIN_ALLOW_FROM: t.adminAllowFrom, NOMOS_ALLOWED_HOSTS: t.allowedHosts, NOMOS_TUNNEL_BINARY: tunnelBinary(t), NOMOS_TUNNEL_DIR: tunnelDir(t),
     },
   });
@@ -125,7 +126,7 @@ function backup(t: Target, deps: Deps, image: string, name: string) {
     // The container's postgres user must be able to enter it whatever the deployer's umask is.
     chmodSync(data, 0o755);
   }
-  compose(t, deps, image, "up", "-d", "--wait", "--no-recreate", "nomos-postgres");
+  compose(t, deps, { image }, "up", "-d", "--wait", "--no-recreate", "nomos-postgres");
   const dir = path.join(t.private, "backups");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const partial = path.join(dir, "partial");
@@ -164,8 +165,8 @@ async function waitForTunnel(t: Target, deps: Deps) {
 }
 
 async function run(t: Target, deps: Deps, d: Deployment) {
-  compose(t, deps, d.image, "up", "-d", "--remove-orphans");
-  await waitForRelease(`${t.stack}-server`, d, t.attempts, deps);
+  compose(t, deps, d, "up", "-d", "--remove-orphans");
+  await waitForRelease(t.stack, d, t.attempts, deps);
   if (t.tunnel) await waitForTunnel(t, deps);
 }
 
@@ -175,7 +176,7 @@ async function replace(t: Target, deps: Deps, candidate: Deployment, fallback: D
     await run(t, deps, candidate);
     return { ok: true } as const;
   } catch (error) {
-    const server = `${t.stack}-server`;
+    const server = t.stack;
     // The failed container is about to disappear: its log stays on the host.
     try { deps.docker(["logs", server], { output: path.join(t.root, "state", "failed-server.log"), merge: true }); } catch { /* it may never have been created */ }
     let restored = false;
@@ -191,7 +192,7 @@ async function replace(t: Target, deps: Deps, candidate: Deployment, fallback: D
   }
 }
 
-export function deploy(t: Target, ref: string, order: number, deps: Deps = defaultDeps) {
+export function deploy(t: Target, ref: string, order: number, deps: Deps = defaultDeps, release?: string) {
   return withLock(t, async () => {
     const state = readState(t);
     if (order < state.order) throw new Error(`pipeline ${order} is older than ${state.order}, already deployed here: nothing was changed`);
@@ -204,7 +205,7 @@ export function deploy(t: Target, ref: string, order: number, deps: Deps = defau
     const commit = String(labels["org.opencontainers.image.revision"]);
     if (!/^v\d{4}\.\d{2}\.\d{6}$/.test(build) || !/^[0-9a-f]{40}$/.test(commit)) throw new Error(`${ref} is not a NOMOS release image`);
     const now = new Date().toISOString();
-    const candidate: Deployment = { build, commit, image: `${t.stack}-server:${build}`, deployedAt: now };
+    const candidate: Deployment = { build, commit, image: `${t.stack}-server:${build}`, deployedAt: now, ...(release ? { release } : {}) };
     deps.docker(["tag", ref, candidate.image]);
     // Only the stack tag stays: the digest reference would keep every old image on the disk.
     if (ref.includes("@sha256:")) deps.docker(["image", "rm", ref]);
@@ -244,7 +245,7 @@ function removeOldImages(t: Target, deps: Deps, keep: (string | undefined)[]) {
   }
 }
 
-const FLAGS = ["image", "order", "root", "private", "bind", "admin-allow-from", "allowed-hosts", "tunnel", "stack", "port"];
+const FLAGS = ["image", "order", "root", "private", "bind", "admin-allow-from", "allowed-hosts", "tunnel", "stack", "port", "release"];
 
 export function parseArgs(argv: string[]) {
   const [command, ...rest] = argv;
@@ -264,13 +265,15 @@ export function parseArgs(argv: string[]) {
   if (command === "rollback") return { command, target } as const;
   const order = Number(need("order"));
   if (!Number.isSafeInteger(order) || order < 1) throw new Error("--order must be a positive integer");
-  return { command, target, image: need("image"), order } as const;
+  const release = flags.release || undefined;
+  if (release && !/^v\d{4}\.\d{2}\.\d{6}$/.test(release)) throw new Error("--release is a release tag");
+  return { command, target, image: need("image"), order, release } as const;
 }
 
 if (import.meta.main) {
   try {
     const request = parseArgs(process.argv.slice(2));
-    const result = await (request.command === "deploy" ? deploy(request.target, request.image, request.order) : rollback(request.target));
+    const result = await (request.command === "deploy" ? deploy(request.target, request.image, request.order, defaultDeps, request.release) : rollback(request.target));
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exitCode = result.ok ? 0 : 1;
   } catch (error) {

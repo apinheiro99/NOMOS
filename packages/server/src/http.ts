@@ -69,7 +69,7 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
     adminAllowFrom,
     uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
     extensionRoot: env.NOMOS_EXTENSION_ROOT ?? DEFAULT_EXTENSION_ROOT,
-    build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
+    build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown", ...(env.NOMOS_RELEASE ? { release: env.NOMOS_RELEASE } : {}) },
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
     ...(webhookDir ? { webhookDir } : {}),
   };

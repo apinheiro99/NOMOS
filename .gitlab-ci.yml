@@ -251,6 +251,7 @@ workflow:
     - "Release Tag"
     - job: "Publish GitHub"
       optional: true
+  # RELEASE_TAG, from "Release Tag", is the version production shows.
   script:
     - node scripts/git-ci/remote-deploy.ts deploy --target production --evidence deploy-evidence/production.json
 

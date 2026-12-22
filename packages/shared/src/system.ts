@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Identity of the running server, as reported by /readyz and shown in the menu footer. */
-export const BuildInfo = z.object({ build: z.string(), commit: z.string() });
+export const BuildInfo = z.object({ build: z.string(), commit: z.string(), release: z.string().optional() });
 export type BuildInfo = z.infer<typeof BuildInfo>;
 
 /** What a Connector may offer. The pills and the Config screen use these ids. */
