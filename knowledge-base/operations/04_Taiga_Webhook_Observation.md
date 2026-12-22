@@ -44,9 +44,3 @@ The endpoint may accept and persist an unknown payload, but that does not make t
 ## Security
 
 Do not treat a temporary unauthenticated webhook experiment as a production integration. Network egress allowances and global GitLab/Taiga settings must be reviewed separately after experiments.
-
-## GitLab webhook experiment — historical evidence
-
-A temporary GitLab pipeline-event webhook was deliberately pointed at the Taiga webhook receiver during dogfood. The receiver returned HTTP 204 and persisted the body under `raw/`; because the payload was not Taiga-shaped, it was classified under `unknown/`. This proved only generic HTTP reception/persistence behavior. It **did not prove GitLab semantic integration** and must not be used as a production GitLab integration pattern.
-
-The experiment also showed that self-managed GitLab local-network webhook delivery may be blocked by outbound-request security policy. Any future GitLab webhook integration must use its own authenticated, typed contract and must review network policy explicitly rather than reusing `/taiga-webhook`.
