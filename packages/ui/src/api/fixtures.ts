@@ -42,7 +42,6 @@ export const AVAILABLE: ConnectorProject[] = [
 const state = (id: string, name: string, x: number, y: number, flags: Partial<WorkflowState> = {}): WorkflowState => ({
   id, itemType: "task", name, color: STATE_COLOR, x, y, initial: false, terminal: false, active: false, connectorStatus: id, ...flags,
 });
-const guard = (id: string): PillUse => ({ id, pill: "owner-required", version: 1, params: {} });
 const assign = (id: string, actor: string): PillUse => ({ id, pill: "assign-actor", version: 1, params: { actor } });
 
 const DAY = 86_400_000;
@@ -59,8 +58,8 @@ const gptOnly: WorkflowDocument = {
     state("done", "Done", 760, 160, { terminal: true }),
   ],
   transitions: [
-    { id: "start", from: "todo", to: "progress", guards: [guard("g1")], effects: [] },
-    { id: "submit", from: "progress", to: "validation", guards: [guard("g2")], effects: [] },
+    { id: "start", from: "todo", to: "progress", guards: [], effects: [] },
+    { id: "submit", from: "progress", to: "validation", guards: [], effects: [] },
     { id: "approve", from: "validation", to: "done", guards: [], effects: [] },
     { id: "rework", from: "validation", to: "progress", guards: [], effects: [assign("e1", DEFAULT_ACTOR)] },
   ],
@@ -72,7 +71,7 @@ const gptClaude: WorkflowDocument = {
   transitions: [
     ...gptOnly.transitions.map((t) => (t.id === "submit" ? { ...t, effects: [assign("e2", "claude")] } : t)),
     { id: "block", from: "progress", to: "blocked", guards: [], effects: [assign("e3", "owner")] },
-    { id: "unblock", from: "blocked", to: "progress", guards: [guard("g3")], effects: [] },
+    { id: "unblock", from: "blocked", to: "progress", guards: [], effects: [] },
   ],
 };
 

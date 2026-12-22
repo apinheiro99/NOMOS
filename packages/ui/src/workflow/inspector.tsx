@@ -133,6 +133,9 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
 
 function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
   const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []).sort((a, b) => a.name.localeCompare(b.name));
+  /** The Transition NOMOS takes by itself leaves an active State for one that is not final: only there someone else can be chosen. */
+  const stateOf = (id: string) => document.states.find((s) => s.id === id);
+  const promotes = stateOf(transition.from)?.active === true && stateOf(transition.to)?.terminal === false;
   /** A published template is copied into the workflow; one with the same name there is replaced by the newer text. */
   const choose = (use: PillUse, name: string, chosen: string) => {
     let value = chosen;
@@ -144,7 +147,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
       if (!existing) onEdit({ type: "add-artifact", id: value });
       onEdit({ type: "update-artifact", id: value, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
     }
-    onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: { ...use.params, [name]: value } });
+    onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: Object.fromEntries(Object.entries({ ...use.params, [name]: value }).filter(([, v]) => v !== "")) });
   };
   return (
     <>
@@ -165,12 +168,12 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
               const pill = findPill(use.pill, use.version);
               return (
                 <PillCard key={use.id} kind={kind} name={pill?.name ?? use.pill} onRemove={() => onEdit({ type: "remove-pill", transitionId: transition.id, id: use.id })}>
-                  {pill?.params.map((param) => (
-                    <Field key={param.name} label={param.kind === "artifact" ? "Template" : param.label} error={use.params[param.name] ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
+                  {pill?.params.filter((param) => !param.optional || promotes).map((param) => (
+                    <Field key={param.name} label={param.kind === "artifact" ? "Template" : param.label} error={use.params[param.name] || param.optional ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
                       <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => choose(use, param.name, e.target.value)}>
-                        {!use.params[param.name] && <option value="">Choose…</option>}
+                        {!use.params[param.name] && !param.optional && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
-                          <option value={DEFAULT_ACTOR}>Project default</option>
+                          <option value="">NOMOS</option>
                           <ActorOptions actors={actors} />
                         </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : <>
                           {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
@@ -208,7 +211,7 @@ function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "documen
       <Field label="Assign to">{(control) => (
         <select {...control} value={value} onChange={(e) => assign(e.target.value)}>
           <option value="keep">Keep the assignee</option>
-          <option value={`actor:${DEFAULT_ACTOR}`}>Project default</option>
+          <option value={`actor:${DEFAULT_ACTOR}`}>By Execution Type (Actors)</option>
           {actors.map((a) => <option key={a.id} value={`actor:${a.id}`}>{a.name}</option>)}
           <option value="assign-recipient">{PILLS.find((p) => p.id === "assign-recipient")!.name}</option>
           <option value="assign-author">{PILLS.find((p) => p.id === "assign-author")!.name}</option>

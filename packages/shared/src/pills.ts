@@ -3,7 +3,7 @@ import { z } from "zod";
 // The official catalog. A pill is a capability shipped with NOMOS; configuration composes pills, it never defines new ones.
 
 /** Parameter kinds the UI knows how to edit. `actor` accepts an actor id or DEFAULT_ACTOR; `artifact`, the id of an artifact of the workflow; `choice`, one of `options`. */
-export type PillParam = { name: string; label: string; kind: "actor" | "artifact" | "choice"; options?: readonly string[] };
+export type PillParam = { name: string; label: string; kind: "actor" | "artifact" | "choice"; options?: readonly string[]; /** Left out, the default of the rule applies. */ optional?: true };
 
 export type Pill = {
   id: string;
@@ -25,15 +25,6 @@ export const DEFAULT_ACTOR = "default";
 
 export const PILLS: readonly Pill[] = [
   {
-    id: "owner-required",
-    version: 1,
-    kind: "guard",
-    name: "Require Assignee",
-    description: "The work item must have an owner before it can move.",
-    params: [],
-    requires: "work_item.read",
-  },
-  {
     id: "artifact-required",
     version: 1,
     kind: "guard",
@@ -43,21 +34,12 @@ export const PILLS: readonly Pill[] = [
     requires: "work_item.comment",
   },
   {
-    id: "actor-required",
-    version: 1,
-    kind: "guard",
-    name: "Only This Actor Moves",
-    description: "Only this actor can take the Transition, besides the permission to execute.",
-    params: [{ name: "actor", label: "Actor", kind: "actor" }],
-    requires: "work_item.read",
-  },
-  {
     id: "tasks-closed",
     version: 1,
     kind: "guard",
     name: "All Tasks closed",
-    description: "Every Task of the Story must be in a final State. On a Transition that leaves the Story's active State, NOMOS also takes it by itself when the last Task closes.",
-    params: [],
+    description: "Every Task of the Story must be in a final State. On a Transition that leaves the Story's active State, NOMOS also takes it by itself when the last Task closes, or gives the Story to the actor chosen to move it.",
+    params: [{ name: "mover", label: "Moved by", kind: "actor", optional: true }],
     requires: "work_item.read",
     item: "story",
   },
@@ -106,7 +88,10 @@ export const findPill = (id: string, version: number): Pill | undefined => PILLS
 
 /** Parameters must be exactly the declared ones, all filled in. */
 export function pillParams(pill: Pill) {
-  return z.strictObject(Object.fromEntries(pill.params.map((p) => [p.name, p.options ? z.enum(p.options as [string, ...string[]]) : z.string().min(1)])));
+  return z.strictObject(Object.fromEntries(pill.params.map((p) => {
+    const value = p.options ? z.enum(p.options as [string, ...string[]]) : z.string().min(1);
+    return [p.name, p.optional ? value.optional() : value];
+  })));
 }
 
 export const isAssign = (pillId: string): boolean => PILLS.some((p) => p.id === pillId && p.assigns);

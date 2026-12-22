@@ -3,7 +3,7 @@ import test from "node:test";
 import { WorkflowDocument, emptyWorkflow } from "@nomos/shared";
 import { applyEdit, editorReducer, startHistory, type Edit, type History } from "../src/workflow/editor.ts";
 
-const pill = (id: string) => ({ id, pill: "owner-required", version: 1, params: {} });
+const pill = (id: string) => ({ id, pill: "set-blocked", version: 1, params: {} });
 const run = (edits: Edit[], start = emptyWorkflow()) => edits.reduce(editorReducer, startHistory(start));
 const drawn = run([
   { type: "add-state", id: "a", x: 0, y: 0 },

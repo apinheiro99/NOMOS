@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -274,4 +274,69 @@ test("a deleted workflow version whose template is gone is not restored until th
   await use.retention.restore(childItem.key);
   const back = (await use.workflows.versions(project.id)).find((v) => v.number === child.number)!;
   assert.deepEqual([back.basedOn, back.document.artifacts.at(-1)!.name], [null, "Own"]);
+}));
+
+test("what is deleted is kept for 5 days unless someone chooses otherwise", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  assert.equal((await pool.query("SELECT days FROM retention")).rows[0].days, 5);
+}));
+
+test("the owner and actor rules leave every stored workflow: published, draft and deleted", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-mig-"));
+  const all = path.resolve(import.meta.dirname, "../migrations");
+  for (const file of await readdir(all)) if (file < "0026") await copyFile(path.join(all, file), path.join(before, file));
+  await migrate(pool, before);
+  const use = (pill: string) => ({ id: pill, pill, version: 1, params: {} });
+  const document = { states: [], artifacts: [], transitions: [
+    { id: "a", guards: [use("owner-required"), use("artifact-required"), use("actor-required")], effects: [use("set-blocked")] },
+    { id: "b", guards: [use("owner-required")], effects: [] },
+    { id: "c", guards: [], effects: [] },
+    { id: "d", guards: [use("tasks-closed"), use("actor-required"), use("artifact-required")], effects: [] },
+  ] };
+  const bare = { states: [], artifacts: [] };
+  const project = (await pool.query("INSERT INTO projects (name) VALUES ('Old') RETURNING id")).rows[0].id;
+  await pool.query("INSERT INTO workflow_versions (project_id, number, status, author, document) VALUES ($1, 1, 'draft', 'x', $2)", [project, JSON.stringify(document)]);
+  await pool.query("INSERT INTO deleted_items (name, kind, expires_at, data) VALUES ('Old v1', 'Workflow version', now() + interval '1 day', $1)", [JSON.stringify({ project_id: project, number: 2, document })]);
+  await pool.query("INSERT INTO workflow_versions (project_id, number, status, author, document) VALUES ($1, 3, 'draft', 'x', $2)", [project, JSON.stringify(bare)]);
+  const template = { versions: [{ id: "t" }], document };
+  await pool.query("INSERT INTO deleted_items (name, kind, expires_at, data) VALUES ('T', 'Template', now() + interval '1 day', $1)", [JSON.stringify(template)]);
+  await migrate(pool);
+  const kept = [{ id: "a", guards: [use("artifact-required")], effects: [use("set-blocked")] }, { id: "b", guards: [], effects: [] }, { id: "c", guards: [], effects: [] }, { id: "d", guards: [use("tasks-closed"), use("artifact-required")], effects: [] }];
+  assert.deepEqual((await pool.query("SELECT document->'transitions' AS t FROM workflow_versions")).rows[0].t, kept);
+  assert.deepEqual((await pool.query("SELECT data->'document'->'transitions' AS t FROM deleted_items WHERE kind = 'Workflow version'")).rows[0].t, kept);
+  assert.deepEqual((await pool.query("SELECT data FROM deleted_items WHERE kind = 'Template'")).rows[0].data, template);
+  assert.deepEqual((await pool.query("SELECT document FROM workflow_versions WHERE number = 3")).rows[0].document, bare);
+  // Running the conversion again changes nothing.
+  const once = (await pool.query("SELECT document FROM workflow_versions ORDER BY number")).rows;
+  await pool.query((await readFile(path.join(all, "0026_assignee_rules.sql"), "utf8")));
+  assert.deepEqual((await pool.query("SELECT document FROM workflow_versions ORDER BY number")).rows, once);
+  await rm(before, { recursive: true });
+}));
+
+test("19-20/12: a State only one actor could leave still gets the card to that actor on the way in", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-mig-"));
+  const all = path.resolve(import.meta.dirname, "../migrations");
+  for (const file of await readdir(all)) if (file < "0026") await copyFile(path.join(all, file), path.join(before, file));
+  await migrate(pool, before);
+  const only = (actor: string) => ({ id: "g", pill: "actor-required", version: 1, params: { actor } });
+  const to = (id: string, actor: string) => ({ id, pill: "assign-actor", version: 1, params: { actor } });
+  const move = (id: string, from: string, target: string, guards: object[] = [], effects: object[] = []) => ({ id, from, to: target, guards, effects });
+  const document = { states: [], artifacts: [], transitions: [
+    move("in-kept", "work", "decision"),
+    move("in-named", "ready", "decision", [], [to("e", "gpt")]),
+    move("out-a", "decision", "work", [only("owner")]),
+    move("out-b", "decision", "done", [only("owner")]),
+    // Leaves that do not all ask for the same actor name nobody.
+    move("in-mixed", "work", "review"),
+    move("mixed-a", "review", "done", [only("gpt")]),
+    move("mixed-b", "review", "ready"),
+  ] };
+  const project = (await pool.query("INSERT INTO projects (name) VALUES ('Old') RETURNING id")).rows[0].id;
+  await pool.query("INSERT INTO workflow_versions (project_id, number, status, author, document) VALUES ($1, 1, 'draft', 'x', $2)", [project, JSON.stringify(document)]);
+  await migrate(pool);
+  const after = (await pool.query("SELECT document->'transitions' AS t FROM workflow_versions")).rows[0].t as { id: string; effects: { pill: string; params: Record<string, string> }[] }[];
+  assert.deepEqual(after.map((t) => [t.id, t.effects.map((e) => `${e.pill} ${e.params.actor}`)]), [
+    ["in-kept", ["assign-actor owner"]], ["in-named", ["assign-actor gpt"]], ["out-a", []], ["out-b", []], ["in-mixed", []], ["mixed-a", []], ["mixed-b", []],
+  ]);
+  await rm(before, { recursive: true });
 }));

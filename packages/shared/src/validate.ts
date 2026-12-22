@@ -80,7 +80,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
           continue;
         }
         if (!pillParams(pill).safeParse(use.params).success) report("error", "pill-params", `Fill in ${pill.name} on ${label}.`, target);
-        else if (pill.params.some((p) => p.kind === "actor" && use.params[p.name] !== DEFAULT_ACTOR && !context.actors.includes(use.params[p.name]))) {
+        else if (pill.params.some((p) => p.kind === "actor" && use.params[p.name] !== undefined && use.params[p.name] !== DEFAULT_ACTOR && !context.actors.includes(use.params[p.name]))) {
           report("error", "actor-unknown", `${pill.name} on ${label} points to an actor that left the project.`, target);
         }
         else if (pill.params.some((p) => p.kind === "artifact" && !doc.artifacts.some((a) => a.id === use.params[p.name]))) {

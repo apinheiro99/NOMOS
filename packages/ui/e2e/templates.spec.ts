@@ -278,3 +278,11 @@ test("a used template lists many users, and moves them to the replacement", asyn
   await library(page).getByRole("button", { name: /^Workflow Request/ }).hover();
   await expect(page.getByRole("tooltip")).toContainText("Used by 2");
 });
+
+test("19-20/12: each group of the library is in alphabetical order, a new template included", async ({ page }) => {
+  await page.goto("/#/templates");
+  const list = page.getByRole("region", { name: "Templates", exact: true });
+  await list.getByRole("button", { name: "Add template" }).click();
+  await expect(list.locator("ul.names").nth(0).getByRole("button")).toHaveText(["Blocker Report", "Correction Blueprint", "Execution Handoff", "Human Decision Request", "Human Decision Resolution", "Implementation Blueprint", "New template", "Request Resume", "Story Readiness", "Validation Approval", "Workflow Request"]);
+  await expect(list.locator("ul.names").nth(1).getByRole("button")).toHaveText(["Story description", "Task description"]);
+});

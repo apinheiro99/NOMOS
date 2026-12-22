@@ -83,7 +83,7 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   assert.deepEqual([stale.isError, stale.body.code, stale.body.revision], [true, "revision-conflict", 2]);
 
   // The same question through MCP and through the function the editor calls gives the same answer.
-  const active = await useCases.workflows.createDraft(created.id, { ...draft.document, transitions: [{ id: "go", from: draft.document.states[0].id, to: draft.document.states[1].id, guards: [{ id: "g", pill: "owner-required", version: 1, params: {} }], effects: [] }] }, 1, "test");
+  const active = await useCases.workflows.createDraft(created.id, { ...draft.document, transitions: [{ id: "go", from: draft.document.states[0].id, to: draft.document.states[1].id, guards: [], effects: [] }] }, 1, "test");
   await useCases.activations.activate(created.id, active.number, active.revision, "k", "test");
   await useCases.workflows.createDraft(created.id, emptyWorkflow(), null, "test");
   const directory = await useCases.actors.get(created.id);

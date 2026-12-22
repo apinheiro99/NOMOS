@@ -1,43 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_ACTOR, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, ExecutionType, defaultActorId, simulate, templateDirectory, type Transition, type WorkflowDocument } from "../dist/index.js";
+import { DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, PILLS, findPill, pillParams, simulate, validateWorkflow, templateDirectory, type Transition, type WorkflowDocument } from "../dist/index.js";
 
 const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
 const itemTypeOf = (t: Transition) => DEFAULT_WORKFLOW.states.find((s) => s.id === t.from)!.itemType;
-const paramOf = (t: Transition) => t.guards.find((g) => g.pill === "actor-required")?.params.actor;
-/** Every Transition of the workflow that asks for an owner or for an actor. */
-const guarded = DEFAULT_WORKFLOW.transitions.filter((t) => t.guards.some((g) => g.pill === "owner-required" || g.pill === "actor-required"));
 const ask = (t: Transition, actorId: string, ownerId: string | null, doc: WorkflowDocument = DEFAULT_WORKFLOW, extra: object = {}) =>
   simulate(doc, directory, { stateId: t.from, toId: t.to, actorId, ownerId, itemType: itemTypeOf(t), ...extra });
 
-test("owner and actor guards: every use in the workflow, from the workflow itself", () => {
-  assert.ok(guarded.some((t) => paramOf(t)) && guarded.some((t) => !paramOf(t)));
-  for (const t of guarded) {
-    const required = paramOf(t);
-    const right = required ?? "claude";
-    assert.equal(ask(t, right, right).decision, "ALLOW", t.id);
-    assert.equal(ask(t, right, null).decision, "DENY", `${t.id} without owner`);
-    assert.equal(ask(t, "stranger", "stranger").decision, "DENY", `${t.id} unknown actor`);
-    for (const other of directory.actors.filter((a) => a.id !== right)) {
-      // Not the assignee: refused. As the assignee: refused only where the Transition names another actor.
-      assert.equal(ask(t, other.id, right).decision, "DENY", `${t.id} ${other.id} is not the assignee`);
-      if (required && other.permissions.includes("execute")) assert.match(ask(t, other.id, other.id).reason, /^Only .* can take/, `${t.id} ${other.id}`);
-    }
+test("19-20/12: no rule asks for an owner or for an actor, in the catalog or in the shipped workflow", () => {
+  assert.deepEqual(PILLS.filter((p) => ["owner-required", "actor-required"].includes(p.id)), []);
+  assert.deepEqual(DEFAULT_WORKFLOW.transitions.flatMap((t) => t.guards.filter((g) => ["owner-required", "actor-required"].includes(g.pill))), []);
+});
+
+/** Given a card held by `assignee`, when `actor` asks for a move the shipped workflow draws, then this is the answer. */
+const WHO_MOVES: readonly [assignee: string | null, actor: string, decision: "ALLOW" | "DENY"][] = [
+  ["owner", "owner", "ALLOW"], ["owner", "claude", "DENY"], ["owner", "gpt", "DENY"],
+  ["claude", "claude", "ALLOW"], ["claude", "owner", "DENY"], ["claude", "gpt", "DENY"],
+  ["gpt", "gpt", "ALLOW"], ["gpt", "owner", "DENY"], ["gpt", "claude", "DENY"],
+  [null, "owner", "DENY"], [null, "claude", "DENY"], [null, "gpt", "DENY"],
+  ["stranger", "stranger", "DENY"],
+];
+
+test("19-20/12: the assignee alone decides every Transition of the shipped workflow, Human Decision included", async (t) => {
+  for (const [assignee, actor, decision] of WHO_MOVES) {
+    await t.test(`card of ${assignee ?? "nobody"}, asked by ${actor}: ${decision}`, () => {
+      const answers = DEFAULT_WORKFLOW.transitions.map((move) => [move.id, ask(move, actor, assignee, DEFAULT_WORKFLOW, { openTasks: itemTypeOf(move) === "story" ? [] : undefined }).decision]);
+      assert.deepEqual(answers, DEFAULT_WORKFLOW.transitions.map((move) => [move.id, decision]));
+    });
   }
 });
 
-test("the default actor of a guard follows the Execution Type, and nobody to name refuses", () => {
-  for (const original of guarded.filter((t) => paramOf(t))) {
-    const doc: WorkflowDocument = { ...DEFAULT_WORKFLOW, transitions: DEFAULT_WORKFLOW.transitions.map((t) => (t.id !== original.id ? t : { ...t, guards: t.guards.map((g) => (g.pill === "actor-required" ? { ...g, params: { actor: DEFAULT_ACTOR } } : g)) })) };
-    for (const executionType of [null, ...ExecutionType.options]) {
-      const expected = defaultActorId(directory, itemTypeOf(original), executionType)!;
-      for (const actor of directory.actors.filter((a) => a.permissions.includes("execute"))) {
-        assert.equal(ask(original, actor.id, actor.id, doc, { executionType }).decision, actor.id === expected ? "ALLOW" : "DENY", `${original.id} ${executionType} ${actor.id}`);
-      }
-    }
-    const unnamed: WorkflowDocument = { ...doc, transitions: doc.transitions.map((t) => ({ ...t, guards: t.guards.map((g) => (g.pill === "actor-required" ? { ...g, params: { actor: "gone" } } : g)) })) };
-    assert.match(ask(original, "claude", "claude", unnamed).reason, /does not belong to this project/);
-  }
+test("19-20/12: given All Tasks closed, then it names who moves the Story, or nobody and NOMOS does", () => {
+  const params = pillParams(findPill("tasks-closed", 1)!);
+  assert.equal(params.safeParse({}).success, true);
+  assert.equal(params.safeParse({ mover: "gpt" }).success, true);
+  assert.equal(params.safeParse({ mover: "" }).success, false);
+  const named = (mover: string): WorkflowDocument => ({ ...DEFAULT_WORKFLOW, transitions: DEFAULT_WORKFLOW.transitions.map((t) => ({ ...t, guards: t.guards.map((g) => (g.pill === "tasks-closed" ? { ...g, params: { mover } } : g)) })) });
+  const codes = (doc: WorkflowDocument) => validateWorkflow(doc, { capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], actors: directory.actors.map((a) => a.id) }).map((p) => p.code);
+  assert.equal(codes(named("gpt")).includes("actor-unknown"), false);
+  assert.equal(codes(named("gone")).includes("actor-unknown"), true);
+  assert.equal(codes(DEFAULT_WORKFLOW).includes("pill-params"), false);
 });
 
 test("Tasks Closed: every use belongs to Stories, blocks with an open Task and passes with none", () => {
