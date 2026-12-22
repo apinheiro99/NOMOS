@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installed as /usr/local/sbin/nomos-deploy: the only command the deploy user may sudo. The rest of the controller (deploy/prod and
-# package.json) is installed beside it under /usr/local/lib/nomos-deploy. What describes the host is in /etc/nomos-deploy.conf, never in CI.
+# package.json) is installed beside it under /usr/local/lib/nomos-deploy. What describes the host is in server.conf of the data folder (written by install-host.sh).
 #   nomos-deploy deploy <registry image@sha256> <pipeline iid> <registry user> [release tag]     (registry password on stdin)
 #   nomos-deploy rollback | test-taiga-up <number> | test-taiga-down
 set -euo pipefail
 # shellcheck source=/dev/null
-. "${NOMOS_DEPLOY_CONF:-/etc/nomos-deploy.conf}"
+. "${NOMOS_DEPLOY_CONF:-/projects/nomos-private/server.conf}"
 : "${REGISTRY_IMAGE:?}" "${ROOT:?}" "${PRIVATE:?}" "${BIND:?}" "${ADMIN_ALLOW_FROM:?}"
 LIB=${LIB:-/usr/local/lib/nomos-deploy}
 die() { echo "$*" >&2; exit 2; }

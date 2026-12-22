@@ -384,18 +384,18 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 <details>
 <summary>Setting up a host and GitLab</summary>
 
-A host needs Docker with Compose and Node 24 or newer. Once, as root:
+A new Debian host needs only a `deploy` user with the pipeline's public key and passwordless `sudo`. Every deploy first runs `deploy/prod/install-host.sh`, which installs Docker and Node when missing, installs this controller and, on an empty host, writes `server.conf` and `.env`.
 
-- copy `deploy/prod/` and `package.json` to `/usr/local/lib/nomos-deploy/` and `deploy/prod/nomos-deploy` to `/usr/local/sbin/`;
-- write `/etc/nomos-deploy.conf` with `REGISTRY_IMAGE`, `ROOT`, `PRIVATE` (absolute path of `nomos-private/`, whose `.env` comes from `.env.example`), `BIND`, `ADMIN_ALLOW_FROM`, `ALLOWED_HOSTS` and `TUNNEL`;
-- create a deploy user outside the `docker` group, with the key restricted (`restrict` in `authorized_keys`), allowed by `sudoers` to run only `/usr/local/sbin/nomos-deploy`.
+Everything to keep is in one folder, `/projects/nomos-private` (`.env`, `server.conf`, `postgres/`, `webhooks/`, `state/`, `backups/`). To rebuild a host: restore that folder, then run the pipeline. Without it the host starts empty.
 
-The installed copy does not update itself: install it again when `deploy/prod/` changes.
+Whoever controls the pipeline controls the host, so protect `main` and the variables.
 
 GitLab variables, all protected (`main` is a protected branch):
 
 | Variable | Scope | Meaning |
 |---|---|---|
+| `NOMOS_ADMIN_ALLOW_FROM` | `staging`, `production` | Networks allowed to use the UI; used only to write the settings of an empty host. |
+| `NOMOS_ALLOWED_HOSTS` | `production` | Host names browsers use; same use. |
 | `STAGING_HOST`, `STAGING_KNOWN_HOSTS` (File) | instance | where staging is, pinned host key |
 | `PROD_HOST`, `PROD_KNOWN_HOSTS` (File) | instance | the same for production; `PROD_HOST` turns the production jobs on |
 | `DEPLOY_SSH_KEY_B64` (masked) | instance | key of the deploy user, base64 |
