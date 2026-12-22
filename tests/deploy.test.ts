@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { deploy, parseArgs, readState, rollback, type Deps, type Target } from "../deploy/prod/deploy.ts";
 import { remoteDeploy, parseRequest, type Run } from "../scripts/git-ci/remote-deploy.ts";
@@ -227,6 +228,12 @@ test("remote deploy: install sends the deploy files and the host settings, and r
   assert.equal(remoteDeploy(parseRequest(["install", "--target", "staging"]), env, r.run), 0);
   assert.match(r.all[0]!.args.at(-1)!, /sudo -n bash \$d\/deploy\/prod\/install-host\.sh \$d registry\.example\.com\/nomos \S+ 192\.0\.2\.1,192\.0\.2\.2 -;/);
   assert.ok(r.all[0]!.stdin!.length > 1000);
+  // The runner's CA travels with the deploy files.
+  const ca = path.join(mkdtempSync(path.join(tmpdir(), "nomos-test-ca-")), "ca.pem");
+  writeFileSync(ca, "certificate");
+  assert.equal(remoteDeploy(parseRequest(["install", "--target", "staging"]), { ...env, CI_SERVER_TLS_CA_FILE: ca }, r.run), 0);
+  const sent = spawnSync("tar", ["-tzf", "-"], { input: Buffer.from(r.all[1]!.stdin!, "base64"), encoding: "utf8" });
+  assert.match(sent.stdout, /^registry-ca\.crt$/m);
   assert.throws(() => remoteDeploy({ command: "install", target: "staging" }, { ...env, NOMOS_ADMIN_ALLOW_FROM: "1; reboot" }, r.run), /unexpected characters/);
 });
 

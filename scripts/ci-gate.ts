@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Run one CI validation command and always leave a compact artifact summary.
-// The summary records command identity/result only; raw command output remains in the GitLab job trace.
-import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+// The summary records command identity and result; the raw output goes to the job trace and to <gate>.log.
+import { spawn } from "node:child_process";
+import { createWriteStream, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -12,19 +12,24 @@ if (!name || command.length === 0) {
   process.exit(2);
 }
 
-const started = new Date();
-const result = spawnSync(command[0] ?? "", command.slice(1), {
-  stdio: "inherit",
-  shell: false,
-  env: process.env,
-});
-const finished = new Date();
-const exitCode = result.status ?? 1;
-const status = exitCode === 0 ? "PASS" : "FAIL";
 const outDir = path.resolve("ci-summary");
 mkdirSync(outDir, { recursive: true });
-
 const safe = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "validation";
+
+// The output goes to the job trace and to a log file of the artifact.
+const log = createWriteStream(path.join(outDir, `${safe}.log`));
+const started = new Date();
+const exitCode = await new Promise<number>((resolve) => {
+  const child = spawn(command[0] ?? "", command.slice(1), { stdio: ["inherit", "pipe", "pipe"], shell: false, env: process.env });
+  for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]] as const) {
+    from.on("data", (chunk) => { to.write(chunk); log.write(chunk); });
+  }
+  child.on("error", (error) => { log.write(`${error.message}\n`); resolve(1); });
+  child.on("close", (code) => resolve(code ?? 1));
+});
+await new Promise((resolve) => log.end(resolve));
+const finished = new Date();
+const status = exitCode === 0 ? "PASS" : "FAIL";
 const summary = {
   gate: name,
   status,
@@ -58,4 +63,4 @@ writeFileSync(
   ].join("\n"),
 );
 
-process.exit(exitCode);
+process.exitCode = exitCode;
