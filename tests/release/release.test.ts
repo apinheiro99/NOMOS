@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { childYaml } from "../../scripts/ci-tests.ts";
+import testConfig from "../../tools/ci/test-config.mjs";
 import { verifyRelease } from "../../scripts/release.ts";
 import { scanText } from "../../scripts/public-surface.ts";
 
@@ -44,7 +44,7 @@ test("delivery contract: every image is pinned by digest, and CI tests the Postg
   const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml"), read("deploy/prod/compose.test-taiga.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
   assert.equal(images.length, 5);
   for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
-  assert.ok(childYaml(1, 1, false).includes(images.find((image) => image.startsWith("postgres:"))!));
+  assert.ok(JSON.stringify(testConfig.groups.unit.job).includes(images.find((image) => image.startsWith("postgres:"))!));
 });
 
 const ciText = () => readFileSync(path.resolve(import.meta.dirname, "../../.gitlab-ci.yml"), "utf8");
