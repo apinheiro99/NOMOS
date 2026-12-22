@@ -15,12 +15,12 @@ rag:
 
 ## Objective
 
-Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMOS, Taiga, Git, GitLab, and CI/CD.
+Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMOS, Taiga, and source-control integration. GitLab delivery mechanics are outside this Knowledge Base and belong to the GitLab MCP documentation.
 
 ## Roles
 
 - **GPT** — operational administrator: discovers, plans, authors required non-code inputs/artifacts, requests governed transitions, validates implementation, owns Git/MR/CI/integration, and closes work through NOMOS.
-- **Claude Code** — code executor: receives only bounded implementation work already prepared for execution; supplies Execution Handoff when requesting Validation; does not own workflow administration, governed Taiga mutation, Story integration, tag, or deployment.
+- **Claude Code** — code executor: receives only bounded implementation work already prepared for execution; supplies Execution Handoff when requesting Validation; does not own workflow administration, governed Taiga mutation, or Story integration.
 - **Product Owner (Andre)** — product/architecture decisions and Human Decision gates that genuinely require a human.
 
 ## Canonical loop
@@ -32,12 +32,11 @@ Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMO
 5. NOMOS evaluates the transition under the **active immutable WorkflowVersion** and, if allowed, applies the governed effects through the Connector.
 6. Claude implements only the assigned/In Progress Task and requests Validation through NOMOS with the required Execution Handoff.
 7. GPT validates code, scope, contracts, regressions, and evidence. Material correction returns to In Progress with a Correction Blueprint; a small objective correction may be performed by GPT when authorized.
-8. GPT integrates the approved Task into the Story branch, creates the necessary commit(s), performs **one deliberate push**, and follows the Story-branch pipeline. Local tests do not replace CI.
-9. Red pipeline: diagnose first. Small fix may be corrected/revalidated by GPT; substantial implementation returns to Claude. Green pipeline: the SHA is validated.
-10. Do not create another commit/push merely to close a Task. Request Validation -> Done through NOMOS on the already-green SHA.
-11. After the final Task, the green Story tip is eligible for Story -> `main` integration subject to GitLab gates.
-12. `main` is protected. Integration occurs by MR, not direct push. Current GitLab configuration uses merge commits, so the resulting `main` SHA differs from the Story tip.
-13. The `main` pipeline performs delivery on the merge commit: tag -> build/release -> staging -> staging gate/E2E -> production.
+8. GPT integrates the approved Task according to the repository policy and obtains the required source-control validation evidence. Local tests do not replace required integrated validation.
+9. Failed integrated validation is diagnosed before correction; substantial implementation returns to Claude. Successful validation establishes the accepted SHA.
+10. Do not manufacture a new commit merely to close a Task. Request Validation -> Done using the already-validated evidence.
+11. After the final Task, the validated Story is eligible for integration subject to the repository gates.
+12. GitLab delivery mechanics are intentionally not duplicated here; use the canonical GitLab MCP documentation when needed.
 
 ## Story queue continuity
 
@@ -47,17 +46,13 @@ The Story queue is circular: the first Story is the next integration unit. After
 
 When the Task is already assigned, In Progress, and its governed handoff is complete, the executor should need only the minimal instruction:
 
-`Execute as tasks atribuídas a você.`
+`Execute the tasks assigned to you.`
 
 The executor then reads authoritative NOMOS context. External prompts must not become a second source of execution truth.
 
 ## WIP and parallelism
 
 `maxActiveTasks` is a governance limit, not an integration batch size. Parallel Tasks must be genuinely independent or explicitly dependency-gated. Task branches are optional isolation tools; the Story remains the integration unit. Worktrees are reserved for genuine concurrent checkout needs and are not the normal workflow.
-
-## Git without surprises
-
-Do not commit, push implementation changes, or merge without explicit authorization. Creating a branch/MR envelope does not authorize artificial commits. A push is an operational side effect because it triggers CI; do it deliberately.
 
 ## Completion rule
 

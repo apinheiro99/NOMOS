@@ -1,7 +1,7 @@
 ---
-title: NOMOS Current Access and Transitional Workarounds
-version: 1.0.0
-updated: 2026-12-19
+title: NOMOS Current Capability and Access Status
+version: 1.1.0
+updated: 2026-12-21
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -11,114 +11,84 @@ rag:
   index: true
 ---
 
-# NOMOS Current Access and Transitional Workarounds
+# NOMOS Current Capability and Access Status
 
-## Objective
+## Purpose
 
-Give a brand-new agent enough operational information to reach NOMOS **today**, use Taiga through the governed path, and distinguish proven capability from temporary workaround or unfinished automation.
+Give a new agent a verified starting point for what can be used now, what remains incomplete, and how to reach the live NOMOS runtime without relying on chat history.
 
-This document describes the current dogfood access path. It must evolve whenever a workaround disappears or a new end-to-end capability becomes proven.
+This is a point-in-time operational guide. Code/tests/runtime and live NOMOS/Taiga state override stale prose.
 
-## Current operating model
+## Current access path
 
-Taiga is the operational backend and remains authoritative for live work state and ordering. NOMOS is the governance layer. Agents should operate governed work through NOMOS rather than treating direct Taiga mutation as the normal workflow path.
+ChatGPT currently reaches NOMOS through the REACH project and the repository checkout. Runtime connection values live outside the public repository in `nomos-private/.env`. Source that file without printing it and use the official MCP SDK with `NOMOS_MCP_URL` and the GPT bearer token. Never copy endpoint/token values into tracked source, documentation, logs, or chat.
 
-A fresh ChatGPT session may not expose the NOMOS MCP as a first-class tool namespace. **That does not mean NOMOS is inaccessible.** In the current environment, ChatGPT reaches the NOMOS development environment through the REACH project and invokes NOMOS's HTTP MCP from there.
+A missing first-class NOMOS namespace in a ChatGPT session does not mean NOMOS is unavailable; use the REACH + Streamable HTTP MCP path.
 
-## Current ChatGPT access path
+## Verified usable now
 
-1. Use the REACH connection/project that exposes the NOMOS development checkout.
-2. Work from the NOMOS repository checkout when repository/source inspection is needed.
-3. The private runtime environment is outside the repository in `nomos-private/.env`.
-4. Source that file **without printing it**. It provides the current MCP endpoint and the GPT agent token through `NOMOS_MCP_URL` and `NOMOS_MCP_TOKEN_GPT`.
-5. Invoke the HTTP MCP using the official Model Context Protocol SDK:
-   - `@modelcontextprotocol/sdk/client/index.js`
-   - `@modelcontextprotocol/sdk/client/streamableHttp.js`
-   - `StreamableHTTPClientTransport`
-6. Connect to `NOMOS_MCP_URL` with HTTP header `Authorization: Bearer <NOMOS_MCP_TOKEN_GPT>`.
-7. List/call NOMOS tools through that MCP session.
-8. Remove temporary helper scripts after use. A temporary `.mjs` helper is acceptable for dogfood access; permanent capability belongs in typed TypeScript.
-
-Do **not** copy the endpoint or token value into the KB, chat, tracked source, logs, or command output. The private env file is the source for those values.
-
-## Minimal temporary client pattern
-
-The current runtime pattern is equivalent to:
-
-```javascript
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-
-const client = new Client({ name: "nomos-dogfood", version: "1.0.0" });
-const transport = new StreamableHTTPClientTransport(
-  new URL(process.env.NOMOS_MCP_URL),
-  { requestInit: { headers: { authorization: `Bearer ${process.env.NOMOS_MCP_TOKEN_GPT}` } } },
-);
-await client.connect(transport);
-```
-
-The helper must obtain secrets only from the private environment. Never embed them in source.
-
-## What is proven and usable now
-
-| Capability | Current status | Operational path |
+| Capability | Status | Use |
 |---|---|---|
-| Read live project/workflow/Task context | **Working** | NOMOS MCP read tools |
-| Read allowed transitions and required artifacts | **Working** | `nomos_get_transitions` |
-| Govern Task/Story status changes | **Working** | `nomos_execute_transition` |
-| Create/save/activate WorkflowVersion drafts | **Working** | NOMOS workflow tools |
-| Read/save actor policy | **Working** | NOMOS actor tools |
-| Direct Taiga Connector operations | **Working with admission boundary** | Connector tools; governed properties must not bypass NOMOS |
-| HTTP MCP authentication per agent | **Working** | Bearer agent token |
-| ChatGPT first-class NOMOS tool namespace | **Not currently assumed** | Use REACH + temporary MCP client |
-| Wake-up/autonomous ChatGPT continuation | **Not yet treated as proven E2E** | Explicit polling/live reread |
-| Taiga webhook reception/persistence | **Working for observed deliveries** | `POST /taiga-webhook` |
-| Webhook reception as proof of autonomous orchestration | **Not proven by reception alone** | Re-read live state; do not infer wake-up |
-| OAuth MCP authorization | **Future/not current** | Agent token remains current mechanism |
+| Governed NOMOS projects backed by Taiga | **Usable** | `nomos_list_projects`, `nomos_get_project` |
+| Active immutable WorkflowVersion | **Usable** | `nomos_get_workflow`; read the active version, not merely the newest draft |
+| Transition simulation/eligibility | **Usable** | `nomos_simulate_transition`, `nomos_get_transitions` |
+| Governed Task/Story moves with typed artifacts | **Usable** | `nomos_execute_transition` |
+| Task context recovery | **Usable** | `nomos_get_task_context` |
+| Live next-work selection/WIP | **Usable** | `nomos_next_work_item` |
+| Project actor policy/defaults | **Usable** | `nomos_list_actors`, `nomos_save_actors` |
+| Workflow draft/save/activate/rename | **Usable** | workflow MCP tools and UI |
+| Card description contracts | **Usable** | `nomos_get_card_contract`; enforced on supported creation paths |
+| Taiga Connector administrative/read operations | **Usable with admission boundary** | direct Connector tools only where active governance does not own the property |
+| Audit/journal and uncertain-outcome model | **Implemented and tested** | inspect runtime/audit; never blindly retry `UNCERTAIN` |
+| Persistent notification pointers + read ACK | **Usable** | `nomos_get_notifications`, `nomos_read_notifications` |
+| Notifier token create/revoke | **Usable** | UI/API; token shown once |
+| Chrome and Claude wake clients | **Implemented; partial operational proof** | wake transport only; always re-read authoritative state |
+| Taiga webhook reception/persistence | **Implemented and observed** | observational input, not workflow authority |
+| UI for projects/workflow/actors/audit/templates/connectors/config | **Usable** | browser UI backed by the same server contracts |
 
-## How to operate Taiga today
+## Known incomplete or currently unsafe to assume
 
-### Governed Task/Story status
+- Notifications configuration is not fully project-scoped; settings and wake history are currently global in server/UI paths.
+- Wake message editors are hardcoded to Claude/GPT rather than derived from project agents.
+- Wake metadata can degrade to generic fallback text when old/incomplete notification rows lack project/title/state/actor metadata.
+- Re-notification timing is fixed in the notifier; operator configuration is not implemented yet.
+- Live/recent wake-client presence is not implemented as a complete project-scoped operator view.
+- There is no complete operator Inbox UI for inspecting/managing pending pointers.
+- Permanent staging E2E does not yet prove every delivered capability. Wake/notifications, webhook/recovery and other external paths require explicit proof before being called end-to-end complete.
+- Pills appears in navigation as a future/soon surface; do not treat it as a completed product page.
 
-Do not move a governed Task/Story status directly with a Taiga tool. Read the live NOMOS context and execute the transition through `nomos_execute_transition`. NOMOS evaluates the active WorkflowVersion and applies the Connector write when allowed.
+These gaps are live work in Taiga. Do not create parallel Markdown TODO lists for them.
 
-### Non-governed Taiga operations
+## Operating Taiga
 
-Direct Connector tools remain useful for supported administrative/read operations and properties outside active governance. Admission must deny a direct operation when its declared mutations intersect the active workflow's governed properties.
+Use [[05_Taiga_Dogfood_Workflow|Taiga dogfood workflow]] for the current project procedure. The critical rule is: **Taiga is live operational truth; NOMOS governs allowed operations through the active workflow.** Read both immediately before acting.
 
-### External/manual Taiga changes
+Direct Taiga mutation is appropriate only for supported non-governed administrative properties. A NOMOS `DENY` is never permission to bypass governance with a lower-level Taiga status/owner mutation.
 
-A person with direct Taiga access can still change external state. Taiga remains authoritative for the resulting operational state. That does **not** mean the manual change satisfied a NOMOS transition contract or produced its required artifact/effects. Re-read live state before the next decision.
+## Wake and notifications
 
-## Current workarounds and why they exist
+A wake is only a prompt to look. It is not an execution instruction and may repeat. On wake:
 
-### ChatGPT does not see NOMOS directly
+1. read pending NOMOS notifications for the actor/project;
+2. read the live Task context and allowed transitions;
+3. inspect Taiga/source evidence as required;
+4. act only on current authoritative state;
+5. mark consumed notification pointers read.
 
-**Workaround:** REACH into the NOMOS environment, source the private runtime configuration silently, and use a temporary Streamable HTTP MCP client.
-
-**Retirement condition:** ChatGPT can invoke the deployed NOMOS MCP directly through an approved first-class connection/tunnel path with the same per-agent identity and governance.
-
-### Autonomous wake-up is not yet a trusted execution source
-
-**Workaround:** explicitly poll/read notifications or live Task context. Treat notification payloads only as pointers and always re-read authoritative context before acting.
-
-**Retirement condition:** notification delivery, wake-up, authoritative reread, execution, settlement, and recovery are proven end-to-end.
+Until the Story #141 family of notification/wake gaps is implemented and independently proven, treat the current wake transport as useful dogfood rather than production-complete orchestration.
 
 ## Failure handling
 
-- Missing direct NOMOS namespace is **not** proof that NOMOS cannot be used; check this access path.
-- A 401 from `/mcp` means authentication failed; do not print the token while diagnosing.
-- A DENY from NOMOS is a governance result, not a reason to mutate Taiga directly.
-- An UNCERTAIN transition must not be blindly repeated; reconcile/read back first.
-- If the live runtime disagrees with this document, inspect code/runtime and update this document after verifying the new behavior.
+- `401` from MCP: authentication failed; diagnose without printing the token.
+- `DENY`: governance rejected the operation; inspect reasons/allowed destinations.
+- `UNCERTAIN`: reconcile/read back; never repeat blindly.
+- Connector/runtime disagreement with this KB: trust verified runtime/code, then update the KB.
 
-## Maintenance rule
+## Documentation boundaries
 
-Whenever dogfood reveals "the agent did not know how to do X", decide whether X is durable operational knowledge. If yes, update the appropriate KB document in the same work cycle. Keep this document focused on **current access, current limitations, and temporary workarounds**; move stable conceptual rules into their canonical domain documents.
-
-## Source traceability
-
-- `packages/server/src/http.ts` — HTTP MCP transport and authentication boundary.
-- `packages/server/src/tools.ts` — NOMOS MCP tool surface.
-- `docs/architecture.md` — architectural authority, including per-agent MCP identity and Connector governance.
-- `tests/staging/mcp.ts` and server MCP tests — executable Streamable HTTP client examples.
+- `docs/architecture.md`: durable architecture and invariants.
+- `docs/engineering.md`: durable engineering/test standard.
+- `knowledge-base/`: NOMOS operating procedures and reusable operational knowledge.
+- Taiga/NOMOS: live backlog, state, order, assignment and work evidence.
+- GitLab MCP Knowledge Base: GitLab CI/CD, runner, build/release/deploy procedures.
+- Temporary investigation material: temporary workspace only; never permanent `docs/` clutter.

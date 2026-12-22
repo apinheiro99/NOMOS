@@ -27,7 +27,7 @@ Live Task/Story state, owner, assignment, Request/Validation state, priority, ar
 2. Read the canonical document relevant to the requested operation.
 3. Read the live NOMOS project/task context. For a Task pointer, prefer `nomos_get_task_context`; for selection, use `nomos_next_work_item`; for transition options, use `nomos_get_transitions`.
 4. Read the active WorkflowVersion before changing governed behavior.
-5. Inspect the actual Git branch, SHA, working tree, relevant MR, and pipeline state.
+5. Inspect the actual Git branch, SHA, working tree, and relevant repository integration evidence.
 6. Inspect source/tests/configuration when the requested action depends on implementation facts.
 7. Compare the live state with the applicable gate. Resume from evidence, not from remembered narrative.
 8. Ask the Product Owner only for a real missing decision, unavailable credential, destructive authorization, or ambiguous product/architecture requirement.
