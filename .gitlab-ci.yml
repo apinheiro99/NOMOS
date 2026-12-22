@@ -1,24 +1,22 @@
-# CI contract: non-default branch pushes run the full validate stage. The default branch receives only already-green Story SHAs by FF MR and starts at delivery.
-# Delivery: one release goes through staging, its gate and its E2E before it is tagged green, published and put in production; production changes by itself, only the rollback is manual.
-# README, "Delivery pipeline", lists the variables that the jobs of a host need.
-# Tag contract: vYYYY.MM.NNNNNN[-fail], written only by default-branch pipelines on the tested commit, after the staging E2E (or its failure).
-# GitLab requirement: allow CI_JOB_TOKEN to push to this same repository.
-# GitHub publication: after a green default-branch pipeline, "Publish GitHub" pushes the exact tested commit and its green tag using
-# host-local private credentials (NOMOS_PRIVATE_PATH, a checkout of nomos-private); nothing secret is tracked here.
+# CI contract (the standard of the CI/CD documentation): a work branch only validates; the default branch receives merge commits, reuses the
+# validation of an identical tree, builds once and delivers. Every job runs on the central runner (tag nomos); no host has a runner.
+# Delivery: build the image once -> staging -> gate -> E2E -> release tag -> GitHub -> production, always the same digest.
+# README, "Delivery pipeline", lists the variables. Publication is off until NOMOS_PUBLISH_GITHUB is "true"; production jobs exist
+# only once NOMOS_PROD_HOST is set.
 image: node:26-bookworm
 
 stages:
+  - precheck
   - validate
-  - release
+  - package
   - deploy_staging
-  - verify_staging
   - e2e_staging
-  - tag
+  - release
   - deploy_production
 
 default:
   tags:
-    - scope
+    - nomos
   # The npm download cache is keyed by the lockfile: every job reuses it instead of downloading the dependencies again.
   cache:
     key:
@@ -30,49 +28,56 @@ default:
   before_script:
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
 
-.validation-branch-push-only:
+workflow:
   rules:
-    # Result tags never run validation. The default branch promotes the exact SHA already validated on its Story branch.
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'
+    # Release tags and merge requests create no pipeline: the push of the branch is what is validated.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
 
-.validation-summary:
+"ci-reuse-validation":
+  stage: precheck
+  variables:
+    GIT_DEPTH: "2"
+  before_script: []
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - tools/ci/reuse-validation.sh || echo "REUSE_VALIDATION=false" > ci-reuse.env
+  artifacts:
+    reports:
+      dotenv: ci-reuse.env
+
+.validate:
+  stage: validate
+  needs:
+    - job: ci-reuse-validation
+      optional: true
+      artifacts: true
+  before_script:
+    - if [ "${REUSE_VALIDATION:-false}" = "true" ]; then echo "Validation reused; skipping ${CI_JOB_NAME}."; exit 0; fi
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
   artifacts:
     when: always
-    expire_in: 14 days
+    expire_in: 3 days
     paths:
       - ci-summary/
 
 "Public Release Check":
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
   script:
     - node scripts/ci-gate.ts "Public Release Check" npm run check:public-surface
 
 "Lint":
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
   script:
     - node scripts/ci-gate.ts "Lint" npm run lint
 
 "Type Check":
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
   script:
     - node scripts/ci-gate.ts "Type Check" npm run typecheck
 
 .tests:
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
 
 "Tests: Core":
   extends: .tests
@@ -114,133 +119,124 @@ default:
       - packages/ui/playwright-report/
 
 "Package Check":
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
   script:
     - node scripts/ci-gate.ts "Package Check" npm run check:package
 
 "Release Check":
-  extends:
-    - .validation-branch-push-only
-    - .validation-summary
-  stage: validate
+  extends: .validate
   script:
     - node scripts/ci-gate.ts "Release Check" npm run check:release
 
-.ci-tag:
-  stage: tag
-  image: node:26-bookworm
-  interruptible: false
-  variables:
-    GIT_DEPTH: "0"
-  before_script: []
-  script:
-    # The server certificate may be internal: git trusts only what the runner hands it (verification is never turned off).
-    - 'if [ -n "$CI_SERVER_TLS_CA_FILE" ]; then export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"; fi'
-    - git remote set-url origin "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-    - 'TAG="v$(date -u -d "$CI_PIPELINE_CREATED_AT" +%Y.%m).$(printf "%06d" "$CI_PIPELINE_IID")"; if [ "$CI_TAG_RESULT" = "fail" ]; then TAG="${TAG}-fail"; fi; export TAG'
-    - git tag "$TAG" "$CI_COMMIT_SHA"
-    - git push origin "refs/tags/$TAG"
-
-ci-tag-green:
-  extends: .ci-tag
-  variables:
-    CI_TAG_RESULT: pass
-  rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      when: on_success
-
-ci-tag-red:
-  extends: .ci-tag
-  variables:
-    CI_TAG_RESULT: fail
-  rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      when: on_failure
-
+# The single build of the release and of its image; staging and production only download this digest.
 "Build Release":
-  stage: release
+  stage: package
+  image: node:26-bookworm
+  services:
+    - docker:29-dind
+  needs: ["Public Release Check", "Lint", "Type Check", "Tests: Core", "Tests: Server", "Tests: Repository", "Tests: UI", "Package Check", "Release Check"]
   variables:
-    # The release installs its own production dependencies from the same download cache.
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_CERT_PATH: /certs/client
     npm_config_cache: $CI_PROJECT_DIR/.npm
   rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-  needs: []
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
-    # The release identity is the version the green tag job gives this very pipeline (same grammar as .ci-tag).
+    # The docker client of the distribution talks to the daemon of the service.
+    - apt-get update -qq && apt-get install -qq -y --no-install-recommends docker.io >/dev/null
     - VERSION="v$(date -u -d "$CI_PIPELINE_CREATED_AT" +%Y.%m).$(printf "%06d" "$CI_PIPELINE_IID")"
     - npm run build
     - node scripts/release.ts build --build-id "$VERSION" --repository-commit "$CI_COMMIT_SHA" --out release
     - node scripts/release.ts verify --out release
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - node scripts/build-release-image.ts --release release --image "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" --out image.env
   artifacts:
-    expire_in: 14 days
+    expire_in: 3 days
     paths:
-      - release/
-
-# Feature branches stop after validate: no tag, release artifact, publish or deploy side effect.
-
-# Publication of the exact tested commit and its green tag: default-branch push only, never a tag pipeline.
-# Credentials live only under the host-local NOMOS private root (a checkout of nomos-private on the publishing host).
-"Publish GitHub":
-  stage: tag
-  tags:
-    - docker-prod
-  variables:
-    GIT_DEPTH: "0"
-  before_script: []
-  interruptible: false
-  needs:
-    - "ci-tag-green"
-    - job: "Build Release"
-      artifacts: false
-    - job: "Staging E2E"
-      artifacts: false
-  rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-  script:
-    - export NOMOS_PRIVATE_PATH="${NOMOS_PUBLICATION_PATH:-$HOME/nomos-prod/nomos-private}"
-    - node scripts/git-ci/publish-github.ts
-
-# The image of this release runs, read-only and without privileges, and reports the exact build and commit. It deploys nothing and removes what it made.
-"Image Check":
-  stage: release
-  tags:
-    - docker-prod
-  before_script: []
-  needs:
-    - job: "Build Release"
-      artifacts: true
-  rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-  script:
-    - node scripts/image-check.ts --release release --name "nomos-image-check-$CI_PIPELINE_ID"
+      - release/manifest.json
+    reports:
+      dotenv: image.env
 
 .delivery:
   before_script: []
   interruptible: false
   rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
-.staging:
+"Deploy Staging":
   extends: .delivery
+  stage: deploy_staging
+  needs:
+    - job: "Build Release"
+      artifacts: true
   environment:
     name: staging
-  # Shared by the deploy and the checks: nothing replaces the server while it is being judged.
   resource_group: nomos-staging
+  script:
+    - node scripts/git-ci/remote-deploy.ts deploy --target staging --evidence deploy-evidence/staging.json
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - deploy-evidence/
+
+# Gate (the exact build is up) and end-to-end against it, with a disposable Taiga beside it.
+"E2E Staging":
+  extends: .delivery
+  stage: e2e_staging
+  image: mcr.microsoft.com/playwright:v1.66.0-noble
+  needs:
+    - job: "Build Release"
+      artifacts: true
+    - job: "Deploy Staging"
+      artifacts: false
+  environment:
+    name: staging
+    action: verify
+  resource_group: nomos-staging
+  script:
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - node scripts/git-ci/staging-gate.ts --release release --url "http://$NOMOS_STAGING_HOST:8800"
+    - export NOMOS_STAGING_URL="http://$NOMOS_STAGING_HOST:8800"
+    - export NOMOS_EXPECTED_BUILD="$(node -p 'JSON.parse(require("fs").readFileSync("release/manifest.json","utf8")).buildId')"
+    - export NOMOS_E2E_PROJECT="$CI_JOB_ID"
+    - node scripts/git-ci/remote-deploy.ts test-taiga-up --project "$NOMOS_E2E_PROJECT"
+    - npm run test:staging
+  after_script:
+    - node scripts/git-ci/remote-deploy.ts test-taiga-down
+  artifacts:
+    when: on_failure
+    expire_in: 7 days
+    paths:
+      - test-results/
+      - playwright-report/
+
+"Release Tag":
+  extends: .delivery
+  stage: release
+  needs: ["E2E Staging"]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - tools/ci/release-tag.sh
+  artifacts:
+    reports:
+      dotenv: release.env
+
+"Publish GitHub":
+  extends: .delivery
+  stage: release
+  needs:
+    - job: "Release Tag"
+      artifacts: true
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_PUBLISH_GITHUB == "true"'
+  script:
+    - tools/ci/publish-github.sh
 
 .production:
   extends: .delivery
@@ -248,90 +244,33 @@ ci-tag-red:
   environment:
     name: production
   resource_group: nomos-production
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_PROD_HOST'
   artifacts:
     when: always
     expire_in: 14 days
     paths:
       - deploy-evidence/
-
-"Deploy Staging":
-  extends: .staging
-  stage: deploy_staging
-  needs:
-    - job: "Build Release"
-      artifacts: true
-    - job: "Image Check"
-      artifacts: false
-  script:
-    - node scripts/git-ci/remote-deploy.ts deploy --release release --evidence deploy-evidence/staging.json
-  artifacts:
-    when: always
-    expire_in: 14 days
-    paths:
-      - deploy-evidence/
-
-"Staging Gate":
-  extends: .staging
-  stage: verify_staging
-  environment:
-    action: verify
-  needs:
-    - job: "Build Release"
-      artifacts: true
-    - job: "Deploy Staging"
-      artifacts: false
-  script:
-    - node scripts/git-ci/staging-gate.ts --release release --url "http://$NOMOS_DEPLOY_HOST:8800"
-
-"Staging E2E":
-  extends: .staging
-  stage: e2e_staging
-  environment:
-    action: verify
-  image: mcr.microsoft.com/playwright:v1.66.0-noble
-  needs:
-    - job: "Build Release"
-      artifacts: true
-    - job: "Staging Gate"
-      artifacts: false
-  script:
-    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
-    - export NOMOS_STAGING_URL="http://$NOMOS_DEPLOY_HOST:8800"
-    - export NOMOS_EXPECTED_BUILD="$(node -p 'JSON.parse(require("fs").readFileSync("release/manifest.json","utf8")).buildId')"
-    - export NOMOS_E2E_PROJECT="$CI_JOB_ID"
-    - node scripts/git-ci/remote-deploy.ts test-taiga-up --project "$NOMOS_E2E_PROJECT"
-    - npm run test:staging
-  # Runs after a failure too. Job-long, so that no other pipeline finds or removes this Taiga.
-  after_script:
-    - node scripts/git-ci/remote-deploy.ts test-taiga-down
-  artifacts:
-    when: on_failure
-    expire_in: 14 days
-    paths:
-      - test-results/
-      - playwright-report/
 
 "Deploy Production":
   extends: .production
   needs:
     - job: "Build Release"
       artifacts: true
+    - "E2E Staging"
+    - "Release Tag"
     - job: "Publish GitHub"
-      artifacts: false
-    - job: "Staging E2E"
-      artifacts: false
+      optional: true
   script:
-    - node scripts/git-ci/remote-deploy.ts deploy --release release --evidence deploy-evidence/production.json
+    - node scripts/git-ci/remote-deploy.ts deploy --target production --evidence deploy-evidence/production.json
 
 # Goes back to the previous image of production. It is always available and never keeps a pipeline waiting.
 "Rollback Production":
   extends: .production
   needs: []
   rules:
-    - if: '$CI_COMMIT_TAG'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_PROD_HOST'
       when: manual
       allow_failure: true
   script:
-    - node scripts/git-ci/remote-deploy.ts rollback --evidence deploy-evidence/rollback.json
+    - node scripts/git-ci/remote-deploy.ts rollback --target production --evidence deploy-evidence/rollback.json
