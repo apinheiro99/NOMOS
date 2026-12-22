@@ -47,8 +47,8 @@ fi
 rm -f /etc/nomos-deploy.conf
 
 if [ ! -f "$DATA/.env" ]; then
-  password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
-  (umask 077; printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://nomos:%s@nomos-postgres:5432/nomos\n' "$password" "$password" >"$DATA/.env")
+  seed=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+  (umask 077; printf '%s=%s\n' POSTGRES_PASSWORD "$seed" DATABASE_URL "postgres://nomos:$seed@nomos-postgres:5432/nomos" >"$DATA/.env")
 fi
 
 # Webhook captures live in the data folder, owned by the user of the server image. The old volume is copied once and left alone.
