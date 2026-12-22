@@ -64,6 +64,9 @@ ${reuse ? "" : `    - job: "Tests: Unit"
 `}  before_script: []
   script:
     - node scripts/ci-tests.ts history
+    - >-
+      curl -fsS \${CI_SERVER_TLS_CA_FILE:+--cacert "$CI_SERVER_TLS_CA_FILE"} --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file ci-results/test-durations.json
+      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/test-durations/latest/test-durations.json"
   artifacts:
     expire_in: 3 days
     paths:

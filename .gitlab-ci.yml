@@ -86,14 +86,11 @@ workflow:
   before_script: []
   script:
     - mkdir -p ci-history
-    # The timings of the last successful pipeline of this branch, else of the default branch. None: one shard each.
+    # The timings of the last successful test run, kept in the package registry: GitLab does not serve the
+    # artifacts of a child pipeline by ref. None yet: one shard each.
     - |
-      for ref in "$CI_COMMIT_BRANCH" "$CI_DEFAULT_BRANCH"; do
-        [ -n "$ref" ] || continue
-        curl -fsS ${CI_SERVER_TLS_CA_FILE:+--cacert "$CI_SERVER_TLS_CA_FILE"} --header "JOB-TOKEN: $CI_JOB_TOKEN" -o ci-history/test-durations.json \
-          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$(node -p 'encodeURIComponent(process.argv[1])' "$ref")/raw/ci-results/test-durations.json?job=test-history" &&
-          { echo "Duration history of $ref"; break; }
-      done
+      curl -fsS ${CI_SERVER_TLS_CA_FILE:+--cacert "$CI_SERVER_TLS_CA_FILE"} --header "JOB-TOKEN: $CI_JOB_TOKEN" -o ci-history/test-durations.json \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/test-durations/latest/test-durations.json" || echo "No duration history yet"
     - node scripts/ci-tests.ts plan
   artifacts:
     expire_in: 3 days
