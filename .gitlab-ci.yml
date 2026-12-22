@@ -1,7 +1,7 @@
 # CI contract (the standard of the CI/CD documentation): a work branch only validates; the default branch receives merge commits, reuses the
 # validation of an identical tree, builds once and delivers. Every job runs on the central runner (tag nomos); no host has a runner.
 # Delivery: build the image once -> staging -> gate -> E2E -> release tag -> GitHub -> production, always the same digest.
-# README, "Delivery pipeline", lists the variables. Publication is off until NOMOS_PUBLISH_GITHUB is "true"; production jobs exist
+# README, "Delivery pipeline", lists the variables. Publication is off until PUBLISH_GITHUB is "true"; production jobs exist
 # only once PROD_HOST is set.
 image: node:26-bookworm
 
@@ -219,7 +219,7 @@ workflow:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $NOMOS_PUBLISH_GITHUB == "true"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $PUBLISH_GITHUB == "true"'
   script:
     - tools/ci/publish-github.sh
 

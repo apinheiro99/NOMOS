@@ -2,7 +2,7 @@
 # Exit 0 only when validation of this main merge commit can be safely reused:
 # its tree is identical to the source parent's tree and that SHA's latest push
 # pipeline outside main succeeded. Any doubt exits non-zero => run everything.
-# Adapted from apinheiro99/gitlab-mcp scripts/ci-reuse-validation.sh.
+# Shared by every project, byte for byte.
 set -euo pipefail
 export GIT_NO_REPLACE_OBJECTS=1
 rm -f ci-reuse.env
