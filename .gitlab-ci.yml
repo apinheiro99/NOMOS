@@ -155,7 +155,7 @@ workflow:
   artifacts:
     expire_in: 3 days
     paths:
-      - release/manifest.json
+      - release/
     reports:
       dotenv: image.env
 
