@@ -396,12 +396,11 @@ GitLab variables, all protected (`main` is a protected branch):
 
 | Variable | Scope | Meaning |
 |---|---|---|
-| `NOMOS_STAGING_HOST`, `NOMOS_STAGING_USER` | staging | where staging is |
-| `NOMOS_STAGING_KNOWN_HOSTS` (File) | staging | pinned host key |
-| `NOMOS_DEPLOY_SSH_KEY_B64` (masked) | staging and production, one each | key of the deploy user, base64 |
-| `NOMOS_PROD_USER`, `NOMOS_PROD_KNOWN_HOSTS` (File) | production | user and pinned host key |
-| `NOMOS_PROD_HOST` | all | turns the production jobs on; create it last |
-| `NOMOS_GITHUB_SSH_KEY_B64` (masked), `NOMOS_GITHUB_REPOSITORY` | all | publication |
+| `STAGING_HOST`, `STAGING_KNOWN_HOSTS` (File) | instance | where staging is, pinned host key |
+| `PROD_HOST`, `PROD_KNOWN_HOSTS` (File) | instance | the same for production; `PROD_HOST` turns the production jobs on |
+| `DEPLOY_SSH_KEY_B64` (masked) | instance | key of the deploy user, base64 |
+| `GITHUB_SSH_KEY_B64` (masked) | instance | publication key |
+| `DEPLOY_USER`, `NOMOS_GITHUB_REPOSITORY` | project | deploy user and publication target |
 | `NOMOS_PUBLISH_GITHUB` | all | `true` turns publication on |
 
 The staging E2E installs a disposable Taiga beside the server, connects it in Connectors, imports one project, creates another from the template, activates both, and removes it. An administrator agent then changes a workflow and the actors and moves a Task through MCP, and an agent without the permission is refused.

@@ -23,8 +23,8 @@ const defaultRun: Run = (command, args, stdin) => {
 };
 
 const NAMES = {
-  staging: { host: "NOMOS_STAGING_HOST", user: "NOMOS_STAGING_USER", key: "NOMOS_DEPLOY_SSH_KEY_B64", knownHosts: "NOMOS_STAGING_KNOWN_HOSTS" },
-  production: { host: "NOMOS_PROD_HOST", user: "NOMOS_PROD_USER", key: "NOMOS_DEPLOY_SSH_KEY_B64", knownHosts: "NOMOS_PROD_KNOWN_HOSTS" },
+  staging: { host: "STAGING_HOST", user: "DEPLOY_USER", key: "DEPLOY_SSH_KEY_B64", knownHosts: "STAGING_KNOWN_HOSTS" },
+  production: { host: "PROD_HOST", user: "DEPLOY_USER", key: "DEPLOY_SSH_KEY_B64", knownHosts: "PROD_KNOWN_HOSTS" },
 };
 
 /** Returns the exit code of what ran on the target. */
