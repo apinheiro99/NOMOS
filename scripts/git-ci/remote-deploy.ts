@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 
 const REPO = path.resolve(import.meta.dirname, "../..");
 /** All that deploy.ts needs on a host that only has Node and Docker. */
-export const CONTROLLER_FILES = ["package.json", "deploy/prod", "scripts/release.ts"];
+export const CONTROLLER_FILES = ["package.json", "deploy/prod", "scripts/release.ts", "packages/server/src/extension-zip.ts"];
 const REMOTE_DIR = /^\/tmp\/nomos-deploy\.[A-Za-z0-9]{8}$/;
 
 /** stdout is returned; stderr goes to the job log. */
