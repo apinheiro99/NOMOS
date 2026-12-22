@@ -62,7 +62,7 @@ test("delivery contract: only the default branch delivers, in the order staging,
   assert.match(job('"Release Tag"'), /needs: \["E2E Staging"\]/);
   assert.match(job('"Publish GitHub"'), /job: "Release Tag"[\s\S]*NOMOS_PUBLISH_GITHUB == "true"/);
   assert.match(job('"Deploy Production"'), /- "E2E Staging"\n\s+- "Release Tag"\n\s+- job: "Publish GitHub"\n\s+optional: true/);
-  assert.match(job(".production"), /&& \$NOMOS_PROD_HOST/);
+  assert.match(job(".production"), /&& \$PROD_HOST/);
 });
 
 test("delivery contract: the image is built once, after every validation job", () => {

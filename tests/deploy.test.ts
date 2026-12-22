@@ -191,9 +191,9 @@ test("deploy arguments: deployment policy has no default and typos are refused",
 const KEY = "KEY-MARKER";
 const JOB = "job-marker";
 const sshEnv = {
-  NOMOS_STAGING_HOST: "staging.example.com", NOMOS_STAGING_USER: "deployer", NOMOS_STAGING_KNOWN_HOSTS: "/pinned/staging",
-  NOMOS_PROD_HOST: "prod.example.com", NOMOS_PROD_USER: "deployer", NOMOS_PROD_KNOWN_HOSTS: "/pinned/prod",
-  NOMOS_DEPLOY_SSH_KEY_B64: Buffer.from(KEY).toString("base64"),
+  STAGING_HOST: "staging.example.com", DEPLOY_USER: "deployer", STAGING_KNOWN_HOSTS: "/pinned/staging",
+  PROD_HOST: "prod.example.com", DEPLOY_USER: "deployer", PROD_KNOWN_HOSTS: "/pinned/prod",
+  DEPLOY_SSH_KEY_B64: Buffer.from(KEY).toString("base64"),
   RELEASE_IMAGE: "registry.example.com/nomos@sha256:abc", CI_PIPELINE_IID: "42", CI_REGISTRY_USER: "gitlab-ci-token", CI_REGISTRY_PASSWORD: JOB,
 };
 
@@ -217,13 +217,13 @@ test("remote deploy: pinned host key, only the installed script runs, and neithe
   const line = r.all[0]!.args.join(" ");
   assert.match(line, /StrictHostKeyChecking=yes.*UserKnownHostsFile=\/pinned\/prod.*deployer@prod\.example\.com sudo -n \/usr\/local\/sbin\/nomos-deploy deploy registry\.example\.com\/nomos@sha256:abc 42 gitlab-ci-token$/);
   assert.equal(r.all[0]!.stdin, JOB);
-  assert.ok(![KEY, sshEnv.NOMOS_DEPLOY_SSH_KEY_B64, JOB].some((secret) => line.includes(secret)));
+  assert.ok(![KEY, sshEnv.DEPLOY_SSH_KEY_B64, JOB].some((secret) => line.includes(secret)));
   assert.equal(readFileSync(evidence, "utf8"), '{"ok":false}');
 });
 
 test("remote deploy: a missing variable or an unexpected character stops before anything is sent", () => {
   const r = sshRecorder();
-  assert.throws(() => remoteDeploy({ command: "rollback", target: "staging", evidence: "x" }, { ...sshEnv, NOMOS_STAGING_HOST: "" }, r.run), /NOMOS_STAGING_HOST is not set/);
+  assert.throws(() => remoteDeploy({ command: "rollback", target: "staging", evidence: "x" }, { ...sshEnv, STAGING_HOST: "" }, r.run), /STAGING_HOST is not set/);
   assert.throws(() => remoteDeploy({ command: "deploy", target: "staging", evidence: "x" }, { ...sshEnv, RELEASE_IMAGE: "x; reboot" }, r.run), /unexpected characters/);
   assert.equal(r.all.length, 0);
   assert.throws(() => parseRequest(["deploy", "--evidence", "x"]), /usage/);
