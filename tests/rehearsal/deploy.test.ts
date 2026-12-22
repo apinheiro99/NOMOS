@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { deploy, readState, rollback, type Target } from "../../deploy/prod/deploy.ts";
+import { buildImage } from "../../deploy/prod/build-image.ts";
 import { stagingGate } from "../../scripts/git-ci/staging-gate.ts";
 import { build as buildRelease, readRelease } from "../../scripts/release.ts";
 
@@ -55,6 +56,13 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** What the pipeline does once: the release becomes an image the deploy takes by name. */
+function image(n: number) {
+  const tag = `nomos-rehearsal-release:${n}`;
+  buildImage(release(n), tag);
+  return tag;
+}
+
 test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_000 }, async (t) => {
   mkdirSync(target.private);
   const hex = randomBytes(12).toString("hex");
@@ -62,7 +70,7 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
   buildRelease({ buildId: buildId(1), repositoryCommit: COMMIT, out: release(1) });
 
   await t.test("first deploy: migrated, ready, accepted by the gate, hardened", async () => {
-    const result = await deploy(target, release(1), 1);
+    const result = await deploy(target, image(1), 1);
     assert.equal(result.ok, true, JSON.stringify(result));
     await gatePasses(1);
     assert.equal(sql("SELECT count(*) FROM pgmigrations"), String(migrations));
@@ -77,14 +85,14 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
     // A project is born with a workflow version (with its Stories flow, or the boot adds one): the witness has the same.
     sql("WITH p AS (INSERT INTO projects (name) VALUES ('kept') RETURNING id) INSERT INTO workflow_versions (project_id, number, status, author, document) SELECT id, 1, 'active', 'rehearsal', '{\"states\":[{\"itemType\":\"story\"}]}' FROM p");
     docker("rm", "-f", `${stack}-server`, `${stack}-postgres`);
-    assert.equal((await deploy(target, release(1), 1)).ok, true);
+    assert.equal((await deploy(target, image(1), 1)).ok, true);
     assert.equal(sql("SELECT name FROM projects"), "kept");
     assert.equal(docker("exec", `${stack}-server`, "sh", "-c", "ls /var/lib/nomos/webhooks/raw | wc -l"), "1");
   });
 
   await t.test("a newer release replaces it and leaves a backup that restores", async () => {
     derive(1, 2, (app) => writeFileSync(path.join(app, "packages/server/migrations/9001_next.sql"), "-- Up Migration\nALTER TABLE projects ADD COLUMN note text;\n"));
-    assert.equal((await deploy(target, release(2), 2)).ok, true);
+    assert.equal((await deploy(target, image(2), 2)).ok, true);
     await gatePasses(2);
     assert.equal(sql("SELECT count(*) FROM pgmigrations"), String(migrations + 1));
     const newest = readdirSync(path.join(target.private, "backups")).filter((f) => f.endsWith(".dump")).sort().at(-1)!;
@@ -98,7 +106,7 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
     derive(2, 3, (app) => writeFileSync(path.join(app, "packages/server/dist/http-index.js"), "process.exit(1);\n"));
     derive(2, 4, (app) => writeFileSync(path.join(app, "packages/server/migrations/9002_bad.sql"), "-- Up Migration\nDROP TABLE projects CASCADE;\nSELECT no_such_function();\n"));
     for (const n of [3, 4]) {
-      const result = await deploy(target, release(n), n);
+      const result = await deploy(target, image(n), n);
       assert.equal(result.ok, false);
       assert.equal("running" in result && result.running, buildId(2));
       await gatePasses(2);

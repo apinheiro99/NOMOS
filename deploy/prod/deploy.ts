@@ -1,5 +1,5 @@
 // The deploy transaction. It runs ON the target host (scripts/git-ci/remote-deploy.ts brings it there) and needs only Node 26 and Docker Compose.
-//   node deploy/prod/deploy.ts deploy   --release <dir> --order <pipeline iid> --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
+//   node deploy/prod/deploy.ts deploy   --image <registry image@sha256> --order <pipeline iid> --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   node deploy/prod/deploy.ts rollback --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   both also take: --allowed-hosts <list>  --tunnel on|off (default off)  and, for a rehearsal beside a real stack, --stack <name> --port <n>
 // <root>/state/state.json names two known-good deployments, `current` and `previous`. A candidate becomes `current` only after /readyz answers with
@@ -12,8 +12,6 @@ import path from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
-import { readRelease } from "../../scripts/release.ts";
-import { buildImage } from "./build-image.ts";
 
 type Io = { env?: Record<string, string>; input?: string; output?: string; /** Send stderr to `output` too. */ merge?: boolean };
 /** Runs docker, returns its stdout, throws when it does not exit 0. */
@@ -193,16 +191,23 @@ async function replace(t: Target, deps: Deps, candidate: Deployment, fallback: D
   }
 }
 
-export function deploy(t: Target, releaseDir: string, order: number, deps: Deps = defaultDeps) {
+export function deploy(t: Target, ref: string, order: number, deps: Deps = defaultDeps) {
   return withLock(t, async () => {
     const state = readState(t);
     if (order < state.order) throw new Error(`pipeline ${order} is older than ${state.order}, already deployed here: nothing was changed`);
     preflight(t, deps);
     ensureSecretKey(t);
-    const { buildId: build, repositoryCommit: commit } = readRelease(releaseDir);
+    // The image was built once by the pipeline: the host only downloads it, and reads from its labels which build it is.
+    if (ref.includes("@sha256:")) deps.docker(["pull", ref]);
+    const labels = JSON.parse(deps.docker(["image", "inspect", "--format", "{{json .Config.Labels}}", ref]));
+    const build = String(labels["org.opencontainers.image.version"]);
+    const commit = String(labels["org.opencontainers.image.revision"]);
+    if (!/^v\d{4}\.\d{2}\.\d{6}$/.test(build) || !/^[0-9a-f]{40}$/.test(commit)) throw new Error(`${ref} is not a NOMOS release image`);
     const now = new Date().toISOString();
     const candidate: Deployment = { build, commit, image: `${t.stack}-server:${build}`, deployedAt: now };
-    buildImage(releaseDir, candidate.image, deps.docker);
+    deps.docker(["tag", ref, candidate.image]);
+    // Only the stack tag stays: the digest reference would keep every old image on the disk.
+    if (ref.includes("@sha256:")) deps.docker(["image", "rm", ref]);
     backup(t, deps, candidate.image, `${now.replaceAll(":", "")}-before-${build}.dump`);
 
     const outcome = await replace(t, deps, candidate, state.current);
@@ -239,7 +244,7 @@ function removeOldImages(t: Target, deps: Deps, keep: (string | undefined)[]) {
   }
 }
 
-const FLAGS = ["release", "order", "root", "private", "bind", "admin-allow-from", "allowed-hosts", "tunnel", "stack", "port"];
+const FLAGS = ["image", "order", "root", "private", "bind", "admin-allow-from", "allowed-hosts", "tunnel", "stack", "port"];
 
 export function parseArgs(argv: string[]) {
   const [command, ...rest] = argv;
@@ -259,13 +264,13 @@ export function parseArgs(argv: string[]) {
   if (command === "rollback") return { command, target } as const;
   const order = Number(need("order"));
   if (!Number.isSafeInteger(order) || order < 1) throw new Error("--order must be a positive integer");
-  return { command, target, release: path.resolve(need("release")), order } as const;
+  return { command, target, image: need("image"), order } as const;
 }
 
 if (import.meta.main) {
   try {
     const request = parseArgs(process.argv.slice(2));
-    const result = await (request.command === "deploy" ? deploy(request.target, request.release, request.order) : rollback(request.target));
+    const result = await (request.command === "deploy" ? deploy(request.target, request.image, request.order) : rollback(request.target));
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exitCode = result.ok ? 0 : 1;
   } catch (error) {

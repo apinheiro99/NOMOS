@@ -30,12 +30,13 @@ The KB contains durable operational knowledge. **Live work state never belongs h
 
 1. [[operations/00_Current_Access_and_Workarounds|Current access and transitional workarounds]]
 2. [[operations/01_Agent_Startup_and_Context_Recovery|Agent startup and context recovery]]
-3. [[operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
-4. [[workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
-5. [[workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
-6. [[mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]
-7. [[operations/03_RAG_Research_Procedure|RAG research procedure]]
-8. [[operations/04_Taiga_Webhook_Observation|Taiga webhook observation]]
+3. [[operations/05_Taiga_Dogfood_Workflow|Taiga dogfood workflow]]
+4. [[operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
+5. [[workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
+6. [[workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
+7. [[mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]
+8. [[operations/03_RAG_Research_Procedure|RAG research procedure]]
+9. [[operations/04_Taiga_Webhook_Observation|Taiga webhook observation]]
 
 ## Framework
 

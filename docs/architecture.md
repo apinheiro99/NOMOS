@@ -1298,7 +1298,7 @@ Isso evita misturar "agente decide o que tentar" com "sistema decide o que é pe
 
 ### 13.1 Notificação de agentes e wake-up de sessão
 
-**Maturidade atual:** inbox persistente, notifier tokens, API de leitura, dispatcher/notifier e o client de wake de Claude existem no código e possuem testes. O que **ainda não é autoridade operacional** é o wake-up completo ChatGPT + Claude comprovado ponta a ponta no ambiente real. Até essa prova, polling explícito e releitura do estado vivo continuam sendo o fallback documentado na Knowledge Base.
+**Maturidade atual:** inbox persistente, notifier tokens, API de leitura, dispatcher/notifier, client Chrome e client de wake do Claude existem no código e possuem cobertura automatizada. O wake do ChatGPT já foi observado no dogfood, mas o subsistema de notificações **ainda não está production-complete**: scoping por projeto, controles dinâmicos por agente, metadata confiável do wake, re-notificação configurável, presença dos clients e Inbox operacional ainda são trabalho vivo. O transporte de wake nunca é autoridade de workflow; o agente sempre relê NOMOS/Taiga antes de agir.
 
 O NOMOS acorda agentes sem transformar transporte em autoridade. **Claude e ChatGPT não conversam entre si.** Ambos recebem apenas um wake-up do NOMOS, relêem o estado autoritativo e depois confirmam o consumo da notificação.
 
@@ -1327,13 +1327,7 @@ created_at
 read_at
 ```
 
-O wake-up é propositalmente curto, fixo e gerado pelo NOMOS. Não existe template editável nem arquivo de frase por transporte. Claude e ChatGPT recebem o mesmo texto em inglês:
-
-```text
-Task <last-10-hex-of-task-uuid> moved to <state>. Check NOMOS.
-```
-
-O UUID completo continua sendo a identidade canônica armazenada no NOMOS/Taiga; os 10 hex finais são somente um rótulo efêmero para correlação visual. Projeto, `#ref`, nome da Task e UUID completo ficam fora do texto para reduzir ruído/token. O agente nunca resolve nem executa pelo sufixo: ao acordar, consulta a própria inbox autoritativa do NOMOS.
+O texto do wake é somente apresentação e pode evoluir sem alterar a autoridade do workflow. A implementação atual suporta templates configuráveis para Claude/GPT e variáveis de substituição; defeitos conhecidos de metadata e scoping por projeto permanecem como trabalho do produto. Texto, template, `#ref`, título ou fragmento de UUID nunca são autoridade de execução.
 
 Ao acordar, o agente usa as superfícies autoritativas já existentes (`nomos_get_notifications`, `nomos_get_task_context`, `nomos_get_transitions` e demais leituras necessárias), decide a partir do estado vivo e, após consumir o ponteiro, chama `nomos_read_notifications`.
 
@@ -1460,18 +1454,7 @@ Descartar após o cutover provado:
 
 #### Sequência de implementação
 
-WIP operacional = 1:
-
-1. tornar settlement + notification recovery duravelmente reparável;
-2. validar o wake nativo de Claude Code na versão atual;
-3. simplificar o dispatcher para pointer + wake + ACK, com coalescência por rota;
-4. integrar Claude no `client/runner`;
-5. integrar Chrome diretamente ao NOMOS e empacotar a extensão;
-6. expor provisioning de notifier token;
-7. provar um E2E real WIP=1;
-8. endurecer apenas gaps observados nesse E2E.
-
-O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi-projeto/multi-session/multi-tab. Nada além disso entra sem caso real.
+A arquitetura durável não mantém backlog de implementação nesta seção. Os gaps atuais de wake/notificações e sua ordem vivem no Taiga; a Knowledge Base registra apenas o que pode ser usado agora e o fallback operacional.
 
 ---
 

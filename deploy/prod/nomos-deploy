@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Installed as /usr/local/sbin/nomos-deploy: the only command the deploy user may sudo. The rest of the controller (deploy/prod and
+# package.json) is installed beside it under /usr/local/lib/nomos-deploy. What describes the host is in /etc/nomos-deploy.conf, never in CI.
+#   nomos-deploy deploy <registry image@sha256> <pipeline iid> <registry user>     (registry password on stdin)
+#   nomos-deploy rollback | test-taiga-up <number> | test-taiga-down
+set -euo pipefail
+# shellcheck source=/dev/null
+. "${NOMOS_DEPLOY_CONF:-/etc/nomos-deploy.conf}"
+: "${REGISTRY_IMAGE:?}" "${ROOT:?}" "${PRIVATE:?}" "${BIND:?}" "${ADMIN_ALLOW_FROM:?}"
+LIB=${LIB:-/usr/local/lib/nomos-deploy}
+die() { echo "$*" >&2; exit 2; }
+number() { [[ ${1:-} =~ ^[1-9][0-9]{0,11}$ ]] || die "not a number"; }
+target=(--root "$ROOT" --private "$PRIVATE" --bind "$BIND" --admin-allow-from "$ADMIN_ALLOW_FROM" --allowed-hosts "${ALLOWED_HOSTS:-}" --tunnel "${TUNNEL:-off}")
+taiga() { docker compose -p nomos-taiga -f "$LIB/deploy/prod/compose.test-taiga.yaml" "$@"; }
+
+case ${1:-} in
+  deploy)
+    [[ $# -eq 4 && $2 == "$REGISTRY_IMAGE"@sha256:* && ${2##*@sha256:} =~ ^[0-9a-f]{64}$ ]] || die "only an image of $REGISTRY_IMAGE by digest"
+    number "$3"
+    # The job token logs in for this run only: it is never left on the host.
+    DOCKER_CONFIG=$(mktemp -d); export DOCKER_CONFIG
+    trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+    docker login -u "$4" --password-stdin "${REGISTRY_IMAGE%%/*}" >&2
+    # The compose plugin is looked up under DOCKER_CONFIG first and then in the system folders.
+    node "$LIB/deploy/prod/deploy.ts" deploy "${target[@]}" --image "$2" --order "$3" ;;
+  rollback) [[ $# -eq 1 ]] || die usage; node "$LIB/deploy/prod/deploy.ts" rollback "${target[@]}" ;;
+  test-taiga-up) [[ $# -eq 2 ]] || die usage; number "$2"; taiga down -v >&2; NOMOS_E2E_PROJECT=$2 taiga up -d --wait >&2 ;;
+  test-taiga-down) [[ $# -eq 1 ]] || die usage; taiga down -v >&2 ;;
+  *) die "usage: nomos-deploy deploy|rollback|test-taiga-up|test-taiga-down" ;;
+esac

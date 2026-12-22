@@ -365,15 +365,13 @@ Connect your Taiga in the **Connectors** screen: NOMOS tests the address and the
 
 ## Delivery pipeline
 
-Every push runs the full validation stage: lint, type check, tests, package check and a **public-surface secret scan** that blocks keys, tokens and credentials before anything can reach a public repository.
+A work branch only validates. `main` takes merge requests, reuses the validation of an identical tree, builds the image **once**, and takes that same digest through staging, E2E, release tag, GitHub and production. Every job runs on a runner with the tag `nomos`; no runner is installed on a host.
 
 ```mermaid
 flowchart LR
-    V[Validate] --> R[Build release] --> S[Staging] --> G[Gate] --> E[E2E] --> T[Tag and publish] --> P[Production]
+    V[Validate] --> B[Build image] --> S[Staging] --> E[Gate and E2E] --> T[Release tag] --> G[GitHub] --> P[Production]
     P -.-> RB[Manual rollback]
 ```
-
-Feature branches validate only. A green `main` is built **once** and is tagged and published only after the staging E2E: the release carries its production dependencies, and staging and production only wrap the same verified files into an image. Nothing is compiled or installed on a host.
 
 Each deploy ([`deploy/prod/deploy.ts`](deploy/prod/deploy.ts)) checks the host, takes a validated database backup, starts the candidate, and waits until `/readyz` reports its exact version and commit. If that does not happen, the previous image comes back by itself. Migrations only expand the schema, so the previous image always runs on it; restoring a backup is a human decision.
 
@@ -384,29 +382,25 @@ npm run test:rehearsal    # the whole deploy, failure and rollback cycle on loca
 <details>
 <summary>Setting up a host and GitLab</summary>
 
-A host needs Docker with Compose, Node 26 and a deploy user that can run Docker. Under its deploy root:
+A host needs Docker with Compose and Node 24 or newer. Once, as root:
 
-```text
-nomos-private/.env      mode 600, from .env.example; the only private env file (also the GitHub publication coordinates). Everything that must survive is in nomos-private/: the deploy
-                        adds the database and its backups. Never a part of this repository or of an image
-bin/tunnel-client       only with the tunnel
-tunnel/                 only with the tunnel: tunnel-client.yaml and key, readable by uid 1000
-```
+- copy `deploy/prod/` and `package.json` to `/usr/local/lib/nomos-deploy/` and `deploy/prod/nomos-deploy` to `/usr/local/sbin/`;
+- write `/etc/nomos-deploy.conf` with `REGISTRY_IMAGE`, `ROOT`, `PRIVATE` (absolute path of `nomos-private/`, whose `.env` comes from `.env.example`), `BIND`, `ADMIN_ALLOW_FROM`, `ALLOWED_HOSTS` and `TUNNEL`;
+- create a deploy user outside the `docker` group, with the key restricted (`restrict` in `authorized_keys`), allowed by `sudoers` to run only `/usr/local/sbin/nomos-deploy`.
 
-GitLab variables, one set for each of the environments `staging` and `production`:
+The installed copy does not update itself: install it again when `deploy/prod/` changes.
 
-| Variable | Meaning |
-|---|---|
-| `NOMOS_DEPLOY_HOST`, `NOMOS_DEPLOY_USER`, `NOMOS_DEPLOY_ROOT` | where to deploy |
-| `NOMOS_DEPLOY_SSH_KEY_B64` | private key of the deploy user, base64, masked |
-| `NOMOS_DEPLOY_KNOWN_HOSTS` | type File: the pinned host key |
-| `NOMOS_PRIVATE_PATH` | absolute path of `nomos-private/` |
-| `NOMOS_BIND` | host address that publishes port 8800 |
-| `NOMOS_ADMIN_ALLOW_FROM` | networks that may open the UI; behind a reverse proxy, the address of the proxy; in staging also the runners |
-| `NOMOS_ALLOWED_HOSTS` | host names browsers use, such as the one of the reverse proxy |
-| `NOMOS_TUNNEL` | `on` to run the MCP tunnel; off by default |
+GitLab variables, all protected (`main` is a protected branch):
 
-The server trusts the certificates of its host (`/etc/ssl/certs/ca-certificates.crt`). To connect a tool that uses an internal CA, install that CA on the host (`update-ca-certificates`) and deploy again.
+| Variable | Scope | Meaning |
+|---|---|---|
+| `NOMOS_STAGING_HOST`, `NOMOS_STAGING_USER` | staging | where staging is |
+| `NOMOS_STAGING_KNOWN_HOSTS` (File) | staging | pinned host key |
+| `NOMOS_DEPLOY_SSH_KEY_B64` (masked) | staging and production, one each | key of the deploy user, base64 |
+| `NOMOS_PROD_USER`, `NOMOS_PROD_KNOWN_HOSTS` (File) | production | user and pinned host key |
+| `NOMOS_PROD_HOST` | all | turns the production jobs on; create it last |
+| `NOMOS_GITHUB_SSH_KEY_B64` (masked), `NOMOS_GITHUB_REPOSITORY` | all | publication |
+| `NOMOS_PUBLISH_GITHUB` | all | `true` turns publication on |
 
 The staging E2E installs a disposable Taiga beside the server, connects it in Connectors, imports one project, creates another from the template, activates both, and removes it. An administrator agent then changes a workflow and the actors and moves a Task through MCP, and an agent without the permission is refused.
 
