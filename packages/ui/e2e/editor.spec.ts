@@ -57,8 +57,9 @@ test("journey with the mouse: draw, guard, simulate ALLOW and DENY, undo everyth
   const [a, b] = [await state(page, "To Do").boundingBox(), await state(page, "In Progress").boundingBox()];
   const area = await canvas(page).boundingBox();
   const middle = { x: (a!.x + a!.width / 2 + b!.x + b!.width / 2) / 2 - area!.x, y: (a!.y + a!.height / 2 + b!.y + b!.height / 2) / 2 - area!.y };
-  await (await rule(page, "Require", "Require Assignee")).dragTo(canvas(page), { targetPosition: middle });
-  await expect(inspector(page).getByRole("button", { name: "Remove Require Assignee" })).toBeVisible();
+  await (await rule(page, "Effects", "Set Blocked")).dragTo(canvas(page), { targetPosition: middle });
+  await expect(inspector(page).getByRole("button", { name: "Remove Set Blocked" })).toBeVisible();
+  await inspector(page).getByRole("combobox", { name: /^Blocked/ }).selectOption("true");
 
   // The way back comes last: its line runs close to the one the pill is dropped on.
   await connect("Done", "In Progress");
@@ -112,7 +113,9 @@ test("journey with the keyboard alone", async ({ page }) => {
   await expect(transition(page, "In Progress", "Done")).toBeAttached();
   await select("To Do");
   await press("+ Transition");
-  await (await rule(page, "Require", "Require Assignee")).press("Enter");
+  await (await rule(page, "Effects", "Set Blocked")).press("Enter");
+  await inspector(page).getByRole("combobox", { name: /^Blocked/ }).focus();
+  await choose();
 
   const before = await state(page, "To Do").boundingBox();
   await select("To Do");
@@ -399,4 +402,54 @@ test("a planned rule can be placed and is never saved", async ({ page }) => {
   await transition(page, "To Do", "In Progress").focus();
   await page.keyboard.press("Enter");
   await expect(inspector(page).getByRole("button", { name: "Remove Create Branch" })).toHaveCount(0);
+});
+
+test("All Tasks closed is offered only to a workflow that has Stories", async ({ page }) => {
+  await page.goto("/#/workflow/empty");
+  await rule(page, "Require", "Template");
+  await expect(palette(page).getByRole("button", { name: "All Tasks closed" })).toHaveCount(0);
+});
+
+test("19-20/12: the palette of a Task workflow offers exactly these rules", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const group = (name: string) => palette(page).locator("details", { has: page.locator("summary", { hasText: name }) });
+  for (const name of ["Require", "Effects", "Git"]) await group(name).locator("summary").click();
+  await expect(group("Require").getByRole("button")).toHaveText(["Template"]);
+  await expect(group("Effects").getByRole("button")).toHaveText(["Set Blocked", "Notify Actor", "Create Continuation"]);
+  await expect(group("Git").getByRole("button")).toHaveText(["Require Merge Context", "Require CI Passing", "Create Branch", "Commit", "Push", "Merge", "Delete Branch"]);
+});
+
+test("19-20/12: Assign to offers keep, By Execution Type, each actor and the two answers to a request", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  await transition(page, "To Do", "In Progress").focus();
+  await page.keyboard.press("Enter");
+  await expect(inspector(page).getByLabel("Assign to").locator("option")).toHaveText(["Keep the assignee", "By Execution Type (Actors)", "Product Owner", "GPT", "Auditor", "Assign To Requested", "Return To Author"]);
+});
+
+test("who moves the Story when its last Task closes is chosen on All Tasks closed", async ({ page }) => {
+  await page.goto("/#/projects");
+  await page.getByRole("button", { name: "+ Project" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Shop");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByRole("tab", { name: "Stories" }).click();
+  const open = async () => {
+    await transition(page, "In Progress", "Validation").focus();
+    await page.keyboard.press("Enter");
+  };
+  await open();
+  const mover = inspector(page).getByLabel("Moved by");
+  await expect(mover).toHaveValue("");
+  await expect(mover.locator("option").first()).toHaveText("NOMOS");
+  await mover.selectOption({ label: "GPT" });
+  await saved(page);
+  await revisit(page);
+  await page.getByRole("tab", { name: "Stories" }).click();
+  await open();
+  await expect(mover).toHaveValue("gpt");
+  await mover.selectOption("");
+  await saved(page);
+  await transition(page, "Validation", "Done").focus();
+  await page.keyboard.press("Enter");
+  await expect(inspector(page).getByRole("button", { name: "Remove All Tasks closed" })).toBeVisible();
+  await expect(inspector(page).getByLabel("Moved by")).toHaveCount(0);
 });

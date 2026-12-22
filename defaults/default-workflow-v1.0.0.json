@@ -175,12 +175,6 @@
       ],
       "guards": [
         {
-          "id": "to-do--in-progress--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
-        {
           "id": "to-do--in-progress--artifact",
           "pill": "artifact-required",
           "version": 1,
@@ -237,12 +231,6 @@
         }
       ],
       "guards": [
-        {
-          "id": "in-progress--validation--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
         {
           "id": "in-progress--validation--artifact",
           "pill": "artifact-required",
@@ -351,12 +339,6 @@
       ],
       "guards": [
         {
-          "id": "request--in-progress--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
-        {
           "id": "request--in-progress--artifact",
           "pill": "artifact-required",
           "version": 1,
@@ -405,12 +387,6 @@
       "effects": [],
       "guards": [
         {
-          "id": "validation--done--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
-        {
           "id": "validation--done--artifact",
           "pill": "artifact-required",
           "version": 1,
@@ -435,12 +411,6 @@
         }
       ],
       "guards": [
-        {
-          "id": "validation--in-progress--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
         {
           "id": "validation--in-progress--artifact",
           "pill": "artifact-required",
@@ -532,20 +502,6 @@
       ],
       "guards": [
         {
-          "id": "human-decision--validation--owner",
-          "pill": "owner-required",
-          "version": 1,
-          "params": {}
-        },
-        {
-          "id": "human-decision--validation--actor",
-          "pill": "actor-required",
-          "version": 1,
-          "params": {
-            "actor": "owner"
-          }
-        },
-        {
           "id": "human-decision--validation--artifact",
           "pill": "artifact-required",
           "version": 1,
@@ -570,14 +526,6 @@
         }
       ],
       "guards": [
-        {
-          "id": "human-decision--cancelled--actor",
-          "pill": "actor-required",
-          "version": 1,
-          "params": {
-            "actor": "owner"
-          }
-        },
         {
           "id": "human-decision--cancelled--artifact",
           "pill": "artifact-required",
@@ -767,14 +715,6 @@
       ],
       "guards": [
         {
-          "id": "story-human-decision--story-validation--actor",
-          "pill": "actor-required",
-          "version": 1,
-          "params": {
-            "actor": "owner"
-          }
-        },
-        {
           "id": "story-human-decision--story-validation--artifact",
           "pill": "artifact-required",
           "version": 1,
@@ -799,14 +739,6 @@
         }
       ],
       "guards": [
-        {
-          "id": "story-human-decision--story-cancelled--actor",
-          "pill": "actor-required",
-          "version": 1,
-          "params": {
-            "actor": "owner"
-          }
-        },
         {
           "id": "story-human-decision--story-cancelled--artifact",
           "pill": "artifact-required",

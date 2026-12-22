@@ -10,7 +10,7 @@ const doc = (states: WorkflowState[], transitions: Transition[] = []): WorkflowD
 const context = { capabilities: ["work_item.read", "work_item.assign"], statuses: ["new", "closed"], actors: ["x"] };
 const codes = (d: WorkflowDocument, c = context) => validateWorkflow(d, c).map((p) => p.code);
 
-const good = doc([state("a", { initial: true, connectorStatus: "new" }), state("b", { terminal: true })], [edge("a", "b", { guards: [pill("owner-required")], effects: [pill("assign-actor", { actor: "x" })] })]);
+const good = doc([state("a", { initial: true, connectorStatus: "new" }), state("b", { terminal: true })], [edge("a", "b", { guards: [], effects: [pill("assign-actor", { actor: "x" })] })]);
 
 test("a complete workflow has no problems, and rework cycles are normal", () => {
   assert.deepEqual(codes(good), []);
@@ -26,7 +26,7 @@ test("each error is found", () => {
   assert.ok(codes(withEdges(edge("a", "b"), { ...edge("a", "b"), id: "other" })).includes("transition-duplicate"));
   assert.ok(codes(withEdges(edge("a", "ghost"))).includes("transition-dangling"));
   assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("nope")] }))).includes("pill-unknown"));
-  assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("owner-required", {}, 9)] }))).includes("pill-unknown"));
+  assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("tasks-closed", {}, 9)] }))).includes("pill-unknown"));
   assert.ok(codes(withEdges(edge("a", "b", { guards: [pill("assign-actor", { actor: "x" })] }))).includes("pill-unknown"));
   assert.ok(codes(withEdges(edge("a", "b", { effects: [pill("assign-actor")] }))).includes("pill-params"));
   assert.ok(codes(good, { ...context, actors: [] }).includes("actor-unknown"));
@@ -54,7 +54,7 @@ const ask = { stateId: "a", toId: "b", actorId: "x", itemType: "task", ownerId: 
 test("simulation allows only what is drawn, permitted and guarded", () => {
   const ok = simulate(good, directory, ask);
   assert.equal(ok.decision, "ALLOW");
-  assert.deepEqual(ok.steps.map((s) => s.outcome), ["pass", "pass", "pass", "pass", "planned"]);
+  assert.deepEqual(ok.steps.map((s) => s.outcome), ["pass", "pass", "pass", "planned"]);
   const denied = (patch: Partial<Parameters<typeof simulate>[2]>, d = good) => simulate(d, directory, { ...ask, ...patch });
   assert.match(denied({ stateId: "b", toId: "a" }).reason, /no Transition/);
   assert.match(denied({ actorId: "r" }).reason, /not allowed/);

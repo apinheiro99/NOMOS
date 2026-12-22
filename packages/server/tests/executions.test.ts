@@ -24,7 +24,7 @@ const BLUEPRINT = fill("implementation-blueprint");
 /** A governed project with Tasks #1 to #3 in To Do, the first two with an owner. */
 async function governed(pool: pg.Pool) {
   await migrate(pool);
-  const { tables, client: memory } = memoryTaiga();
+  const { tables, client: memory, state: connectorState } = memoryTaiga();
   const patches: Record<string, unknown>[] = [];
   const taiga = memory as unknown as { patch: (path: string, body: object) => Promise<unknown> };
   const getAll = (taiga as unknown as { getAll: (path: string, params?: object) => Promise<unknown> }).getAll;
@@ -51,7 +51,7 @@ async function governed(pool: pg.Pool) {
     return send(item, to, k, model ? fill(model) : undefined, executions);
   };
   const open = async () => (await pool.query("SELECT status FROM transition_executions ORDER BY id")).rows.map((r) => r.status);
-  return { id, use, source, real, state, tables, status, storyStatus, client, stateOf, move, send, open, patches };
+  return { id, use, source, real, state, tables, status, storyStatus, client, stateOf, move, send, open, patches, taiga: connectorState };
 }
 
 test("a move is written once, and what the workflow forbids is never written", needsDatabase, () => withDatabase(async (pool) => {
@@ -476,9 +476,11 @@ test("the next work item is read from the live board order: FIRST and LAST diffe
   assert.deepEqual([Number(after.e) - Number(before.e), Number(after.a) - Number(before.a) > 0], [1, true]);
 }));
 
-test("Human Decision: the request is required on the way in, the resolution cites it, only the Product Owner leaves, and the unblock is in the same PATCH", needsDatabase, () => withDatabase(async (pool) => {
+test("Human Decision: the request is required on the way in, the resolution cites it, only its assignee the Product Owner leaves, and the unblock is in the same PATCH", needsDatabase, () => withDatabase(async (pool) => {
   const { id, use, tables, status, stateOf, send, patches, state } = await governed(pool);
+  await ownAccounts(use, id, tables);
   tables.tasks[0].status = status("In Progress");
+  tables.tasks[0].assigned_to_extra_info = { username: "claude" };
   const asOwner = (to: string, artifact: ArtifactInput | undefined, key: string, actor = "owner") => use.executions.execute(id, { item: 1, to, actor, artifact }, key);
 
   // In: no request, no move.
@@ -496,12 +498,14 @@ test("Human Decision: the request is required on the way in, the resolution cite
   assert.equal(stateOf(1), "Human Decision");
   assert.match(String(patches[0].comment), /Schema: Human Decision Request 1\.0\.0/);
   assert.equal("is_blocked" in patches[0], false);
+  assert.equal(patches[0].assigned_to, 7);
   patches.length = 0;
+  tables.tasks[0].assigned_to_extra_info = { username: "owner" };
 
-  // Out: an actor that can execute but is not the configured one is denied, with nothing written.
+  // Out: an actor that can execute but does not hold the card is denied, with nothing written.
   const intruder = await send(1, "Validation", "hd2", fill("human-decision-resolution"));
   assert.equal(intruder.decision, "DENY");
-  assert.match(intruder.reason, /Only Product Owner/);
+  assert.match(intruder.reason, /Only Product Owner moves it/);
   // Out: the right actor without the resolution is denied.
   const bare = await asOwner("Validation", undefined, "hd3");
   assert.equal(bare.decision, "DENY");
@@ -1368,4 +1372,102 @@ test("the automatic Story promotion leaves its own single story pointer, and a r
   assert.deepEqual([stories.length - before, stories.at(-1)!.item_ref], [1, 5]);
   assert.equal((await pool.query("SELECT 1 FROM notifications WHERE item_kind = 'story' AND item_ref = 5 AND to_actor = from_actor")).rowCount, 0);
   assert.ok((await open()).every((s) => s === "SUCCEEDED"));
+}));
+
+/** A Story in progress, held by Claude, in a workflow where GPT moves it when its last Task closes. */
+async function withMover(pool: pg.Pool) {
+  const world = await withStory(pool);
+  const { id, use, tables, moveStory, move, send, finish } = world;
+  await ownAccounts(use, id, tables);
+  const draft = await use.workflows.createDraft(id, (await use.workflows.get(id)).document, null, "test");
+  const transitions = draft.document.transitions.map((t) => ({ ...t, guards: t.guards.map((g) => (g.pill === "tasks-closed" ? { ...g, params: { mover: "gpt" } } : g)) }));
+  const saved = await use.workflows.saveDraft(id, draft.number, { ...draft.document, transitions }, draft.revision, "test");
+  await use.activations.activate(id, draft.number, saved.revision, "mover", "test");
+  for (const item of [...tables.tasks, tables.userstories[0]]) item.assigned_to_extra_info = { username: "claude" };
+  await moveStory("In Progress", "s1");
+  await finish(1);
+  assert.equal((await move(2, "In Progress")).decision, "ALLOW");
+  assert.equal((await move(2, "Validation")).decision, "ALLOW");
+  const story = () => tables.userstories[0];
+  /** Closes the second and last Task of the Story. */
+  const close = () => send(2, "Done", "last", fill("validation-approval"));
+  /** Any other move of the project makes NOMOS look again at what it owes. */
+  const another = async () => assert.equal((await move(3, "In Progress")).decision, "ALLOW");
+  tables.tasks[2].assigned_to_extra_info = { username: "claude" };
+  const journal = async () => (await pool.query("SELECT actor, result, steps->-1->>'detail' AS what FROM audit_events WHERE summary = 'Story #5: waits for its mover' ORDER BY id")).rows;
+  return { ...world, story, close, another, journal };
+}
+const GPT_ACCOUNT = 9;
+
+test("19-20/12: given a mover, when the last Task closes, then NOMOS gives that actor the Story and does not move it", needsDatabase, () => withDatabase(async (pool) => {
+  const { state, story, close, storyIs, journal, moveStory } = await withMover(pool);
+  const writes = state.writes;
+  const last = await close();
+  assert.deepEqual([last.decision, last.promotion], ["ALLOW", undefined]);
+  assert.deepEqual([storyIs(), story().assigned_to, state.writes], ["In Progress", GPT_ACCOUNT, writes + 2]);
+  assert.deepEqual(await journal(), [{ actor: "NOMOS", result: "allow", what: "Assigned to GPT." }]);
+
+  story().assigned_to_extra_info = { username: "gpt" };
+  const moved = await moveStory("Validation", "s2", fill("story-readiness"), "GPT");
+  assert.deepEqual([moved.decision, storyIs()], ["ALLOW", "Validation"]);
+}));
+
+test("19-20/12: given the Story was handed over, when a person gives it to someone else, then NOMOS leaves their choice", needsDatabase, () => withDatabase(async (pool) => {
+  const { state, story, close, another, journal } = await withMover(pool);
+  await close();
+  story().assigned_to_extra_info = { username: "owner" };
+  const writes = state.writes;
+  await another();
+  assert.equal(state.writes, writes + 1);
+  assert.equal((await journal()).length, 1);
+}));
+
+test("19-20/12: given the Connector refuses the assignment, then it is journalled and the next move tries again", needsDatabase, () => withDatabase(async (pool) => {
+  const world = await withMover(pool);
+  const { story, close, another, journal, storyIs } = world;
+  const connector = world.taiga;
+  connector.failOn = "/userstories";
+  assert.equal((await close()).decision, "ALLOW");
+  assert.deepEqual([storyIs(), story().assigned_to], ["In Progress", undefined]);
+  assert.match((await journal())[0].what, /did not confirm the assignment to GPT/);
+  assert.equal((await journal())[0].result, "deny");
+
+  connector.failOn = "";
+  await another();
+  assert.deepEqual([storyIs(), story().assigned_to], ["In Progress", GPT_ACCOUNT]);
+  assert.deepEqual((await journal()).map((e) => e.result), ["deny", "allow"]);
+}));
+
+test("19-20/12: given the mover left the project, then nothing is written and a person is told", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, story, close, journal, storyIs } = await withMover(pool);
+  const { revision, actors, defaults, executionDefaults } = await use.actors.get(id);
+  const without = (value: string | null) => (value === "gpt" ? null : value);
+  await use.actors.save(id, {
+    actors: actors.filter((a) => a.id !== "gpt"),
+    defaults: { story: without(defaults.story), task: without(defaults.task), issue: without(defaults.issue), epic: without(defaults.epic) },
+    executionDefaults: Object.fromEntries(Object.entries(executionDefaults).map(([k, v]) => [k, without(v)])) as typeof executionDefaults,
+  }, revision, "test");
+  const writes = state.writes;
+  await close();
+  assert.deepEqual([storyIs(), story().assigned_to, state.writes], ["In Progress", undefined, writes + 1]);
+  assert.deepEqual((await journal()).map((e) => [e.result, e.what]), [["deny", "The actor chosen to move the Story is not in this project."]]);
+}));
+
+test("19-20/12: given the mover already holds the Story, then the Story is not written again", needsDatabase, () => withDatabase(async (pool) => {
+  const { state, story, close, journal } = await withMover(pool);
+  story().assigned_to_extra_info = { username: "gpt" };
+  const writes = state.writes;
+  await close();
+  assert.equal(state.writes, writes + 1);
+  assert.deepEqual((await journal()).map((e) => e.result), ["allow"]);
+}));
+
+test("19-20/12: given a new Task of the Story closes later, then the Story is handed over again", needsDatabase, () => withDatabase(async (pool) => {
+  const { tables, story, close, move, journal, storyIs } = await withMover(pool);
+  await close();
+  tables.tasks.push({ id: 1004, ref: 4, version: 1, project: tables.projects[0].id, subject: "Late", status: tables["task-statuses"].find((x) => x.name === "To Do")!.id, assigned_to_extra_info: { username: "claude" }, user_story: 501 });
+  story().assigned_to_extra_info = { username: "owner" };
+  assert.equal((await move(4, "Cancelled")).decision, "ALLOW");
+  assert.deepEqual([storyIs(), story().assigned_to], ["In Progress", GPT_ACCOUNT]);
+  assert.deepEqual((await journal()).map((e) => e.result), ["allow", "allow"]);
 }));

@@ -81,7 +81,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
   /** The Execution Type of a Task, read from its card, only when this move asks for the project default actor. Null for a Story, for a move that names its actor, and for a card without one. */
   async function executionTypeFor(project: Pick<Loaded["project"], "connectorProject">, document: WorkflowDocument, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState): Promise<ExecutionType | null> {
-    const asks = type === "task" && (t => t && [...t.guards, ...t.effects].some((u) => (u.pill === "assign-actor" || u.pill === "actor-required") && u.params.actor === DEFAULT_ACTOR))(transitionOf(document, from, to));
+    const asks = type === "task" && (t => t && [...t.guards, ...t.effects].some((u) => u.pill === "assign-actor" && u.params.actor === DEFAULT_ACTOR))(transitionOf(document, from, to));
     return asks ? executionTypeOf((await projects.taskContext(project.connectorProject, item as ConnectorTask)).description) : null;
   }
 
@@ -276,10 +276,16 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const busy = (await client.query("SELECT 1 FROM transition_executions WHERE project_id = $1 AND item_type = 'story' AND item_ref = $2 AND status IN ('PENDING', 'UNCERTAIN')", [id, story.ref])).rowCount;
     if (targets.length !== 1 || busy) return undefined;
     const to = targets[0];
-    const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
+    const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
+    const model = requiredArtifact(document, transition);
     const children = tasks.filter((t) => t.story === story.id);
     const row = (await client.query<{ id: string }>("SELECT id FROM transition_executions WHERE project_id = $1 AND idempotency_key = $2", [id, trigger.executionKey])).rows[0]?.id;
     const detail = `Task #${trigger.ref} moved to ${trigger.state} (execution ${row ?? "unknown"}). Every Task of Story #${story.ref} is in a final State.`;
+    const mover = transition.guards.find((g) => g.pill === "tasks-closed")?.params.mover;
+    if (mover) {
+      await handOver(client, id, ctx, story, mover, row, detail);
+      return undefined;
+    }
     // Only the fact used for the move: which Story, and which Tasks it has with the State the Connector shows for each now.
     const none = Object.fromEntries((model?.sections ?? []).map((s) => [s, "None"]));
     const answer = await perform(client, {
@@ -287,6 +293,25 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       ...(model && { artifact: { sections: { ...none, Story: `#${story.ref} ${story.subject}`, Tasks: children.map((t) => `#${t.ref} ${statesOf(document, "task").find((s) => s.connectorStatus === t.status)?.name ?? "unknown State"}`).join("\n") } } }),
     });
     return { item: story.ref, from: from.name, to: to.name, decision: answer.decision };
+  }
+
+  /** Someone else takes the Story to readiness: it is only given to them, once for each Task that closed it, and a later change of assignee by a person stays. */
+  async function handOver(client: pg.PoolClient, id: string, { project, number, directory }: Loaded, story: ConnectorStory, mover: string, executionId: string | undefined, detail: string): Promise<void> {
+    const summary = `Story #${story.ref}: waits for its mover`;
+    if ((await client.query("SELECT 1 FROM audit_events WHERE project_id = $1 AND execution_id = $2 AND summary = $3 AND result = 'allow'", [id, executionId, summary])).rowCount) return;
+    const journal = (result: "allow" | "deny", outcome: "done" | "fail", what: string) => withTransaction(client, () => recordEvent(client, id, {
+      actor: SYSTEM, type: "transition", summary, workflowVersion: number, result, executionId, steps: [{ name: "Tasks Closed", outcome: "done", detail }, { name: "Assign Actor", outcome, detail: what }],
+    }));
+    const actor = directory.actors.find((a) => a.id === mover);
+    if (!actor?.account) return journal("deny", "fail", "The actor chosen to move the Story is not in this project.");
+    if (story.owner !== actor.account) {
+      try {
+        await source.moveStory(project.connectorProject, story, { status: story.status, owner: actor.account });
+      } catch (error) {
+        return journal("deny", "fail", `${source.name} did not confirm the assignment to ${actor.name}: ${(error as Error).message}`);
+      }
+    }
+    await journal("allow", "done", `Assigned to ${actor.name}.`);
   }
 
   /** Recovery of what a Task that closed still owes its Story. The last Task that closed through NOMOS (SUCCEEDED in the journal) is the cause; a Story still in an active State with every Task closed was not promoted: the write failed, was not seen, or the process stopped before it. Runs under the project lock, before a move and after a person settles one. */

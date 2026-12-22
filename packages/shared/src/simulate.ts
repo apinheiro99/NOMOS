@@ -65,16 +65,7 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
 
   for (const use of transition.guards) {
     const pill = findPill(use.pill, use.version);
-    if (pill?.id === "owner-required") {
-      if (input.ownerId === null) return deny(pill.name, "The work item has no owner. Assign one and try again.");
-      steps.push({ name: pill.name, outcome: "pass", detail: `Owner: ${actorName(input.ownerId) ?? input.ownerId}.` });
-    } else if (pill?.id === "actor-required") {
-      const id = use.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, input.itemType, input.executionType) : use.params.actor;
-      const required = id ? actorName(id) : undefined;
-      if (!required) return deny(pill.name, "The actor this Transition asks for does not belong to this project.");
-      if (id !== input.actorId) return deny(pill.name, `Only ${required} can take ${label}.`);
-      steps.push({ name: pill.name, outcome: "pass", detail: `${required} takes this Transition.` });
-    } else if (pill?.id === "tasks-closed") {
+    if (pill?.id === "tasks-closed") {
       if (input.itemType !== "story") return deny(pill.name, "Only a Story has Tasks to close.");
       if (input.openTasks === undefined) steps.push({ name: pill.name, outcome: "planned", detail: "Needs every Task of the Story closed." });
       else if (input.openTasks.length > 0) return deny(pill.name, `The Story still has open Tasks: ${input.openTasks.map((r) => `#${r}`).join(", ")}.`);
