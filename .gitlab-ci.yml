@@ -76,7 +76,7 @@ workflow:
   script:
     - node scripts/ci-gate.ts "Type Check" npm run typecheck
 
-# Tests run in a child pipeline whose shards follow the measured durations (scripts/ci-tests.ts).
+# Tests run in a child pipeline whose shards follow the measured durations (tools/ci/test-split.mjs, the same in every project).
 "test-plan":
   stage: validate
   needs:
@@ -85,13 +85,7 @@ workflow:
       artifacts: true
   before_script: []
   script:
-    - mkdir -p ci-history
-    # The timings of the last successful test run of any branch, kept in the package registry: the default branch
-    # reuses validations and measures nothing. None yet: one shard each.
-    - |
-      curl -fsS ${CI_SERVER_TLS_CA_FILE:+--cacert "$CI_SERVER_TLS_CA_FILE"} --header "JOB-TOKEN: $CI_JOB_TOKEN" -o ci-history/test-durations.json \
-        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/test-durations/latest/test-durations.json" || echo "No duration history yet"
-    - node scripts/ci-tests.ts plan
+    - node tools/ci/test-split.mjs plan
   artifacts:
     expire_in: 3 days
     paths:
