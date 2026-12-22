@@ -1,0 +1,56 @@
+import { z } from "zod";
+import { TEMPLATE_CATALOG } from "./catalog.ts";
+import { FieldRule } from "./artifacts.ts";
+import { templateSections } from "./description.ts";
+import { VERSION_PATTERN } from "./version.ts";
+
+// The template library: the texts agents fill in. A published version is never changed; a new text is a new version.
+// The database is where it lives; a migration fills it with the shipped ones.
+
+/** The bold standalone lines of a text outside fenced code: the sections it asks for. */
+export const headings = (text: string) => templateSections(text).map((s) => s.name);
+
+/** The rule of each section: the text under its heading, with the requirement the previous version had for that name. */
+export function sectionRules(text: string, previous: Record<string, FieldRule> = {}): Record<string, FieldRule> {
+  return Object.fromEntries(templateSections(text).map(({ name, body }) => [name, { requirement: previous[name]?.requirement ?? "required_allow_none", instructions: body || `Write ${name}.` }]));
+}
+
+export const TemplateType = z.enum(["artifact", "description"]);
+export const TemplateDraft = z.object({
+  id: z.string().min(1).max(100),
+  type: TemplateType,
+  name: z.string().trim().min(1, "Give it a name").max(60).regex(/^[^\n*]+$/, "A name has one line and no *"),
+  version: z.string().regex(VERSION_PATTERN, "A version is MAJOR.MINOR.PATCH"),
+  text: z.string().max(50_000).refine((t) => headings(t).length > 0, "Write at least one **heading** on its own line")
+    .refine((t) => new Set(headings(t).map((h) => h.toLowerCase())).size === headings(t).length, "Two headings have the same name")
+    .refine((t) => headings(t).every((h) => h.length <= 60), "A heading has at most 60 characters"),
+});
+export type TemplateDraft = z.infer<typeof TemplateDraft>;
+export const TemplateVersion = TemplateDraft.extend({ text: z.string(), fieldRules: z.record(z.string(), FieldRule), startsRound: z.boolean() });
+export type TemplateVersion = z.infer<typeof TemplateVersion>;
+
+/** The card description template of each type of item. Null: none. */
+export const CardTemplates = z.object({ epic: z.string().nullable(), story: z.string().nullable(), task: z.string().nullable(), issue: z.string().nullable() });
+export type CardTemplates = z.infer<typeof CardTemplates>;
+
+/** Who uses a template. `version` null: a card type, which follows the template. */
+export const TemplateUse = z.object({ templateId: z.string(), version: z.string().nullable(), where: z.string() });
+export type TemplateUse = z.infer<typeof TemplateUse>;
+
+export const DeletedItem = z.object({ key: z.string(), name: z.string(), kind: z.enum(["Template", "Template version", "Workflow version"]), deletedAt: z.string(), daysLeft: z.number() });
+export type DeletedItem = z.infer<typeof DeletedItem>;
+export const Retention = z.object({ days: z.number().int().min(0), items: z.array(DeletedItem) });
+export type Retention = z.infer<typeof Retention>;
+
+export const TemplateLibrary = z.object({ versions: z.array(TemplateVersion), cards: CardTemplates });
+export type TemplateLibrary = z.infer<typeof TemplateLibrary>;
+
+export function seedLibrary(): TemplateLibrary {
+  return {
+    versions: TEMPLATE_CATALOG.map(({ id, type, name, version, sections, fieldRules }) => ({
+      id, type, name, version, fieldRules, startsRound: id.includes("blueprint"),
+      text: sections.map((s) => `**${s}**\n${fieldRules[s]?.instructions ?? ""}`).join("\n\n"),
+    })),
+    cards: { epic: null, story: "story-description", task: "task-description", issue: null },
+  };
+}

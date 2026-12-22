@@ -8,15 +8,20 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { extensionFiles as filesOf, zip } from "../packages/server/src/extension-zip.ts";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const MANIFEST = "manifest.json";
 const BUILD_ID = /^v\d{4}\.\d{2}\.\d{6}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 
+/** The extension ZIP is built by the server too (it offers it for download): one builder. */
+export { zip };
+export const extensionFiles = (root = path.join(REPO, "packages/notifier")) => filesOf(root);
+
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-/** Writes `<out>/nomos-<buildId>.tgz` and `<out>/manifest.json`. Requires every package to be built already. */
+/** Writes `<out>/nomos-<buildId>.tgz`, the Chrome extension ZIP and `<out>/manifest.json`. Requires every package to be built already. */
 export function build({ buildId, repositoryCommit, out }: { buildId: string; repositoryCommit: string; out: string }) {
   if (!BUILD_ID.test(buildId)) throw new Error(`release: build id ${buildId} is not vYYYY.MM.NNNNNN`);
   if (!COMMIT.test(repositoryCommit)) throw new Error("release: --repository-commit must be a full 40-hex sha");
@@ -34,7 +39,9 @@ export function build({ buildId, repositoryCommit, out }: { buildId: string; rep
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  const manifest = { buildId, repositoryCommit, artifact: { name, sha256: sha256(path.join(out, name)) } };
+  const extension = `nomos-chrome-extension-${buildId}.zip`;
+  writeFileSync(path.join(out, extension), zip(extensionFiles()));
+  const manifest = { buildId, repositoryCommit, artifact: { name, sha256: sha256(path.join(out, name)) }, extension: { name: extension, sha256: sha256(path.join(out, extension)) } };
   writeFileSync(path.join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 

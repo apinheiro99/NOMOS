@@ -6,17 +6,22 @@ import type { ProjectSource } from "../../projects/projects.js";
 
 type Row = { id: number; name: string };
 
+/** In the description of a project NOMOS has not finished creating: how a repeated request knows its own half-made project. */
+const CREATING = "[nomos:creating]";
+
 /** Each actor that has its own account enters the project with a role of its own, named after it, and the same rights as the Product Owner. */
 async function addMembers(taiga: TaigaClient, project: number, { actors }: ProjectTemplate): Promise<void> {
   const mine = await taiga.authenticatedUsername();
   const roles = (await taiga.getAll("/roles", { project })) as (Row & { slug: string; permissions: string[] })[];
   const permissions = roles.find((r) => r.slug === "product-owner")?.permissions ?? [];
+  // A resumed creation already has some of them.
+  const members = new Set(((await taiga.getAll("/users", { project })) as { username: string }[]).map((u) => u.username));
   for (const { name, account } of actors) {
-    if (account === null || account === mine) continue;
-    const role = (await taiga.post("/roles", { project, name, permissions, computable: false })) as Row;
+    if (account === null || account === mine || members.has(account)) continue;
+    const role = roles.find((r) => r.name === name) ?? ((await taiga.post("/roles", { project, name, permissions, computable: false })) as Row);
     await taiga.post("/memberships", { project, role: role.id, username: account }).catch((error: Error & { status?: number }) => {
       if (error.status !== 400) throw error;
-      throw new Problem(422, "member-refused", "An account was not accepted", `Taiga did not accept the account "${account}" of ${name}. It must exist and already share a project with the account NOMOS uses. Change it in Config, Project template. Nothing was created.`);
+      throw new Problem(422, "member-refused", "An account was not accepted", `Taiga did not accept the account "${account}" of ${name}. It must exist and already share a project with the account NOMOS uses. Change it in Projects, Project template, and create the project again.`);
     });
   }
 }
@@ -48,6 +53,8 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     })) as { status: number };
     if (String(after?.status) !== status) throw new Error("Taiga answered without the new status");
   };
+  /** The projects the Connector account belongs to. Without the member filter Taiga also lists the public projects of everybody else. */
+  const mine = async (taiga: TaigaClient) => (await taiga.getAll("/projects", { member: ((await taiga.get("/users/me")) as { id: number }).id })) as (Row & { description?: string | null })[];
   return {
     connector: "taiga",
     name: "Taiga",
@@ -55,19 +62,27 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     capabilities: ["work_item.read", "work_item.assign", "work_item.comment", "work_item.block", "workflow.status"],
     statuses,
     storyStatuses,
-    async create(name, template, states): Promise<ConnectorProject> {
+    async create(name, template, states, governed) {
       const taiga = await client();
-      const { id } = (await taiga.post("/projects", { name, description: name, is_private: true })) as { id: number };
+      const unfinished = (await mine(taiga)).filter((p) => p.name === name && p.description?.includes(CREATING) && !governed.has(String(p.id)));
+      // Two unfinished projects of one name: which one is ours cannot be known, so none is claimed and none is created.
+      if (unfinished.length > 1) throw new Problem(409, "ambiguous-unfinished-project", "More than one unfinished project", `Taiga holds ${unfinished.length} unfinished projects named "${name}" (${unfinished.map((p) => p.id).join(", ")}). Remove all but one in Taiga, then create the project again.`);
+      const left = unfinished[0];
+      const { id } = left ?? ((await taiga.post("/projects", { name, description: `${name}\n\n${CREATING}`, is_private: true })) as { id: number });
+      if (left) process.stderr.write(`nomos taiga: resuming the creation of project ${id}\n`);
       try {
         const { ok, modules, profile, identity } = await applyTemplate(taiga, id, template, { dryRun: false, states });
         if (!ok) throw new Error(`the template was not fully applied: ${JSON.stringify({ modules, blockers: profile.blockers, failed: profile.resources.flatMap((r) => r.failed), identity: identity?.kinds.flatMap((k) => k.failed) })}`);
         await addMembers(taiga, id, template);
-        return { id: String(id), name, statuses: await statuses(id), storyStatuses: await storyStatuses(id) };
+        return { id: String(id), name, statuses: await statuses(id), storyStatuses: await storyStatuses(id), resumed: left !== undefined };
       } catch (error) {
-        // Nobody has used it yet: leaving half a project behind would only confuse, and repeating the request starts clean.
-        await taiga.delete(`/projects/${id}`).catch((e: Error) => process.stderr.write(`nomos taiga: project ${id} was left incomplete: ${e.message}\n`));
+        // Nobody has used a project born in this call: leaving half of it behind would only confuse. One found from before is kept for the next try.
+        if (!left) await taiga.delete(`/projects/${id}`).catch((e: Error) => process.stderr.write(`nomos taiga: project ${id} was left incomplete, creating "${name}" again resumes it: ${e.message}\n`));
         throw error;
       }
+    },
+    async created(project, name) {
+      await (await client()).patch(`/projects/${project}`, { description: name });
     },
     async tasks(project) {
       const rows = (await (await client()).getAll("/tasks", { project })) as (Row & { ref: number; subject: string; status: number; version: number; taskboard_order: number; milestone: number | null; user_story: number | null; assigned_to_extra_info: { username: string } | null })[];
@@ -79,7 +94,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     },
     async taskContext(project, task) {
       const taiga = await client();
-      const [row, history] = await Promise.all([taiga.get(`/tasks/${task.id}`), taiga.get(`/history/task/${task.id}`)]) as [{ description?: string | null }, { comment?: string; delete_comment_date?: string | null }[]];
+      const [row, history] = await Promise.all([taiga.get(`/tasks/${task.id}`), taiga.getAll(`/history/task/${task.id}`)]) as [{ description?: string | null }, { comment?: string; delete_comment_date?: string | null }[]];
       return { description: row.description ?? "", comments: history.filter((h) => h.comment && !h.delete_comment_date).map((h) => h.comment!) };
     },
     async plan(project) {
@@ -103,10 +118,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
       };
     },
     async list(): Promise<ConnectorProject[]> {
-      const taiga = await client();
-      const me = (await taiga.get("/users/me")) as { id: number };
-      // Without the member filter Taiga also lists the public projects of everybody else.
-      const rows = (await taiga.getAll("/projects", { member: me.id })) as Row[];
+      const rows = await mine(await client());
       return Promise.all(rows.map(async (p) => ({ id: String(p.id), name: p.name, statuses: await statuses(p.id) })));
     },
   };

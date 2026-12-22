@@ -8,7 +8,7 @@ const TITLES = ["Connect your Connector", "Create the token of the first agent",
 
 /**
  * Nothing is stored about the guide: the first step that is still missing is read from what exists.
- * The forms are the ones of Config and Projects, one step at a time. Once all exist, `children` (the normal screens) show.
+ * The forms are the ones of Connectors, Config and Projects, one step at a time. Once all exist, `children` (the normal screens) show.
  */
 export function FirstRunGate({ children }: { children: ReactNode }) {
   const system = useSystem();
@@ -18,7 +18,7 @@ export function FirstRunGate({ children }: { children: ReactNode }) {
   const [tokenOpen, setTokenOpen] = useState(false);
   if (!system.data || !agents.data || !projects.data) return children;
   const { connector } = system.data;
-  // An existing project proves the first installation is done: later gaps (a revoked token, a Connector down) are Config's to show.
+  // An existing project proves the first installation is done: later gaps (a revoked token, a Connector down) are Connectors' and Config's to show.
   if (projects.data.length > 0) return children;
   const missing = connector.status === "off" ? 1 : agents.data.length === 0 ? 2 : 3;
   const step = missing === 3 && tokenOpen ? 2 : missing;

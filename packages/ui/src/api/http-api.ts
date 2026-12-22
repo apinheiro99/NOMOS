@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, Project, StoredTemplate, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NotificationSettings, Project, Wake, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -37,7 +37,26 @@ export function createHttpApi(origin = ""): NomosApi {
       get: () => call(StoredTemplate, "/template"),
       save: ({ revision, template }) => call(StoredTemplate, "/template", { method: "PUT", body: template, revision }),
     },
+    library: {
+      get: () => call(TemplateLibrary, "/templates"),
+      publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
+      setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
+      setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
+      remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),
+    },
+    notifications: {
+      settings: () => call(NotificationSettings, "/notification-settings"),
+      saveSettings: (body) => call(NotificationSettings, "/notification-settings", { method: "PUT", body }),
+      wakes: () => call(z.array(Wake), "/wakes"),
+    },
+    usage: { list: () => call(z.array(TemplateUse), "/template-usage") },
+    retention: {
+      get: () => call(Retention, "/retention"),
+      setDays: async (days) => { await call(Retention, "/retention", { method: "PUT", body: { days } }); },
+      restore: async (key) => { await call(Retention, `/deleted-items/${encodeURIComponent(key)}/restore`, { method: "POST" }); },
+    },
     workflows: {
+      publish: (id, number, release, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}/publish`, { method: "POST", body: { release }, revision }),
       versions: (id) => call(z.array(WorkflowVersion), `${of(id)}/workflow-versions`),
       saveDraft: (id, number, body, revision) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "PUT", body, revision }),
       createDraft: (id, document, basedOn) => call(WorkflowVersion, `${of(id)}/workflow-versions`, { method: "POST", body: { document, basedOn } }),
@@ -45,7 +64,7 @@ export function createHttpApi(origin = ""): NomosApi {
       getDefault: () => call(DefaultWorkflow, "/default-workflow"),
       setDefault: (id, number) => call(DefaultWorkflow, `${of(id)}/workflow-versions/${number}/default`, { method: "PUT" }),
       clearDefault: () => call(DefaultWorkflow, "/default-workflow", { method: "DELETE" }),
-      deleteDraft: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
+      deleteVersion: (id, number) => call(WorkflowVersion, `${of(id)}/workflow-versions/${number}`, { method: "DELETE" }),
     },
     actors: {
       get: (id) => call(ActorDirectory, `${of(id)}/actors`),
@@ -53,8 +72,12 @@ export function createHttpApi(origin = ""): NomosApi {
     },
     agents: {
       list: () => call(z.array(AgentToken), "/agents"),
-      create: (name) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name } }),
+      create: (name, password, wakeKind, join) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password, wakeKind, join } }),
+      setWakeKind: (id, wakeKind) => call(AgentToken, `/agents/${encodeURIComponent(id)}/wake-kind`, { method: "PUT", body: { wakeKind } }),
+      leave: (id, input) => call(AgentToken, `/agents/${encodeURIComponent(id)}/leave`, { method: "POST", body: input }),
       revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+      createNotifier: (id) => call(CreatedNotifierToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "POST" }),
+      revokeNotifier: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "DELETE" }),
       setLogin: (id, body) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "PUT", body }),
       removeLogin: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}/login`, { method: "DELETE" }),
     },

@@ -77,7 +77,7 @@ const gptClaude: WorkflowDocument = {
 };
 
 const version = (number: number, status: WorkflowVersion["status"], document: WorkflowDocument, day: number): WorkflowVersion => ({
-  number, name: null, status, document, revision: 1, basedOn: number > 1 ? number - 1 : null, author: "Product Owner",
+  number, name: null, status, release: status === "draft" ? null : `1.${number - 1}.0`, document, revision: 1, basedOn: number > 1 ? number - 1 : null, author: "Product Owner",
   updatedAt: at(day), activatedAt: status === "draft" ? null : at(day, 30),
 });
 
@@ -114,7 +114,7 @@ const directory = (agents: string[]): ActorDirectory => ({
     ...agents.map((name) => ({ id: name.toLowerCase(), name, kind: "agent" as const, account: name.toLowerCase(), permissions: ["read" as const, "execute" as const] })),
     { id: "auditor", name: "Auditor", kind: "person", account: "auditor", permissions: ["read"] },
   ],
-  defaults: { story: "owner", task: "gpt", issue: "gpt" },
+  defaults: { story: "owner", task: "gpt", issue: "gpt", epic: "owner" },
   executionDefaults: { Implementation: agents.includes("Claude") ? "claude" : "gpt", Investigation: "gpt", Documentation: "gpt", Operation: "gpt" },
 });
 
@@ -134,11 +134,12 @@ export const seed = (): ProjectData[] => {
     },
     {
       project: project("gpt-claude", "GPT + Claude delivery", 1),
-      statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, name: "QA" } : s)),
+      // Changed in Taiga: the column of Validation is gone and a new one, QA, appeared; the one of In Progress got a new name.
+      statuses: statusesOf(gptClaude).map((s) => (s.id === "validation" ? { ...s, id: "qa", name: "QA" } : s.name === "In Progress" ? { ...s, name: "Doing" } : s)),
       storyStatuses: [],
       versions: [version(2, "draft", gptClaude, 10), version(1, "active", gptClaude, 5)],
       directory: directory(["GPT", "Claude"]), audit: [],
-      drift: { detectedAt: at(10, 20), differences: ['Status "Validation" was renamed to "QA" in Taiga.'] },
+      drift: { detectedAt: at(10, 20), differences: ['The column linked to Validation no longer exists in Taiga.'] },
     },
     { project: project("empty", "Empty project", null), statuses: [], storyStatuses: [], versions: [version(1, "draft", emptyWorkflow(), 10)], directory: directory(["GPT"]), audit: [], drift: null },
   ];

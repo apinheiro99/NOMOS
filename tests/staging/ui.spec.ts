@@ -1,4 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+// The draft of a new project becomes version 1.0.0 and is put in force.
+async function publishAndActivate(page: Page) {
+  await page.getByRole("button", { name: "Publish 1.0.0" }).click();
+  await page.getByRole("combobox", { name: "In force" }).selectOption({ label: "v1.0.0" });
+  const plan = page.getByRole("dialog");
+  await plan.getByRole("button", { name: "Put in force" }).click();
+  await expect(plan).toHaveCount(0);
+}
 
 test("the UI opens, the menu navigates and the version is the one of this pipeline", async ({ page }) => {
   await page.goto("/");
@@ -13,9 +22,9 @@ test.describe("with a real Taiga", () => {
   // The project can be connected only once, so a second try would fail for another reason.
   test.describe.configure({ retries: 0 });
 
-  test("Taiga is connected from Config, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
+  test("Taiga is connected from Connectors, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
-    await page.goto("/#/config");
+    await page.goto("/#/connectors");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
     // Staging keeps its database, so from the second run on it is already connected.
     const change = taiga.getByRole("button", { name: "Change connection" });
@@ -26,39 +35,42 @@ test.describe("with a real Taiga", () => {
     await taiga.getByLabel("Password").fill("disposable");
     await taiga.getByRole("button", { name: "Test and save" }).click();
     await expect(page.getByText("Taiga connected")).toBeVisible();
-    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
+    // A brand new installation is still in the first-run guide, which asks for an agent token before the first project.
+    if ((await (await page.request.get("/api/v1/agents")).json() as unknown[]).length === 0) {
+      const made = await page.request.post("/api/v1/agents", { data: { name: "E2E first run" }, headers: { origin: process.env.NOMOS_STAGING_URL! } });
+      expect(made.ok()).toBe(true);
+      await page.reload();
+    }
 
     const watcher = await page.context().newPage();
     await watcher.goto("/#/projects");
     await page.goto("/#/projects");
-    await page.getByRole("button", { name: "New project" }).first().click();
+    await page.getByRole("button", { name: "+ Project" }).first().click();
     const dialog = page.getByRole("dialog", { name: "New project" });
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByLabel("An existing Taiga project, with its statuses").check();
     await dialog.getByLabel("Connector project").selectOption({ label: name });
     await dialog.getByRole("button", { name: "Create project" }).click();
 
-    await expect(page.getByText("Draft v1")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish 1.0.0" })).toBeVisible();
     for (const status of ["New", "In progress", "Ready for test", "Closed", "Needs Info"]) await expect(page.getByRole("group", { name: status }).or(page.getByText(status, { exact: true })).first()).toBeVisible();
-    await page.getByRole("button", { name: "Activate", exact: true }).click();
-    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
-    await expect(page.getByText("Active v1")).toBeVisible();
+    await publishAndActivate(page);
     // The second page was never touched: it follows by itself.
     await expect(watcher.getByRole("listitem").filter({ hasText: name }).getByText("v1 active")).toBeVisible({ timeout: 20_000 });
     await watcher.close();
+    await page.goto("/#/connectors");
+    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
     await expect(page.getByText(/activated/i).first()).toBeVisible();
 
     // NOMOS creates this one in Taiga. Activation reads the real statuses there, so it only passes if they were all created.
     await page.goto("/#/projects");
-    await page.getByRole("button", { name: "New project" }).first().click();
+    await page.getByRole("button", { name: "+ Project" }).first().click();
     await dialog.getByLabel("Name").fill(`${name} born`);
     await dialog.getByRole("button", { name: "Create project" }).click();
-    await expect(page.getByText("Draft v1")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "Publish 1.0.0" })).toBeVisible({ timeout: 60_000 });
     for (const status of ["To Do", "Request", "Validation", "Human Decision", "Cancelled"]) await expect(page.getByLabel(`State ${status}`, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Activate", exact: true }).click();
-    await page.getByRole("dialog", { name: "Activate v1" }).getByRole("button", { name: "Activate v1" }).click();
-    await expect(page.getByText("Active v1")).toBeVisible();
+    await publishAndActivate(page);
   });
 });

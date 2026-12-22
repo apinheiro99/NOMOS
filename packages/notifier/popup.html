@@ -1,11 +1,35 @@
 <!doctype html>
 <meta charset="utf-8">
-<body style="width:20rem;font:13px sans-serif">
-  <p>NOMOS address <input id="baseUrl" size="30"></p>
-  <p>Notifier token <input id="token" type="password" size="30"></p>
-  <button id="save">Save</button>
-  <hr>
-  <p>Project id <input id="projectId" size="30"></p>
-  <button id="register">Wake this tab for the project</button>
-  <script type="module" src="dist/chrome/popup.js"></script>
-</body>
+<style>
+:root{--c-bg:#070a14;--c-elevated:#161b2e;--c-border:rgba(139,148,199,.18);--c-control:#727ba6;--c-text:#f3f5fb;--c-muted:#a3abc7;--c-accent:#8b7dff;--c-accent-strong:#6c5ce7;--c-ok:#2ddf8a;--c-bad:#ff667a;--radius:12px;--radius-s:8px}
+*{box-sizing:border-box}body{margin:0;width:360px;background:var(--c-elevated);color:var(--c-text);font:13px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.pop{padding:16px;display:grid;gap:16px}h2{margin:0;font-size:15px}.head{display:flex;align-items:center;justify-content:space-between}
+button,input,select{font:inherit;color:inherit}
+input,select{width:100%;min-height:36px;padding:6px 10px;background:var(--c-bg);border:1px solid var(--c-control);border-radius:var(--radius-s)}
+.button{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border:1px solid var(--c-control);border-radius:var(--radius-s);background:none;font-weight:600;cursor:pointer}
+.button.primary{background:var(--c-accent-strong);border-color:var(--c-accent-strong);color:#fff}.button:disabled{opacity:.45;cursor:not-allowed}
+.button:focus-visible,input:focus-visible,select:focus-visible,.link:focus-visible,.sw:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.field{display:grid;gap:4px}.field>span{font-weight:600}.muted{color:var(--c-muted)}.ok{color:var(--c-ok)}.bad{color:var(--c-bad)}
+.sw{position:relative;width:42px;height:24px;border-radius:12px;background:#3a3f5c;border:0;cursor:pointer}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked=true]{background:var(--c-accent-strong)}.sw[aria-checked=true]::after{left:21px}.sw:disabled{opacity:.45;cursor:not-allowed}
+hr{border:0;border-top:1px solid var(--c-border);width:100%;margin:0}
+.tab{display:grid;gap:2px;padding:12px;background:var(--c-bg);border:1px solid var(--c-border);border-radius:var(--radius-s)}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--c-border)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--c-ok)}
+.link{background:none;border:0;color:var(--c-accent);cursor:pointer;padding:0;font-size:13px;text-decoration:underline}
+[hidden]{display:none!important}
+</style>
+<body><div class="pop">
+<div class="head"><h2>NOMOS wake-up</h2><div style="display:flex;gap:8px;align-items:center"><span id="stateTxt" class="muted">Off</span><button class="sw" id="enabled" role="switch" aria-checked="false" aria-label="Wake-ups" disabled></button></div></div>
+<section id="conn"><div class="field"><span>NOMOS address</span><input id="baseUrl"></div>
+<div class="field" style="margin-top:12px"><span>Notifier token</span><input id="token" type="password" placeholder="Paste the token from NOMOS › Notifications"></div>
+<div style="display:flex;gap:8px;align-items:center;margin-top:12px"><button class="button primary" id="connect">Connect</button><span id="message" role="status"></span></div></section>
+<section id="linked" hidden><div class="head"><span><span class="dot"></span>Connected to NOMOS · <span id="count"></span> projects</span><button class="link" id="disconnect">Disconnect</button></div></section>
+<hr>
+<section id="tabsec" hidden><div class="tab"><span class="muted">This tab</span><strong id="tabname"></strong></div>
+<div class="field" style="margin-top:12px"><span>Project</span><select id="project"></select></div>
+<div style="margin-top:12px"><button class="button primary" id="register">Wake this tab for this project</button></div>
+<div style="margin-top:16px"><strong>Tabs listening</strong><div id="routes"></div></div>
+<div id="status" class="muted" style="margin-top:8px"></div></section>
+<p class="muted" id="hint">Connect first. The project list comes from NOMOS.</p>
+</div><script type="module" src="dist/chrome/popup.js"></script></body>

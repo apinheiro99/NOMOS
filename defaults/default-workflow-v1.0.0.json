@@ -599,7 +599,16 @@
       "id": "story-ready--story-human-decision",
       "from": "story-ready",
       "to": "story-human-decision",
-      "effects": [],
+      "effects": [
+        {
+          "id": "story-ready--story-human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
       "guards": [
         {
           "id": "story-ready--story-human-decision--artifact",
@@ -644,7 +653,16 @@
       "id": "story-in-progress--story-human-decision",
       "from": "story-in-progress",
       "to": "story-human-decision",
-      "effects": [],
+      "effects": [
+        {
+          "id": "story-in-progress--story-human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
       "guards": [
         {
           "id": "story-in-progress--story-human-decision--artifact",
@@ -705,7 +723,16 @@
       "id": "story-validation--story-human-decision",
       "from": "story-validation",
       "to": "story-human-decision",
-      "effects": [],
+      "effects": [
+        {
+          "id": "story-validation--story-human-decision--receiver",
+          "pill": "assign-actor",
+          "version": 1,
+          "params": {
+            "actor": "owner"
+          }
+        }
+      ],
       "guards": [
         {
           "id": "story-validation--story-human-decision--artifact",
@@ -891,9 +918,5 @@
         "execution-handoff"
       ]
     }
-  ],
-  "cardContract": {
-    "id": "task-description",
-    "version": "1.1.0"
-  }
+  ]
 }

@@ -19,9 +19,11 @@ export function planActivation(version: WorkflowVersion, active: WorkflowVersion
 }
 
 /** The first draft of a project: one State per imported status, side by side, or nothing. */
-export function firstWorkflow(start: "import" | "blank", statuses: readonly ConnectorStatus[], newId: () => string): WorkflowDocument {
-  const states = start === "blank" ? [] : statuses.map((s, i): WorkflowState => ({
-    id: newId(), itemType: "task", name: s.name, color: STATE_COLOR, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 240, y: 160,
+export function firstWorkflow(start: "import" | "blank", statuses: readonly ConnectorStatus[], newId: () => string, storyStatuses: readonly ConnectorStatus[] = []): WorkflowDocument {
+  const columns = (itemType: "task" | "story", list: readonly ConnectorStatus[]) => list.map((s, i): WorkflowState => ({
+    id: newId(), itemType, name: s.name, color: STATE_COLOR, initial: i === 0, terminal: s.closed, active: false, connectorStatus: s.id, x: 40 + i * 240, y: itemType === "task" ? 160 : 600,
   }));
+  // An imported project takes over the statuses it has, so it can be put in force as it is.
+  const states = start === "blank" ? [] : [...columns("task", statuses), ...columns("story", storyStatuses)];
   return { ...emptyWorkflow(), states };
 }

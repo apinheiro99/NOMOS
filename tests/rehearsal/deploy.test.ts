@@ -74,7 +74,8 @@ test("rehearsal: deploy, recreate, broken candidate, rollback", { timeout: 600_0
   });
 
   await t.test("recreating the containers keeps the data", async () => {
-    sql("INSERT INTO projects (name) VALUES ('kept')");
+    // A project is born with a workflow version (with its Stories flow, or the boot adds one): the witness has the same.
+    sql("WITH p AS (INSERT INTO projects (name) VALUES ('kept') RETURNING id) INSERT INTO workflow_versions (project_id, number, status, author, document) SELECT id, 1, 'active', 'rehearsal', '{\"states\":[{\"itemType\":\"story\"}]}' FROM p");
     docker("rm", "-f", `${stack}-server`, `${stack}-postgres`);
     assert.equal((await deploy(target, release(1), 1)).ok, true);
     assert.equal(sql("SELECT name FROM projects"), "kept");

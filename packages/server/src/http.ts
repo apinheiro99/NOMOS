@@ -4,10 +4,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BuildInfo } from "@nomos/shared";
 import { createNomosServer } from "./server.js";
-import { handleApi } from "./api.js";
+import { handleApi, readBody } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
 import { Problem } from "./problem.js";
+import { extensionFiles, zip } from "./extension-zip.js";
 import { handleTaigaWebhook, parseWebhookDir } from "./webhook.js";
 import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
@@ -22,6 +23,8 @@ export type NomosHttpConfig = {
   /** Addresses and CIDR ranges that may use the UI and the API. Empty: nobody. */
   adminAllowFrom: string;
   uiRoot: string;
+  /** The notifier package: its manifest, popup and compiled scripts are the Chrome extension offered for download. */
+  extensionRoot: string;
   build: BuildInfo;
   /** PostgreSQL. Absent: the server runs without a database (local UI preview). */
   databaseUrl?: string;
@@ -30,6 +33,7 @@ export type NomosHttpConfig = {
 };
 
 const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
+const DEFAULT_EXTENSION_ROOT = path.resolve(import.meta.dirname, "../../notifier");
 const list = (raw: string | undefined) => (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 const allowedOrigin = (origin: string | undefined, configured: readonly string[]) => {
@@ -64,6 +68,7 @@ export function parseNomosHttpConfig(env: NodeJS.ProcessEnv = process.env): Nomo
     allowedHosts: list(env.NOMOS_ALLOWED_HOSTS),
     adminAllowFrom,
     uiRoot: env.NOMOS_UI_ROOT ?? DEFAULT_UI_ROOT,
+    extensionRoot: env.NOMOS_EXTENSION_ROOT ?? DEFAULT_EXTENSION_ROOT,
     build: { build: env.NOMOS_BUILD || "dev", commit: env.NOMOS_BUILD_COMMIT || "unknown" },
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
     ...(webhookDir ? { webhookDir } : {}),
@@ -76,16 +81,18 @@ export const mcpEnabled = (config: Pick<NomosHttpConfig, "host" | "databaseUrl">
 /** `caller`: name of the agent that holds the token; `agent`: its id, which its own Connector login hangs from. */
 type McpFactory = (caller?: string, agent?: string) => McpServer | Promise<McpServer>;
 type Agents = Pick<UseCases["agents"], "holder">;
-type Inbox = Pick<UseCases, "agents" | "actors" | "notifications" | "executions">;
+type Inbox = Pick<UseCases, "agents" | "actors" | "notifications" | "executions" | "projects">;
 
 /** Who calls, by the agent token of the request. With a database a token is always required; without one (local preview, loopback only) nobody is identified. Null: refused. */
 async function identify(config: NomosHttpConfig, header: string | undefined, agents?: Agents): Promise<{ caller?: string; agent?: string } | null> {
   if (header === undefined) return config.databaseUrl ? null : {};
-  const [, sent] = /^Bearer (.+)$/.exec(header) ?? [];
+  const sent = bearer(header);
   if (!sent) return null;
   const holder = await agents?.holder(sent);
   return holder ? { caller: holder.name, agent: holder.id } : null;
 }
+
+const bearer = (header: string | undefined): string | undefined => /^Bearer (.+)$/.exec(header ?? "")?.[1];
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
@@ -94,12 +101,28 @@ const text = (res: ServerResponse, status: number, body: string, headers: Record
 async function handleNotifications(config: NomosHttpConfig, pathname: string, use: Inbox | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!use) return text(res, 404, "Not found");
   if (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
-  if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
+  const wake = /^\/notifications\/([0-9a-f-]{36})\/wakes$/i.exec(pathname);
+  if (req.method !== (wake ? "POST" : "GET")) return text(res, 405, "Method not allowed", { allow: wake ? "POST" : "GET" });
   try {
-    const [, sent] = /^Bearer (.+)$/.exec(req.headers.authorization ?? "") ?? [];
+    const sent = bearer(req.headers.authorization);
     const holder = sent ? await use.agents.notifierHolder(sent) : undefined;
     if (!holder) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
     if (pathname === "/notifications/health") return sendJson(res, 200, { status: "ok" });
+    // The one thing a notifier token may write: that it sent a wake. It marks nothing as read.
+    if (wake) {
+      const { rows } = await use.notifications.pointer(wake[1]);
+      if (rows.length === 0) throw new Problem(404, "pointer-not-found", "No such pointer", "This pointer is not waiting for this agent.");
+      const actor = await use.actors.agent(rows[0].project_id, holder.name).catch(() => undefined);
+      if (!actor) throw new Problem(404, "pointer-not-found", "No such pointer", "This pointer is not waiting for this agent.");
+      await use.notifications.recordWake(holder.name, actor.id, wake[1], await readBody(req));
+      return void res.writeHead(204).end();
+    }
+    // The projects where this agent is an actor: the list the extension offers, so nobody types an id.
+    if (pathname === "/notifications/projects") {
+      const served = [];
+      for (const project of await use.projects.list()) if (await use.actors.agent(project.id, holder.name).then(() => true, () => false)) served.push({ id: project.id, name: project.name });
+      return sendJson(res, 200, served);
+    }
     const projectId = URL.parse(req.url ?? "/", "http://localhost")?.searchParams.get("project_id");
     if (!projectId) return text(res, 400, "project_id is required");
     // The identity is the credential's: the agent must be an agent of this project, and only its own pointers come back.
@@ -107,7 +130,9 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     const pending = await use.notifications.pending(projectId, actor.id);
     // After a restart a pointer that was read is gone, but the work stays assigned: the Connector says so. A Connector that does not answer leaves the pointers alone.
     const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
-    sendJson(res, 200, [...pending, ...assigned.filter((a) => !pending.some((p) => p.itemRef === a.itemRef))]);
+    const live = assigned.filter((a) => !pending.some((p) => p.itemKind === a.itemKind && p.itemRef === a.itemRef));
+    const projectName = live.length > 0 ? (await use.projects.get(projectId)).name : null;
+    sendJson(res, 200, await use.notifications.render(holder.wakeKind, [...pending, ...live.map((a) => ({ ...a, projectName }))]));
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");
@@ -154,8 +179,10 @@ export function startNomosHttpServer(
     }
     if (pathname === config.path) return mcpEnabled(config) ? void handleMcp(config, serverFactory, useCases?.agents, req, res) : text(res, 404, "Not found");
 
-    if (pathname === "/notifications" || pathname === "/notifications/health") return void handleNotifications(config, pathname, useCases, req, res);
-    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res);
+    if (pathname === "/notifications" || pathname === "/notifications/health" || pathname === "/notifications/projects" || /^\/notifications\/[0-9a-f-]{36}\/wakes$/i.test(pathname)) return void handleNotifications(config, pathname, useCases, req, res);
+    if (pathname === "/taiga-webhook") return handleTaigaWebhook(config.webhookDir, req, res, useCases && (async (e) => {
+      for (const m of e.meanings) if (m.kind === "status-moved" && m.from !== null && m.to !== null) await useCases.executions.statusMoved(String(e.project), { entity: e.entity, ref: e.ref, from: m.from, to: m.to, at: e.at });
+    }));
 
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");
@@ -165,6 +192,16 @@ export function startNomosHttpServer(
     if (pathname.startsWith("/api/v1/")) {
       if (refuseForgedWrite(req, res)) return;
       return void handleApi(useCases, pathname, req, res);
+    }
+    if (pathname === "/chrome-extension.zip") {
+      if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
+      try {
+        const body = zip(extensionFiles(config.extensionRoot));
+        res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="nomos-chrome-extension.zip"', "content-length": body.length, "cache-control": "no-store" });
+        return void res.end(body);
+      } catch {
+        return text(res, 404, "The extension is not built on this server");
+      }
     }
     void serveUi(config.uiRoot, pathname, req, res);
   });

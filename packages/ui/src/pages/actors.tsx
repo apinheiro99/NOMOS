@@ -1,25 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Actor, ExecutionType, ItemType, Permission, type ActorDirectory, type Project } from "@nomos/shared";
-import { useState, type FormEvent } from "react";
-import { keys, useActors, useApi } from "../api/context.ts";
+import { ExecutionType, type Actor, type ActorDirectory, type AgentToken, type Project } from "@nomos/shared";
+import { useState } from "react";
+import { keys, useActors, useAgents, useApi } from "../api/context.ts";
 import { isConflict } from "../api/nomos-api.ts";
-import { Dialog } from "../components/dialog.tsx";
+import { PermissionPills } from "../components/permission-pills.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
+import { ActorOptions, Button, Field, Loaded, Panel, When, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
+import { NewActorDialog, NotifierDialog } from "./agents.tsx";
 
-const PERMISSION = {
-  read: "Read: see projects, workflows and decisions",
-  execute: "Execute: ask for governed moves",
-  administrator: "Administrator: change actors, change and activate workflows",
-} as const satisfies Record<Permission, string>;
 const EXECUTION = {
   Implementation: "code and tests",
   Investigation: "research, audit or design",
   Documentation: "writes documents",
   Operation: "runs, deploys or configures",
 } as const satisfies Record<ExecutionType, string>;
-const ITEM = { story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<ItemType, string>;
+const CREATED = { epic: "Epics", story: "Stories", task: "Tasks", issue: "Issues" } as const satisfies Record<keyof ActorDirectory["defaults"], string>;
 
 export function Actors({ project }: { project: Project }) {
   return <Loaded query={useActors(project.id)}>{(directory) => <Directory project={project} directory={directory} />}</Loaded>;
@@ -29,15 +26,24 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
-  const [editing, setEditing] = useState<Actor | null>(null);
   const [removing, setRemoving] = useState<Actor | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [notifying, setNotifying] = useState<AgentToken | null>(null);
+  const agents = useAgents().data ?? [];
+  const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.account.toLowerCase()) ?? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
+  /** An agent leaves and its token is revoked in one request: both happen or neither does. */
+  const leave = useMutation({
+    mutationFn: ({ agent, actor }: { agent: AgentToken; actor: Actor }) => api.agents.leave(agent.id, { projectId: project.id, actorId: actor.id, revision: directory.revision }),
+    onSuccess: () => { setRemoving(null); toast("Actors saved"); },
+    onError: (error) => { if (isConflict(error)) void queries.invalidateQueries({ queryKey: keys.actors(project.id) }); toast(messageOf(error)); },
+    onSettled: () => Promise.all([keys.actors(project.id), keys.agents, keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey }))),
+  });
   const save = useMutation({
     mutationFn: (next: ActorDirectory) => api.actors.save(project.id, next),
     onSuccess: async (saved) => {
       await queries.cancelQueries({ queryKey: keys.actors(project.id) });
       queries.setQueryData(keys.actors(project.id), saved);
       void queries.invalidateQueries({ queryKey: keys.audit(project.id) });
-      setEditing(null);
       setRemoving(null);
       toast("Actors saved");
     },
@@ -51,94 +57,75 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
     ...directory,
     actors: directory.actors.some((a) => a.id === actor.id) ? directory.actors.map((a) => (a.id === actor.id ? actor : a)) : [...directory.actors, actor],
   });
-  const remove = (id: string) => {
+  /** A new actor takes part with every permission off. */
+  const join = (kind: Actor["kind"], account: string) => put({ id: newId(), name: account, kind, account, permissions: [] });
+  const remove = (actor: Actor) => {
+    const { id } = actor;
+    const token = tokenOf(actor);
+    if (token) return leave.mutate({ agent: token, actor });
     const without = (value: string | null) => (value === id ? null : value);
-    const { story, task, issue } = directory.defaults;
+    const { story, task, issue, epic } = directory.defaults;
     save.mutate({
-      ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue) },
+      ...directory, actors: directory.actors.filter((a) => a.id !== id), defaults: { story: without(story), task: without(task), issue: without(issue), epic: without(epic) },
       executionDefaults: Object.fromEntries(ExecutionType.options.map((t) => [t, without(directory.executionDefaults[t])])) as ActorDirectory["executionDefaults"],
     });
   };
 
   return (
     <>
-      <Panel title="People and agents" actions={<Button weight="primary" onClick={() => setEditing({ id: newId(), name: "", kind: "agent", account: "", permissions: ["read", "execute"] })}>Add actor</Button>}>
-        <ul className="list">
-          {directory.actors.map((a) => (
-            <li key={a.id}>
-              <div><strong>{a.name}</strong><div className="muted small">{a.kind === "agent" ? "Agent" : "Person"} · account {a.account}</div></div>
-              {Permission.options.filter((p) => a.permissions.includes(p)).map((p) => <Badge key={p} tone={p === "administrator" ? "accent" : "neutral"}>{p}</Badge>)}
-              <Button weight="tertiary" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}>Edit</Button>
-              <Button weight="tertiary" aria-label={`Remove ${a.name}`} onClick={() => setRemoving(a)}>Remove</Button>
-            </li>
-          ))}
+      <Panel title="Actors" actions={<Button weight="primary" onClick={() => setAdding(true)}>+ Actor</Button>}>
+        <ul className="actors">
+          {directory.actors.map((a) => {
+            const token = tokenOf(a);
+            return (
+              <li key={a.id}>
+                <div><strong>{a.name}</strong><div className="muted small">{a.kind === "person" ? "Person" : "Agent"}{a.account.toLowerCase() !== a.name.toLowerCase() && ` · account ${a.account}`}{a.kind === "agent" && <> · {token ? <>token created <When at={token.createdAt} /></> : "no token"}</>}</div></div>
+                <PermissionPills of={a.name} value={a.permissions} disabled={save.isPending} onChange={(permissions) => put({ ...a, permissions })} />
+                {token && <Button weight="tertiary" aria-label={`Notifier token of ${a.name}`} onClick={() => setNotifying(token)}>Notifier</Button>}
+                <DeleteButton label={`Remove ${a.name}`} onClick={() => setRemoving(a)} />
+              </li>
+            );
+          })}
         </ul>
       </Panel>
-      <Panel title="Default actor by type of item and Execution Type">
+      <Panel title="Who creates each type of item">
         <div className="stack">
-          <p className="muted">Used by Assign Actor when it is set to the project default.</p>
-          <div className="grid">
-            {ItemType.options.map((type) => (
-              <Field key={type} label={ITEM[type]}>{(c) => (
+          <p className="muted">Who creates the item is its first assignee. "Assign to: project default" uses it too.</p>
+          <div className="cols">
+            {(Object.keys(CREATED) as (keyof typeof CREATED)[]).map((type) => (
+              <Field key={type} label={CREATED[type]}>{(c) => (
                 <select {...c} disabled={save.isPending} value={directory.defaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, defaults: { ...directory.defaults, [type]: e.target.value || null } })}>
                   <option value="">Nobody</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              )}</Field>
-            ))}
-          </div>
-          <p className="muted">A Task takes the actor of its Execution Type. Nobody here: it takes the actor of Tasks above.</p>
-          <div className="grid">
-            {ExecutionType.options.map((type) => (
-              <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
-                <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>
-                  <option value="">Nobody</option>
-                  {directory.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <option className="soon-option" disabled>Anyone (soon)</option>
+                  <ActorOptions actors={directory.actors} />
                 </select>
               )}</Field>
             ))}
           </div>
         </div>
       </Panel>
-      {editing && <ActorDialog actor={editing} saving={save.isPending} onSave={put} onClose={() => setEditing(null)} />}
-      {removing && (
-        <Dialog title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <div className="body">
-            <p>They stop being a default actor. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
-            <footer>
-              <Button autoFocus onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button weight="destructive" disabled={save.isPending} onClick={() => remove(removing.id)}>Remove actor</Button>
-            </footer>
+      <Panel title="Who does a Task, by Execution Type">
+        <div className="stack">
+          <p className="muted">Nobody here: the Task goes to the actor of Tasks above.</p>
+          <div className="cols">
+            {ExecutionType.options.map((type) => (
+              <Field key={type} label={`${type}: ${EXECUTION[type]}`}>{(c) => (
+                <select {...c} disabled={save.isPending} value={directory.executionDefaults[type] ?? ""} onChange={(e) => save.mutate({ ...directory, executionDefaults: { ...directory.executionDefaults, [type]: e.target.value || null } })}>
+                  <option value="">Nobody</option>
+                  <ActorOptions actors={directory.actors} />
+                </select>
+              )}</Field>
+            ))}
           </div>
-        </Dialog>
+        </div>
+      </Panel>
+      {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} join={{ projectId: project.id, revision: directory.revision }} onAgent={(account, created) => (created ? void queries.invalidateQueries({ queryKey: keys.actors(project.id) }) : join("agent", account))} onClose={() => setAdding(false)} />}
+      {notifying && <NotifierDialog agent={notifying} projectId={project.id} onClose={() => setNotifying(null)} />}
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending || leave.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>
+          <p>{tokenOf(removing) ? "The agent leaves this project and its token is revoked: it stops reaching NOMOS in every project." : "Only from this project."} They stop being a default actor here. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
+        </ConfirmDialog>
       )}
     </>
-  );
-}
-
-function ActorDialog({ actor, saving, onSave, onClose }: { actor: Actor; saving: boolean; onSave: (actor: Actor) => void; onClose: () => void }) {
-  const [form, setForm] = useState(actor);
-  const [submitted, setSubmitted] = useState(false);
-  const missing = (value: string, message: string) => (submitted && !value.trim() ? message : undefined);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setSubmitted(true);
-    const parsed = Actor.safeParse(form);
-    if (parsed.success) onSave(parsed.data);
-  };
-  const toggle = (p: Permission, on: boolean) => setForm({ ...form, permissions: Permission.options.filter((x) => (x === p ? on : form.permissions.includes(x))) });
-  return (
-    <Dialog title={actor.name ? `Edit ${actor.name}` : "Add actor"} onClose={onClose}>
-      <form onSubmit={submit} noValidate>
-        <Field label="Name" error={missing(form.name, "Give the actor a name")}>{(c) => <input {...c} autoFocus maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
-        <Field label="Type">{(c) => <select {...c} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Actor["kind"] })}><option value="person">Person</option><option value="agent">Agent</option></select>}</Field>
-        <Field label="Account in Taiga" error={missing(form.account, "Enter the account this actor uses in Taiga")}>{(c) => <input {...c} maxLength={60} value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })} />}</Field>
-        <fieldset className="fieldset">
-          <legend>Permissions</legend>
-          {Permission.options.map((p) => <label key={p} className="check"><input type="checkbox" checked={form.permissions.includes(p)} onChange={(e) => toggle(p, e.target.checked)} />{PERMISSION[p]}</label>)}
-        </fieldset>
-        <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={saving}>Save actor</Button></footer>
-      </form>
-    </Dialog>
   );
 }

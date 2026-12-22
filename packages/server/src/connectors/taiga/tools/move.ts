@@ -47,7 +47,7 @@ export function registerMoveTools(server: McpServer, client: TaigaClient) {
   };
 
   const readColumn = async (params: Record<string, unknown>) =>
-    sortItems((await client.get("/tasks", { ...params, order_by: "taskboard_order" })) as Row[], "taskboard_order");
+    sortItems((await client.getAll("/tasks", { ...params, order_by: "taskboard_order" })) as Row[], "taskboard_order");
   const bulk = (endpoint: string, body: Record<string, unknown>, seq: Item[]) =>
     client.post(`/tasks/${endpoint}`, { ...body, bulk_tasks: seq.map((t, i) => ({ task_id: t.id, order: i + 1 })) });
 
@@ -90,7 +90,7 @@ export function registerMoveTools(server: McpServer, client: TaigaClient) {
       }
 
       if (kind === "story_in_sprint") {
-        const read = async () => sortItems((await client.get("/userstories", { milestone: container_id, order_by: "sprint_order" })) as Row[], "sprint_order");
+        const read = async () => sortItems((await client.getAll("/userstories", { milestone: container_id, order_by: "sprint_order" })) as Row[], "sprint_order");
         const items = await read();
         const p = plan(items, id, a);
         if ("error" in p) return fail(p.error!);
@@ -101,7 +101,7 @@ export function registerMoveTools(server: McpServer, client: TaigaClient) {
       }
 
       // story_in_epic: the relation has no id of its own, it is addressed by the Story
-      const read = async () => sortItems((await client.get(`/epics/${container_id}/related_userstories`)) as Row[], "order", "user_story");
+      const read = async () => sortItems((await client.getAll(`/epics/${container_id}/related_userstories`)) as Row[], "order", "user_story");
       const items = await read();
       const p = plan(items, id, a);
       if ("error" in p) return fail(p.error!);

@@ -10,7 +10,10 @@ const AUTHOR = "UI";
 /** What an artifact written by a person says about the model and the effort. */
 const HUMAN = "Human";
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** A delete may say what takes the place of what goes. No body: nothing does. */
+const replacementOf = async (req: IncomingMessage) => (req.headers["content-length"] || req.headers["transfer-encoding"] ? (await readBody(req)).replacement : undefined);
+
+export async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -46,11 +49,23 @@ const ROUTES: Route[] = [
   ["PUT", /^\/connector$/, 200, async (use, { req }) => use.system.connect(await readBody(req))],
   ["GET", /^\/agents$/, 200, (use) => use.agents.list()],
   ["POST", /^\/agents$/, 201, async (use, { req }) => use.agents.create(await readBody(req))],
+  ["POST", /^\/agents\/([^/]+)\/leave$/, 200, async (use, { params: [id], req }) => use.agents.leave(id, await readBody(req))],
+  ["PUT", /^\/agents\/([^/]+)\/wake-kind$/, 200, async (use, { params: [id], req }) => use.agents.setWakeKind(id, await readBody(req))],
   ["DELETE", /^\/agents\/([^/]+)$/, 200, (use, { params: [id] }) => use.agents.revoke(id)],
   ["POST", /^\/agents\/([^/]+)\/notifier-token$/, 201, (use, { params: [id] }) => use.agents.createNotifier(id)],
   ["DELETE", /^\/agents\/([^/]+)\/notifier-token$/, 200, (use, { params: [id] }) => use.agents.revokeNotifier(id)],
   ["PUT", /^\/agents\/([^/]+)\/login$/, 200, async (use, { req, params: [id] }) => use.agents.setLogin(id, await readBody(req))],
   ["DELETE", /^\/agents\/([^/]+)\/login$/, 200, (use, { params: [id] }) => use.agents.removeLogin(id)],
+  ["GET", /^\/templates$/, 200, (use) => use.templates.library()],
+  ["POST", /^\/templates$/, 201, async (use, { req }) => use.templates.publish(await readBody(req))],
+  ["PUT", /^\/templates\/([^/]+)\/starts-round$/, 200, async (use, { req, params: [id] }) => use.templates.setStartsRound(id, await readBody(req))],
+  ["DELETE", /^\/templates\/([^/]+)$/, 200, async (use, { req, params: [id] }) => use.templates.remove(id, undefined, (await replacementOf(req)))],
+  ["DELETE", /^\/templates\/([^/]+)\/versions\/([^/]+)$/, 200, async (use, { req, params: [id, version] }) => use.templates.remove(id, version, (await replacementOf(req)))],
+  ["GET", /^\/template-usage$/, 200, (use) => use.templates.usage()],
+  ["GET", /^\/retention$/, 200, (use) => use.retention.get()],
+  ["PUT", /^\/retention$/, 200, async (use, { req }) => use.retention.setDays(await readBody(req))],
+  ["POST", /^\/deleted-items\/([^/]+)\/restore$/, 200, (use, { params: [key] }) => use.retention.restore(key)],
+  ["PUT", /^\/card-templates$/, 200, async (use, { req }) => use.templates.setCards(await readBody(req))],
   ["GET", /^\/template$/, 200, (use) => use.templates.get()],
   ["PUT", /^\/template$/, 200, async (use, { req }) => {
     const revision = ifMatch(req);
@@ -70,7 +85,8 @@ const ROUTES: Route[] = [
     return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
   }],
   ["PATCH", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => use.workflows.rename(id, Number(number), await readBody(req), AUTHOR)],
-  ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteDraft(id, Number(number), AUTHOR)],
+  ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteVersion(id, Number(number), AUTHOR)],
+  ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/publish$/, 200, async (use, { req, params: [id, number] }) => use.workflows.publish(id, Number(number), (await readBody(req) as { release?: unknown }).release, ifMatch(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activation-plan$/, 200, (use, { params: [id, number] }) => use.activations.plan(id, Number(number))],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/activate$/, 200, (use, { req, params: [id, number] }) => use.activations.activate(id, Number(number), ifMatch(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)\/statuses$/, 200, (use, { params: [id] }) => use.projects.liveStatuses(id)],
@@ -85,6 +101,10 @@ const ROUTES: Route[] = [
     const { limit, ...filter } = Object.fromEntries(new URL(req.url!, "http://localhost").searchParams);
     return use.audit.list(id, { ...filter, ...(limit ? { limit: Number(limit) } : {}) });
   }],
+  // The wake texts and the wakes that clients reported. Global: they belong to NOMOS, not to a project.
+  ["GET", /^\/notification-settings$/, 200, (use) => use.notifications.settings()],
+  ["PUT", /^\/notification-settings$/, 200, async (use, { req }) => use.notifications.saveSettings(await readBody(req))],
+  ["GET", /^\/wakes$/, 200, (use) => use.notifications.wakes()],
   // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
   ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id, type: itemType(new URL(req.url!, "http://localhost").searchParams.get("type")) })],
   ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {

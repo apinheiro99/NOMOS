@@ -1,42 +1,81 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
-import { AgentLogin, NewAgentToken, type AgentToken, type CreatedAgentToken, type CreatedNotifierToken } from "@nomos/shared";
+import { AgentLeave, AgentLogin, AgentWakeKind, NewAgentToken, type AgentToken, type CreatedAgentToken, type CreatedNotifierToken, type WakeKind } from "@nomos/shared";
 import type { ConnectorSettings } from "../connectors/settings.js";
+import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput } from "../problem.js";
 import type { ProjectSource } from "../projects/projects.js";
 import { seal } from "../secrets.js";
 import { refusal } from "../system/refusal.js";
+import type { createActors } from "../actors/actors.js";
 import type { AgentLogins } from "./logins.js";
 
 // The token has 256 random bits, so a plain digest is enough: nobody can guess it back, unlike a password.
 const digestOf = (token: string) => createHash("sha256").update(token).digest();
-const read = (row: { id: string; name: string; created_at: Date; account?: string | null }): AgentToken => ({ id: row.id, name: row.name, createdAt: row.created_at.toISOString(), account: row.account ?? null });
-const SELECT = "SELECT t.id, t.name, t.created_at, l.username AS account FROM agent_tokens t LEFT JOIN agent_logins l ON l.agent_id = t.id";
+const read = (row: { id: string; name: string; created_at: Date; account?: string | null; wake_kind?: string; notifier_created_at?: Date | null; last_wake?: Date | null }): AgentToken => ({ id: row.id, name: row.name, createdAt: row.created_at.toISOString(), account: row.account ?? null, wakeKind: row.wake_kind === "gpt" ? "gpt" : "claude", notifierCreatedAt: row.notifier_created_at?.toISOString() ?? null, lastWake: row.last_wake?.toISOString() ?? null });
+const SELECT = "SELECT t.id, t.name, t.created_at, t.wake_kind, CASE WHEN l.agent_id IS NOT NULL THEN t.name END AS account, (SELECT n.created_at FROM notifier_tokens n WHERE n.agent_id = t.id) AS notifier_created_at, (SELECT max(w.woke_at) FROM wake_log w WHERE w.agent = t.name) AS last_wake FROM agent_tokens t LEFT JOIN agent_logins l ON l.agent_id = t.id";
 
 /** The MCP token of each agent: it says who is calling. What the agent may do is in the actors of each project. */
-export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: ProjectSource, settings: ConnectorSettings) => {
+export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: ProjectSource, settings: ConnectorSettings, actors: ReturnType<typeof createActors>) => {
   const one = async (id: string): Promise<AgentToken> => {
     const { rows } = await pool.query(`${SELECT} WHERE t.id::text = $1`, [id]);
     if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
     return read(rows[0]);
+  };
+  const accepted = async (username: string, password: string): Promise<void> => {
+    const connector = await settings.read();
+    if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
+    const problem = await refusal(source, { url: connector.url, username, password });
+    if (problem) throw new Problem(422, "agent-login-refused", `${source.name} did not accept this login`, `${problem} Nothing was saved.`);
   };
   return {
     async list(): Promise<AgentToken[]> {
       return (await pool.query(`${SELECT} ORDER BY lower(t.name)`)).rows.map(read);
     },
 
-    async create(input: unknown): Promise<CreatedAgentToken> {
-      const { name } = parseInput(NewAgentToken, input, "agent");
+    /** The token and, with a password, the login: both or nothing. A login the Connector refuses creates nothing. */
+    async create(input: unknown, author = "UI"): Promise<CreatedAgentToken> {
+      const { name, password, wakeKind = "claude", join } = parseInput(NewAgentToken, input, "agent");
+      const taken = () => new Problem(409, "agent-exists", "This agent has a token", `${name} already has a token. Revoke it first to create another.`);
+      if ((await pool.query("SELECT 1 FROM agent_tokens WHERE lower(name) = lower($1)", [name])).rowCount) throw taken();
+      if (password !== undefined) await accepted(name, password);
       const token = ["nomos", randomBytes(32).toString("base64url")].join("_");
-      const { rows } = await pool.query("INSERT INTO agent_tokens (name, digest) VALUES ($1, $2) ON CONFLICT (lower(name)) DO NOTHING RETURNING id, name, created_at", [name, digestOf(token)]);
-      if (rows.length === 0) throw new Problem(409, "agent-exists", "This agent has a token", `${name} already has a token. Revoke it first to create another.`);
-      return { ...read(rows[0]), token };
+      const created = await inTransaction(pool, async (client) => {
+        const { rows } = await client.query("INSERT INTO agent_tokens (name, digest, wake_kind) VALUES ($1, $2, $3) ON CONFLICT (lower(name)) DO NOTHING RETURNING id, name, created_at, wake_kind", [name, digestOf(token), wakeKind]);
+        if (rows.length === 0) throw taken();
+        if (password !== undefined) await logins.save(rows[0].id, seal(password, rows[0].id), client);
+        if (join) await actors.join(client, join.projectId, join.revision, { name, kind: "agent", account: name }, author); // the same transaction: a refusal here leaves no agent and no token
+        return read(rows[0]);
+      });
+      return { ...created, account: password === undefined ? null : created.name, token };
+    },
+
+    /** Which wake text the agent reads. The one place it is decided; the name is never looked at. */
+    async setWakeKind(id: string, input: unknown): Promise<AgentToken> {
+      const { wakeKind } = parseInput(AgentWakeKind, input, "agent-wake-kind");
+      const { rowCount } = await pool.query("UPDATE agent_tokens SET wake_kind = $2 WHERE id::text = $1", [id, wakeKind]);
+      if (!rowCount) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+      return one(id);
     },
 
     async revoke(id: string): Promise<AgentToken> {
       const { rows } = await pool.query("DELETE FROM agent_tokens WHERE id::text = $1 RETURNING id, name, created_at", [id]); // its login goes with it
       if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
       return read(rows[0]);
+    },
+
+    /** The actor leaves the project and the token is revoked (the login and the notifier go with it): one transaction, so a refusal anywhere leaves the actor and the token as they were. */
+    async leave(id: string, input: unknown, author = "UI"): Promise<AgentToken> {
+      const { projectId, actorId, revision } = parseInput(AgentLeave, input, "agent-leave");
+      return inTransaction(pool, async (client) => {
+        const { rows } = await client.query("SELECT id, name, created_at FROM agent_tokens WHERE id::text = $1 FOR UPDATE", [id]);
+        if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        await actors.leave(client, projectId, revision, actorId, author, (actor) => {
+          if (actor.kind !== "agent" || actor.account.toLowerCase() !== String(rows[0].name).toLowerCase()) throw new Problem(422, "actor-not-of-agent", "This actor is not that agent", `${actor.name} does not belong to the token being revoked. Nothing changed.`);
+        });
+        await client.query("DELETE FROM agent_tokens WHERE id = $1", [rows[0].id]); // its login and notifier go with it; a failure here undoes the actor too
+        return read(rows[0]);
+      });
     },
 
     /** The agent that holds the token, read on every call so that a revoked token stops at once. */
@@ -59,21 +98,20 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
     },
 
     /** The agent a notification credential belongs to, read on every call so that a revoked one stops at once. */
-    async notifierHolder(token: string): Promise<{ id: string; name: string } | undefined> {
-      return (await pool.query("SELECT a.id, a.name FROM notifier_tokens n JOIN agent_tokens a ON a.id = n.agent_id WHERE n.digest = $1", [digestOf(token)])).rows[0];
+    async notifierHolder(token: string): Promise<{ id: string; name: string; wakeKind: WakeKind } | undefined> {
+      const row = (await pool.query("SELECT a.id, a.name, a.wake_kind FROM notifier_tokens n JOIN agent_tokens a ON a.id = n.agent_id WHERE n.digest = $1", [digestOf(token)])).rows[0];
+      return row && { id: row.id, name: row.name, wakeKind: row.wake_kind === "gpt" ? "gpt" : "claude" };
     },
 
-    /** Saved only after the Connector accepts it, at the address of the Connector. The password goes in and never comes out. */
+    /** Saved only after the Connector accepts it, at the address of the Connector. The password goes in and never comes out, and the token does not change. */
     async setLogin(id: string, input: unknown): Promise<AgentToken> {
       const agent = await one(id);
-      const connector = await settings.read();
-      if (!connector) throw new Problem(409, "connector-not-connected", "Taiga is not connected", "Open Config, enter the address and the account of your Taiga, and then type the login of the agent.");
       const { username, password } = parseInput(AgentLogin, input, "agent-login");
-      const sealed = seal(password, id);
-      const problem = await refusal(source, { url: connector.url, username, password });
-      if (problem) throw new Problem(422, "agent-login-refused", `${source.name} did not accept this login`, `${problem} Nothing was saved.`);
-      await logins.save(id, username, sealed);
-      return { ...agent, account: username };
+      if (username.toLowerCase() !== agent.name.toLowerCase()) throw new Problem(422, "agent-login-other-account", "This is another account", `${agent.name} is the account of this agent. To act with another account, add it as a new agent.`);
+      await accepted(username, password);
+      await logins.save(id, seal(password, id));
+      await pool.query("UPDATE agent_tokens SET name = $2 WHERE id = $1", [agent.id, username]); // the account as the Connector writes it
+      return { ...agent, name: username, account: username };
     },
 
     async removeLogin(id: string): Promise<AgentToken> {

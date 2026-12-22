@@ -9,7 +9,7 @@ const keyOf = (projectId: string, actorId: string) => `${projectId}/${actorId}`;
 
 /** The Claude delivery client: (project, actor) -> session. A session connects itself for one project; NOMOS decides who is notified, this only decides which session wakes. */
 export function createClaudeDelivery({ inbox, alive, sendMessage, renotifyMs, now, log }: {
-  inbox: Pick<Inbox, "pending">;
+  inbox: Pick<Inbox, "pending"> & Partial<Pick<Inbox, "wake">>;
   /** Is this session still running? A dead one loses its route only. */
   alive: (session: ClaudeSession) => Promise<boolean>;
   /** The native SendMessage to that session. It is the only thing this client can do to a session. */

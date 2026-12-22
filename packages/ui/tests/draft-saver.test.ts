@@ -60,7 +60,7 @@ test("a conflict stops saving, keeps later edits and can become a new draft with
 test("a draft deleted elsewhere keeps the work, which becomes a new draft", async () => {
   const { api, saver, seen, version, projectId } = await setup();
   await api.workflows.createDraft(projectId, version.document, version.number);
-  await api.workflows.deleteDraft(projectId, version.number);
+  await api.workflows.deleteVersion(projectId, version.number);
   saver.push(limit(version.document, 5));
   await saver.flush();
   assert.equal(seen.at(-1), "conflict");

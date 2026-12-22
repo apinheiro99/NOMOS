@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_ACTOR, diffWorkflows, emptyWorkflow, hasErrors, simulate, validateWorkflow, type ActorDirectory, type PillUse, type Transition, type WorkflowDocument, type WorkflowState } from "../src/index.ts";
+import { DEFAULT_ACTOR, PILLS, assigneeId, isAssign, diffWorkflows, emptyWorkflow, hasErrors, simulate, validateWorkflow, type ActorDirectory, type PillUse, type Transition, type WorkflowDocument, type WorkflowState } from "../src/index.ts";
 
 const state = (id: string, patch: Partial<WorkflowState> = {}): WorkflowState => ({ id, itemType: "task", name: id, initial: false, terminal: false, active: false, connectorStatus: null, x: 0, y: 0, ...patch });
 const edge = (from: string, to: string, patch: Partial<Transition> = {}): Transition => ({ id: `${from}-${to}`, from, to, guards: [], effects: [], ...patch });
@@ -54,13 +54,36 @@ const ask = { stateId: "a", toId: "b", actorId: "x", itemType: "task", ownerId: 
 test("simulation allows only what is drawn, permitted and guarded", () => {
   const ok = simulate(good, directory, ask);
   assert.equal(ok.decision, "ALLOW");
-  assert.deepEqual(ok.steps.map((s) => s.outcome), ["pass", "pass", "pass", "planned"]);
+  assert.deepEqual(ok.steps.map((s) => s.outcome), ["pass", "pass", "pass", "pass", "planned"]);
   const denied = (patch: Partial<Parameters<typeof simulate>[2]>, d = good) => simulate(d, directory, { ...ask, ...patch });
   assert.match(denied({ stateId: "b", toId: "a" }).reason, /no Transition/);
   assert.match(denied({ actorId: "r" }).reason, /not allowed/);
   assert.match(denied({ actorId: "ghost" }).reason, /does not belong/);
-  assert.match(denied({ ownerId: null }).reason, /no owner/);
+  assert.match(denied({ ownerId: null }).reason, /no assignee/);
   assert.equal(denied({}, doc(good.states, [edge("a", "b", { guards: [pill("nope")] })])).decision, "DENY");
+});
+
+test("the assignee owns the card: only the assignee moves it, and nobody moves a card without one", () => {
+  const bare = doc(good.states, [edge("a", "b")]);
+  const two: ActorDirectory = { ...directory, actors: [...directory.actors, { id: "y", name: "Y", kind: "person", account: "y", permissions: ["execute", "administrator"] }] };
+  const move = (patch: Partial<Parameters<typeof simulate>[2]>) => simulate(bare, two, { ...ask, ...patch });
+  assert.deepEqual(move({}).steps.map((s) => [s.name, s.outcome]), [["Transition", "pass"], ["Permission", "pass"], ["Assignee", "pass"]]);
+  assert.deepEqual([move({ ownerId: null }).decision, move({ ownerId: null }).reason], ["DENY", "The item has no assignee, so nobody moves it."]);
+  assert.deepEqual([move({ actorId: "y" }).decision, move({ actorId: "y" }).reason], ["DENY", "Only X moves it: the item is assigned to them."]);
+  assert.match(move({ ownerId: "someone-outside" }).reason, /Only someone-outside moves it/);
+});
+
+test("the assignee is known by its account: the one who asks when it is theirs", () => {
+  const shared: ActorDirectory = { ...directory, actors: [...directory.actors, { id: "y", name: "Y", kind: "agent", account: "x", permissions: ["execute"] }] };
+  assert.equal(assigneeId(shared, "x", "y"), "y");
+  assert.equal(assigneeId(shared, "x", "r"), "x");
+  assert.equal(assigneeId(shared, "stranger", "x"), "stranger");
+  assert.equal(assigneeId(shared, null, "x"), null);
+});
+
+test("a Transition assigns once at most", () => {
+  const twice = doc(good.states, [edge("a", "b", { effects: [pill("assign-actor", { actor: "x" }), { ...pill("assign-actor", { actor: "x" }), id: "again" }] })]);
+  assert.ok(codes(twice).includes("assign-duplicate"));
 });
 
 test("the default actor depends on the type of the item", () => {
@@ -88,11 +111,21 @@ test("Stories have States of their own: each list is checked alone, and a Transi
   assert.ok(codes(doc(both.states, [edge("a", "b", { guards: [pill("tasks-closed")] }), edge("a-story", "done")]), withStories).includes("pill-item"));
 });
 
-test("Tasks Closed asks a Story to have no open Task, and says what it will need when it is only asked what exists", () => {
+test("All Tasks closed asks a Story to have no open Task, and says what it will need when it is only asked what exists", () => {
   const stories = doc([state("a"), state("b"), state("s1", { itemType: "story" }), state("s2", { itemType: "story", terminal: true })], [edge("s1", "s2", { guards: [pill("tasks-closed")] })]);
-  const ask = (patch: Partial<Parameters<typeof simulate>[2]>) => simulate(stories, directory, { stateId: "s1", toId: "s2", actorId: "x", itemType: "story", ownerId: null, ...patch });
+  const ask = (patch: Partial<Parameters<typeof simulate>[2]>) => simulate(stories, directory, { stateId: "s1", toId: "s2", actorId: "x", itemType: "story", ownerId: "x", ...patch });
   assert.equal(ask({ openTasks: [] }).decision, "ALLOW");
   assert.match(ask({ openTasks: [4, 7] }).reason, /#4, #7/);
   assert.equal(ask({}).steps.at(-1)?.outcome, "planned");
   assert.match(ask({ itemType: "task", openTasks: [] }).reason, /Only a Story/);
+});
+
+test("the diff names the flow of each change and sees a new color", () => {
+  const after = { ...good, states: [{ ...good.states[0], color: "#000000" }, good.states[1]], settings: { ...good.settings, maxActiveTasks: 9 } };
+  assert.deepEqual(diffWorkflows(good, after).map((c) => [c.subject, c.detail.split(":")[0], c.itemType]), [["a", "color changed", "task"], ["Settings", "active tasks", undefined]]);
+});
+
+test("which rules assign is data of the pill", () => {
+  assert.deepEqual(PILLS.filter((p) => isAssign(p.id)).map((p) => p.id), ["assign-actor", "assign-recipient", "assign-author"]);
+  assert.equal(isAssign("assign-nothing"), false);
 });

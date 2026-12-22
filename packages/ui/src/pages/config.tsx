@@ -1,39 +1,86 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CAPABILITY_LABELS, ConnectorLogin, type SystemStatus } from "@nomos/shared";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
 import { Icon } from "../components/icons.tsx";
+import { SaveState } from "../components/save-status.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, Field, Loaded, Panel, messageOf } from "../components/ui.tsx";
-import { AgentsPanel } from "./agents.tsx";
-import { TemplatePanel } from "./template.tsx";
+import { Badge, Button, Field, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 
 type Connector = SystemStatus["connector"];
 
-export function Config() {
+export function Connectors() {
   return (
-    <Loaded query={useSystem()}>{({ connector, database }) => (
+    <Loaded query={useSystem()}>{({ connector }) => (
       <>
         <ConnectorPanel connector={connector} />
-        <AgentsPanel connector={connector} />
-        <TemplatePanel />
-        <div className="grid">
-          <Panel title={`What ${connector.name} offers`}>
-            <ul className="list">
-              {Object.entries(CAPABILITY_LABELS).map(([id, label]) => {
-                const supported = connector.capabilities.includes(id);
-                return <li key={id}><span>{label}</span><Badge tone={supported ? "ok" : "neutral"}>{supported ? "Supported" : "Not supported"}</Badge></li>;
-              })}
-            </ul>
-          </Panel>
-          <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
-            <p className="muted">{database.detail}</p>
-          </Panel>
-        </div>
+        <Panel title={`What ${connector.name} offers`}>
+          <ul className="list">
+            {Object.entries(CAPABILITY_LABELS).map(([id, label]) => {
+              const supported = connector.capabilities.includes(id);
+              return <li key={id}><span>{label}</span><Badge tone={supported ? "ok" : "neutral"}>{supported ? "Supported" : "Not supported"}</Badge></li>;
+            })}
+          </ul>
+        </Panel>
       </>
     )}</Loaded>
   );
 }
+
+export function Config() {
+  return (
+    <Loaded query={useSystem()}>{({ database }) => (
+      <>
+        <Panel title="Database" actions={<Badge tone={database.status === "ok" ? "ok" : "bad"}>{database.status === "ok" ? "Connected" : "Down"}</Badge>}>
+          <p className="muted">{database.detail}</p>
+        </Panel>
+        <Retention />
+      </>
+    )}</Loaded>
+  );
+}
+
+function Retention() {
+  const retention = useApi().retention;
+  const queries = useQueryClient();
+  const toast = useToast();
+  const query = useQuery({ queryKey: ["retention"], queryFn: () => retention.get(), staleTime: 0 });
+  const [typed, setTyped] = useState<string | null>(null);
+  const [status, setStatus] = useState<"saved" | "saving">("saved");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Leaving the page before the pause ends still saves what was typed.
+  const pending = useRef<number | null>(null);
+  useEffect(() => () => { clearTimeout(timer.current); if (pending.current !== null) void retention.setDays(pending.current); }, [retention]);
+  const reload = () => queries.invalidateQueries();
+  const type = (value: string) => {
+    const days = value.replace(/\D/g, "");
+    setTyped(days);
+    setStatus("saving");
+    clearTimeout(timer.current);
+    pending.current = Number(days);
+    timer.current = setTimeout(() => { pending.current = null; void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload); }, 500);
+  };
+  const restore = useMutation({ mutationFn: (key: string) => retention.restore(key), onSuccess: () => { toast("Restored"); return reload(); }, onError: (error) => toast(messageOf(error)) });
+  return (
+    <Loaded query={query}>{({ days, items }) => (
+      <Panel title="Deleted items" actions={<SaveState status={status} />}>
+        <Field label="Keep deleted items for (days)">{(f) => <input {...f} className="level" inputMode="numeric" value={typed ?? String(days)} onChange={(e) => type(e.target.value)} />}</Field>
+        <p className="muted small">0 deletes at once.</p>
+        {items.length === 0 ? <p className="muted">{days > 0 ? "Nothing deleted is being kept." : "Nothing is being kept: with 0 days, what is deleted is gone at once. Type a number of days first."}</p> : (
+          <ul className="list" aria-label="Deleted items">
+            {items.map((item) => (
+              <li key={item.key}>
+                <span><strong>{item.name}</strong> <span className="muted small">{item.kind} · deleted {new Date(item.deletedAt).toLocaleString("en-US")} · {item.daysLeft} {item.daysLeft === 1 ? "day" : "days"} left</span></span>
+                <Button disabled={restore.isPending} onClick={() => restore.mutate(item.key)}>Restore</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    )}</Loaded>
+  );
+}
+
 
 /** Says first whether it works, where and as whom. The form only shows when there is something to fix or the person asks for it. */
 export function ConnectorPanel({ connector }: { connector: Connector }) {
@@ -78,7 +125,7 @@ function ConnectorForm({ connector, onDone, cancel }: { connector: Connector; on
     if (parsed.success) connect.mutate(parsed.data);
   };
   const input = (field: keyof typeof form, label: string, props: { type?: string; placeholder?: string; autoComplete: string }) => (
-    <Field label={label} error={submitted ? parsed.error?.issues.find((i) => i.path[0] === field)?.message : undefined}>
+    <Field label={label} error={submitted ? issueOf(parsed, field) : undefined}>
       {(c) => <input {...c} {...props} value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })} />}
     </Field>
   );

@@ -156,3 +156,24 @@ test("the allowlist understands addresses and ranges, and refuses typos", () => 
   assert.equal(isTrustedHost("[::1]:8800", []), true);
   assert.equal(isTrustedHost(undefined, []), false);
 });
+
+test("the Chrome extension is a ZIP of the notifier package, offered to listed networks only and by GET only", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "nomos-extension-"));
+  mkdirSync(path.join(root, "dist", "chrome"), { recursive: true });
+  writeFileSync(path.join(root, "manifest.json"), '{"name":"x"}');
+  writeFileSync(path.join(root, "popup.html"), "<p>popup</p>");
+  writeFileSync(path.join(root, "dist", "chrome", "background.js"), "export {};");
+  writeFileSync(path.join(root, "dist", "chrome", "background.js.map"), "not shipped");
+  const base = await start({ NOMOS_EXTENSION_ROOT: root });
+  const answer = await fetch(`${base}/chrome-extension.zip`);
+  assert.equal(answer.status, 200);
+  assert.equal(answer.headers.get("content-type"), "application/zip");
+  assert.match(answer.headers.get("content-disposition") ?? "", /attachment; filename="nomos-chrome-extension\.zip"/);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+  for (const name of ["manifest.json", "popup.html", "dist/chrome/background.js"]) assert.ok(bytes.includes(Buffer.from(name)), name);
+  assert.ok(!bytes.includes(Buffer.from("not shipped")));
+  assert.equal((await fetch(`${base}/chrome-extension.zip`, { method: "POST" })).status, 405);
+  assert.equal((await fetch(`${await start({ ...EXTERNAL, NOMOS_EXTENSION_ROOT: root })}/chrome-extension.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
+  assert.equal((await fetch(`${await start({ NOMOS_EXTENSION_ROOT: path.join(root, "missing") })}/chrome-extension.zip`)).status, 404);
+});

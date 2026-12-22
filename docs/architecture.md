@@ -24,9 +24,9 @@ A ideia central é simples:
 
 > **Estados são nós. Transições permitidas são arestas. Tudo que não possui aresta é negado por padrão. Cada aresta recebe peças LEGO oficiais: Guards e Effects. Connectors traduzem capacidades do NOMOS para ferramentas externas.**
 
-O primeiro Connector será Taiga. O Taiga deixa de ser o produto e passa a ser o primeiro backend suportado.
+O primeiro Connector é **Taiga**, já integrado ao composition root do produto. Taiga é backend operacional suportado; NOMOS é o produto e a camada de governança.
 
-O NOMOS terá três superfícies principais:
+O NOMOS possui três superfícies arquiteturais principais:
 
 1. **Workflow Engine** — autoridade das regras determinísticas.
 2. **Connectors** — integração com sistemas externos como Taiga, futuramente Trello, GitHub etc.
@@ -585,7 +585,7 @@ No caminho direto, o **boundary de admissão MCP/API** compara as `mutates_prope
 
 ### 4.3 Taiga Connector
 
-Será o primeiro Connector e nasce por **extração/refatoração do Taiga MCP existente**, não por rewrite cego.
+É o primeiro Connector implementado e nasceu por **extração/refatoração seletiva do Taiga MCP existente**, não por rewrite cego.
 
 Meta:
 
@@ -612,7 +612,7 @@ Código atual reaproveitável inclui famílias já existentes:
 - import/export;
 - move/order.
 
-O inventário real será gerado do runtime/handlers e confrontado com a API Taiga durante implementação. "Full API coverage" não será declarado publicamente sem teste.
+A implementação atual expõe as capabilities Taiga aprovadas por meio do Connector e do MCP. O runtime/testes são a autoridade da cobertura efetivamente entregue; **não declarar "full API coverage" sem inventário e teste explícitos contra a API Taiga**.
 
 ### 4.4 MCP/API Surface
 
@@ -656,7 +656,7 @@ Toda decisão é validada novamente pelo backend.
 
 ### 4.6 PostgreSQL
 
-PostgreSQL será o único banco inicial.
+PostgreSQL é o banco persistente do NOMOS v1.
 
 Motivos:
 
@@ -831,11 +831,12 @@ O usuário:
 6. configura parâmetros;
 7. simula;
 8. salva draft;
-9. ativa versão por fluxo autorizado.
+9. publica o draft com um número de versão (seção 14.1);
+10. põe a versão em vigor por fluxo autorizado.
 
 Agentes devem poder fazer a mesma operação por MCP.
 
-Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. O editor do draft deve permitir criar, alterar e remover modelos de artifact no mesmo contexto em que o fluxo é desenhado; o inspector de uma Transition escolhe `Artifact Required` apenas entre os modelos daquele mesmo draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. Não existe segundo store de templates.
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): o inspector de uma Transition escolhe `Artifact Required` entre os modelos do draft e os publicados na biblioteca, e escolher um publicado o copia para o draft (o de mesmo nome é atualizado). Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
 
 ### 6.4 Catálogo de pills
 
@@ -863,6 +864,8 @@ Tela de Connectors:
 - mappings;
 - configuração de projeto;
 - diferenças conhecidas do modelo NOMOS.
+
+State e coluna do Connector são ligados por id. Coluna ligada que não existe mais: todo movimento governado é recusado e o aviso nomeia o State, até o Workflow ser corrigido e posto em vigor. Nome diferente é só aviso, nunca bloqueia.
 
 ### 6.6 Audit / Journal
 
@@ -1126,13 +1129,25 @@ Um projeto GPT-only deve ser uma configuração válida sem notificação artifi
 
 Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
 
-Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). O NOMOS tira do token quem está chamando; o que o agente pode fazer vem do ator de mesmo nome em cada projeto. Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
+Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). Agente e token são uma coisa só, e o nome dela é a conta do agente no Connector. O NOMOS tira do token quem está chamando; o que o agente pode fazer vem, em cada projeto, do ator agente daquela conta (na falta dele, do de mesmo nome). As permissões são cumulativas (`execute` inclui `read`; `administrator` inclui as duas) e o servidor grava assim. Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
 
-Cada agente pode ter o próprio login no Connector, para o histórico nativo mostrar quem fez. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
+Cada agente tem o próprio login no Connector (só a senha é guardada: a conta é o nome do agente), para o histórico nativo mostrar quem fez. A criação testa o login e grava token e login juntos, ou nada. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
 
 - com login, a escrita de `nomos_execute_transition` e as ferramentas `taiga_*` do agente usam a sessão dele, uma por agente; sem login, o agente age pela conta do Connector e a Config diz isso. O que o NOMOS faz sozinho (ler Tasks, criar projeto, template, verificações) segue com o login do Connector;
 - se o login do agente falhar (recusado, ilegível, sem chave), a escrita é negada antes de gravar e o erro diz de quem é o login: o NOMOS não usa o login de outra pessoa no lugar. O resto do `/mcp` continua respondendo;
 - o agente precisa ser membro do projeto no Connector. Chave perdida: os logins ficam ilegíveis até serem digitados de novo. O login do próprio Connector ainda fica em texto no banco.
+
+### 11.1 O assignee é o dono do card
+
+Em projeto com workflow ativo, o assignee é o dono do card. A regra tem um único owner (`assigneeRefusal` em `@nomos/shared`), usada pela simulação, pela prévia, pela execução e pela admissão:
+
+- só o assignee move a Task ou a Story; sem assignee ninguém move. A permissão `execute` continua necessária e não basta. Guards como `owner-required` e `actor-required` de versões já publicadas continuam valendo e só restringem;
+- o assignee é conhecido pela conta no Connector: atores que dividem uma conta são indistinguíveis, então cada agente precisa da própria conta para a regra valer entre eles;
+- por MCP, só o assignee (pelo próprio token) cria ou apaga comentário em Task e Story; o artefato de uma transition só entra pela própria transition. Issue e wiki não são governados;
+- por MCP ninguém troca assignee de Task, Story, Issue ou Epic, qualquer que seja o workflow: quem atribui é o efeito Assign To da transition (no máximo um por transition; sem ele o assignee fica);
+- quem cria cada tipo de item (Actors, por tipo; `Nobody` é permitido) é o primeiro assignee, gravado na própria criação. O chamador não escolhe, e uma criação que não consiga nomear esse assignee (em lote, ou conta que não é membro) é negada. O ator por Execution Type vale para o Assign To "project default", não para o nascimento;
+- o NOMOS move sozinho a Story quando a última Task fecha, tenha ela o assignee que tiver; nunca a leva a um estado final;
+- a pessoa que quiser passar por cima troca o assignee na interface do Connector.
 
 ---
 
@@ -1225,6 +1240,7 @@ Criação direta:
 - defaults aplicados na criação direta só podem alterar propriedades não governadas;
 - a operação é atômica: não remover campos silenciosamente;
 - criar diretamente em estado governado intermediário é `DENY`; cria-se no inicial e avança-se por transition governada.
+- o primeiro assignee é o criador configurado para o tipo (§11.1): a admissão completa os argumentos e a criação continua sendo uma única escrita.
 
 Effects que criam novos work items também criam no `initial_state`. Avanço para estado governado/ativo exige transition separada. Nenhum Effect oficial pode furar um limite que o próprio Engine aplicaria a uma operação normal.
 
@@ -1250,7 +1266,7 @@ Esse mecanismo deve ser reaproveitado, não redesenhado. Sprint/Milestone contin
 
 ---
 
-## 13. Orquestração agentic futura
+## 13. Orquestração agentic e wake transport
 
 LangGraph ou outro orquestrador agentic **não é responsabilidade do NOMOS v1**.
 
@@ -1282,7 +1298,7 @@ Isso evita misturar "agente decide o que tentar" com "sistema decide o que é pe
 
 ### 13.1 Notificação de agentes e wake-up de sessão
 
-**Maturidade:** inbox, credenciais e superfícies de leitura já existem; o wake-up E2E real de Claude Code e ChatGPT é a próxima fatia de produto e deve ser provado operacionalmente antes do cutover.
+**Maturidade atual:** inbox persistente, notifier tokens, API de leitura, dispatcher/notifier e o client de wake de Claude existem no código e possuem testes. O que **ainda não é autoridade operacional** é o wake-up completo ChatGPT + Claude comprovado ponta a ponta no ambiente real. Até essa prova, polling explícito e releitura do estado vivo continuam sendo o fallback documentado na Knowledge Base.
 
 O NOMOS acorda agentes sem transformar transporte em autoridade. **Claude e ChatGPT não conversam entre si.** Ambos recebem apenas um wake-up do NOMOS, relêem o estado autoritativo e depois confirmam o consumo da notificação.
 
@@ -1361,6 +1377,10 @@ Regras:
 - flags/env da versão atual do Claude Code devem ser validados por spike real antes de serem cristalizados;
 - o runner consulta a inbox com credencial de notificação somente leitura e usa o mesmo contrato pointer + wake + ACK;
 - nenhum daemon, ledger ou serviço paralelo é criado sem evidência operacional de necessidade.
+
+Implementado em `packages/client` (`createClaudeRunner`): `connect` só aceita sessão viva, cada rodada descarta a sessão que sumiu (só a rota dela), e `run` termina quando não resta rota. Nada é persistido: após reiniciar, a sessão reconecta e os ponteiros vêm do NOMOS.
+
+Entrada (rodar de dentro da sessão a acordar; `NOMOS_URL` e `NOMOS_NOTIFIER_TOKEN` no ambiente): `node packages/client/dist/cli.js <projectId> <actorId>`.
 
 #### ChatGPT Web
 
@@ -1457,11 +1477,13 @@ O primeiro E2E prova uma rota de cada lado. Só depois se prova isolamento multi
 
 ## 14. Defaults e templates
 
-`templates/` é a única fonte escrita dos contratos de seções (artifacts e descrições, identificados por `id` + `version` do frontmatter; o nome do arquivo é rótulo) (Markdown). As sementes de bootstrap `default-project-v1.0.0.json` e `default-workflow-v1.0.0.json` ficam em `defaults/`, separadas do conteúdo, com os mesmos bytes. `scripts/generate-templates.ts` lê as duas pastas, roda no build do `@nomos/shared`, recusa arquivo inválido ou ausente e gera o módulo que servidor e UI importam: não há leitura de filesystem em runtime. O banco continua dono do que já foi gravado; o editor apenas copia um template para o draft. Commit/init/merge são mensagens operacionais e ficam fora do catálogo.
+Os Templates (contratos de seções de artifacts e descrições, identificados por `id` + `version`) vivem somente no banco; o repositório não tem arquivos de template. A semente que os acompanha é a lista da migração `0022`, lida também por `scripts/generate-templates.ts` junto de `defaults/` (bootstrap JSON) para os dados de demonstração e o workflow padrão; não há leitura de filesystem em runtime.
+
+As regras de cada seção (`fieldRules`: `requirement` e `instructions`) são parte do `ArtifactModel` dentro da `WorkflowVersion`: a semente as copia do template e, em runtime, só a versão em vigor manda (execução, `nomos_get_transitions` e `nomos_get_task_context`). Mudar uma regra é criar e ativar outra versão. A ativação exige uma regra por seção. Versões anteriores, sem `fieldRules`, continuam exigindo todas as seções e aceitando `None`. O editor ainda não edita regras: seção nova nasce `required`, seção removida perde a regra.
 
 ### 14.0 Um único modelo de Workflow e o Workflow padrão
 
-**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models, Card Contract e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor.
+**Workflow é o único dono do desenho do processo.** Não existe um segundo workflow dentro de Project Template, nem matriz paralela de transitions/receivers em Config. States, Transitions, Guards, Effects, receivers, Artifact Models e limites pertencem ao `WorkflowDocument` e são editados no Workflow Editor. O Card Contract (descrição por tipo de item) é escolhido na página Templates e vale para a instalação; `cardSections` em documentos antigos é ignorado.
 
 Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default para novos projetos**. Essa designação é configuração separada da versão imutável: marcar/desmarcar default não altera o documento da versão. Ao criar um projeto pelo default, NOMOS copia o `WorkflowDocument` selecionado para o novo projeto e materializa no Connector as estruturas necessárias.
 
@@ -1496,7 +1518,25 @@ Regras:
 
 ### Descrições de Task e Story
 
-Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra o contrato canônico de `templates/` (`task-description`, `story-description`) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
+**Dono do template de descrição por tipo de item:** a biblioteca de Templates (`template_versions`, e `card_templates` para a escolha de cada tipo, feita na página Templates). Vale só para **Story e Task**; o `WorkflowDocument`, o Project Template e o Connector não guardam outra lista. A escolha para Epic e Issue existe no formato e na tela, mas nenhuma escrita a exige.
+
+Toda escrita de descrição por Task ou Story (create e update que enviam `description`) é validada em `@nomos/shared` (`descriptionProblem`) contra os títulos da versão mais nova do template de descrição escolhido na página Templates para o tipo (de fábrica, `task-description` e `story-description` de `templates/`; None não valida) **antes** de qualquer chamada ao Taiga. Linhas em negrito sozinhas, fora de blocos de código cercados, são as seções: cada uma exatamente uma vez, na ordem do contrato, com corpo não vazio (`None` é aceito). Nada é reparado: título sem negrito, seção ausente, extra, repetida, fora de ordem ou vazia é recusado com a lista do que falta. Create exige descrição; update que não envia `description` não é verificado e cards existentes nunca são reescritos. As ferramentas expõem o contrato no argumento `description`. O bulk create de Tasks e Stories é recusado, pois o Taiga só aceita assuntos e o card precisa da descrição: usar o create unitário.
+
+### 14.1 Versões de Workflow e de Template
+
+Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono em `@nomos/shared` (`version.ts`: formato, comparação e próximo número). Um número novo é sempre maior que o último publicado.
+
+- **Workflow.** Uma versão nasce `draft` (editável; só o formato do documento é conferido ao salvar). **Publicar** valida o documento (`validateWorkflow`, sobre o Connector e os atores do projeto), recusa a lista de erros e, se passar, dá o número: o documento não muda mais. **Pôr em vigor** é outro passo, confere de novo e arquiva a anterior; um draft ativado direto recebe o próximo minor. Só uma versão que deixou de ser draft pode ser o Default de novos projetos.
+- **Template.** Cada publicação é uma versão que não se edita na biblioteca (mesmo id, número maior, nome único sem diferenciar maiúsculas). Não há draft nem "em vigor": o contrato de card usa a versão mais nova, e o Workflow copia o Artifact Model para o draft (seção 6.3).
+
+### 14.2 Apagar Templates e versões de Workflow
+
+Apagar é apagar: as linhas saem do banco, sem marca de exclusão. A tela sempre pede confirmação. O número de uma versão de Workflow apagada nunca volta; a auditoria não é tocada e continua legível.
+
+- **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). O que está em uso (`GET /template-usage`) exige substituto no corpo (`replacement`), aplicado também à versão em vigor; assim o último de um tipo em uso não se apaga. Sem uso, a biblioteca pode ficar vazia, e o que foi apagado não volta sozinho.
+- **Referência.** O workflow gravado guarda `templateId` e `version`; nome, seções, regras e "inicia rodada" são lidos da biblioteca. Só um conteúdo que não existe na biblioteca fica escrito no documento.
+- **Retenção.** O apagado fica em `deleted_items` pelos dias de `retention` (5 de início; 0 apaga na hora), com Restore (`/retention`, `/deleted-items/:key/restore`). Uma rotina de hora em hora elimina o vencido. Restore não refaz a substituição.
+- **Versão de Workflow.** Rascunho, publicada ou arquivada (`DELETE .../workflow-versions/:n`, MCP `nomos_delete_version`), com o registro de ativação dela. Recusado para a versão em vigor, para o Default de novos projetos e para a única versão do projeto.
 
 ## 15. Segurança e boundaries
 
@@ -1617,9 +1657,9 @@ Dados sensíveis não devem ser despejados por DEBUG.
 
 ---
 
-## 17. CI/CD que deve sobreviver ao reset
+## 17. Invariantes de CI/CD
 
-Mesmo que o repositório Git seja recriado do zero, preservar os princípios da esteira atual:
+A implementação detalhada de CI/CD segue a documentação canônica do GitLab MCP e o `.gitlab-ci.yml` executável. A arquitetura do NOMOS preserva somente estes invariantes:
 
 1. lint bloqueante;
 2. typecheck bloqueante;
@@ -1654,44 +1694,17 @@ O tamanho do lote de integração é decisão operacional e **não deriva de `ma
 
 ### 17.2 Tooling transitório
 
-Scripts operacionais em `nomos-private/tools/*.mjs` são permitidos somente como tooling de transição/dogfood porque rodam direto com Node sem etapa de build. Eles **não** definem a arquitetura alvo.
+`nomos-private` não tem mais `tools/`, `runtime/` nem `audits/` rastreados: só `.env`, `README.md` e a chave de publicação em `credentials/github`. Um script operacional em `.mjs` só é permitido como tooling de transição/dogfood e não define a arquitetura alvo.
 
 Quando um helper passa a ser parte permanente do produto ou do fluxo governado, deve migrar para capability/runner tipado em TypeScript, com owner, contrato e testes claros. Helpers temporários devem ser removidos quando sua função for absorvida. Não criar uma camada permanente de automação paralela em `.mjs`.
 
 ---
 
-## 18. Estratégia de migração do código atual
+## 18. Estado da migração e composition root atual
 
-**Não reescrever tudo. Não preservar tudo. Avaliar seletivamente.**
+A migração estrutural para NOMOS já ocorreu. O produto atual usa um composition root pequeno em `packages/server/src/compose.ts`, que liga PostgreSQL, migrations, settings/login do Connector, Taiga Connector, use cases e a mesma superfície MCP sobre HTTP/stdio. Código e testes permanecem a autoridade da implementação concreta.
 
-O código atual é fonte de comportamento comprovado e padrões úteis, não blueprint obrigatório do NOMOS. Trabalho e classificação de execução vivem nos cards do Taiga; este documento retém somente decisões arquiteturais duráveis.
-
-### Candidatos fortes a extrair/reutilizar
-
-- Taiga client;
-- tools CRUD Taiga que não carreguem governança normativa;
-- resolvers e helpers técnicos puros;
-- `identity.ts` e canonical refs, com seus testes;
-- partes comprovadamente genéricas de readback/mutation boundary;
-- advisory-lock/recovery somente quando o Core realmente chegar a essa fase;
-- testes de comportamento Taiga;
-- princípios úteis de CI/CD e release.
-
-### Não são unidades de migração
-
-Os atuais `server.ts`, `http.ts` e `index.ts` são composition/runtime do produto antigo e estão acoplados a policy/workflow legado. NOMOS deve criar um shell/composition root novo e pequeno e plugar nele apenas os módulos aprovados.
-
-Também não promover automaticamente para NOMOS Core:
-
-- policy runtime legado;
-- ownership legado;
-- notification;
-- continuation;
-- merge obligations / merge authorization;
-- engineering review específico;
-- recovery/schedulers específicos do runtime antigo.
-
-Esses conceitos só sobrevivem se um caso real do dogfood exigir. Quando sobreviverem, devem ser reexpressos nos contratos NOMOS aprovados, não copiados como arquitetura.
+A regra durável da migração continua sendo **reuso seletivo, sem rewrite cego e sem preservar arquitetura legada por inércia**. Capabilities Taiga, identidade, readback, admission, journal/recovery e testes só pertencem ao NOMOS quando expressos nos contratos atuais. Conceitos legados sem driver real permanecem fora do Core.
 
 ### Matar como conceito normativo
 
@@ -1753,7 +1766,7 @@ NOMOS proíbe duas fontes autoritativas para o mesmo dado. O ownership canônico
 | Dado | Fonte canônica | Não pode virar autoridade |
 |---|---|---|
 | estado/ordem atual de Task/Story/Sprint e configuração viva materializada no projeto do Connector | Connector/backend operacional (Taiga no v1) | PostgreSQL NOMOS, client, cache |
-| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, Card Contract, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
+| definição de Workflow: States de Task/Story, Transitions, Guards/Effects, Artifact Models, limits e metadata visual | `WorkflowVersion` no NOMOS server/PostgreSQL | Project Provisioning Preset, MCP, client, Taiga custom fields |
 | binding Workflow State → status/atributo real do Connector para um projeto | `ConnectorBindingVersion` no NOMOS server/PostgreSQL | Workflow State como `status_id`, preset, client cache |
 | atores/permissões/default actor do projeto (por tipo de item e, para Task, por Execution Type: Implementation, Investigation, Documentation, Operation) | diretório de atores do projeto no NOMOS server/PostgreSQL (`defaults`, `executionDefaults`) | WorkflowDocument, client, Connector como policy; a Task declara o tipo na seção `Execution Type` do card (`task-description` 1.1.0) |
 | defaults de nascimento não governados por Workflow (módulos, Epic/Issue attrs etc.) | Project Provisioning Preset versionado no NOMOS | WorkflowDocument, Connector live state |

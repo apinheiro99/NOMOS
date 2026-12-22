@@ -78,6 +78,47 @@ test("a failure halfway leaves nothing behind, and the same request can be repea
   assert.equal((await create()).name, "Shop");
 }));
 
+test("a creation interrupted at any stored step is finished by asking again, on the same Connector project", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, tables, client } = memoryTaiga();
+  const taiga = client as unknown as { post(path: string, body: object): Promise<unknown>; delete(path: string): Promise<void> };
+  const { post, delete: remove } = taiga;
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const { revision, template } = await use.templates.get();
+  await use.templates.save({ ...template, actors: template.actors.map((a) => (a.id === "claude" ? { ...a, account: "claude-code" } : a)) }, revision);
+  // Each try has a new key, as when the dialog is opened again.
+  let tries = 0;
+  const create = () => use.projects.create({ name: "Shop", start: "template" }, `k${tries++}`, "test");
+
+  // The answer of the create is lost.
+  taiga.post = async (path, body) => { const row = await post(path, body); if (path === "/projects") throw new Error("reset"); return row; };
+  await assert.rejects(create(), { code: "connector-unavailable" });
+  taiga.post = post;
+  // Halfway through the template, and after the members, with no chance to delete.
+  taiga.delete = async () => { throw new Error("gone"); };
+  for (const failOn of ["/severities", "/memberships"]) {
+    state.failOn = failOn;
+    await assert.rejects(create());
+    state.failOn = "";
+  }
+  // The Connector project is complete and NOMOS cannot store it.
+  await pool.query("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'db down'; END $$; CREATE TRIGGER refuse BEFORE INSERT ON actor_directories FOR EACH ROW EXECUTE FUNCTION refuse()");
+  await assert.rejects(create(), /db down/);
+  await pool.query("DROP TRIGGER refuse ON actor_directories");
+  taiga.delete = remove;
+  assert.deepEqual([tables.projects.length, (await use.projects.list()).length], [1, 0]);
+
+  const born = await create();
+  assert.equal(born.connectorProject, String(tables.projects[0].id));
+  assert.deepEqual([tables.projects.length, tables.roles.length, tables.memberships.length, tables.projects[0].description], [1, 1, 1, "Shop"]);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM workflow_versions WHERE project_id = $1", [born.id])).rows[0].n, 1);
+
+  // A project already under NOMOS is never taken over, even still marked: the same name then makes another one.
+  tables.projects[0].description = "[nomos:creating]";
+  assert.notEqual((await create()).connectorProject, born.connectorProject);
+  assert.equal(tables.projects.length, 2);
+}));
+
 test("the template in the database wins over the one that ships with NOMOS", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const { tables, client } = memoryTaiga();
@@ -160,12 +201,12 @@ test("a status that still holds cards blocks the template until somebody says wh
   const { state, tables, client } = memoryTaiga();
   const { id } = await (client as { post(p: string, b: object): Promise<Row> }).post("/projects", { name: "Old" });
   const old = tables["task-statuses"].find((s) => s.name === "Wishlist")!;
-  tables.tasks = [{ id: 1, version: 1, project: id, status: old.id }];
+  tables.tasks = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, version: 1, project: id, status: old.id }));
   const before = state.writes;
   const blocked = await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states });
-  assert.deepEqual([blocked.ok, blocked.profile.blockers.map((b) => [b.value, b.cards]), state.writes], [false, [["Wishlist", { tasks: 1 }]], before]);
+  assert.deepEqual([blocked.ok, blocked.profile.blockers.map((b) => [b.value, b.cards]), state.writes], [false, [["Wishlist", { tasks: 31 }]], before]);
   await applyTemplate(client, id, DEFAULT_TEMPLATE, { dryRun: false, states: DEFAULT_WORKFLOW.states, remap: { "task-statuses": { Wishlist: "Request" } } });
-  assert.equal(tables["task-statuses"].find((s) => s.id === tables.tasks[0].status)?.name, "Request");
+  assert.deepEqual([...new Set(tables.tasks.map((t) => tables["task-statuses"].find((s) => s.id === t.status)?.name))], ["Request"]);
   assert.ok(!tables["task-statuses"].some((s) => s.name === "Wishlist"));
 });
 
@@ -191,4 +232,38 @@ test("the default is one activated version: new projects copy it, and changing i
   assert.equal(column.color, "#123456");
   assert.equal((await first(b.id)).connectorStatus, String(column.id));
   assert.deepEqual(await use.workflows.clearDefault(), null);
+}));
+
+test("recovery fails closed on an ambiguous name, survives a lost acknowledgement, and never touches an unrelated project", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { tables, client } = memoryTaiga();
+  const taiga = client as unknown as { post(path: string, body: object): Promise<unknown>; patch(path: string, body: object): Promise<unknown>; delete(path: string): Promise<void> };
+  const use = createUseCases(pool, taigaProjectSource(async () => client));
+  const counts = async () => (await Promise.all(["projects", "connector_bindings", "workflow_versions", "actor_directories"].map(async (t) => (await pool.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n)));
+  const create = (key: string) => use.projects.create({ name: "Shop", start: "template" }, key, "test");
+
+  // An unrelated project of the same name, not marked as creating, is never claimed.
+  (tables.projects ??= []).push({ id: 900, name: "Shop", description: "mine, hands off" } as Row);
+  // The deletion of a failed creation removes only what this call created.
+  const { delete: remove } = taiga;
+  taiga.delete = async (path) => { assert.notEqual(path, "/projects/900"); return remove.call(taiga, path); };
+
+  // The acknowledgement (created) is lost: the project is already stored and the retry with the same key returns it, creating nothing.
+  const { patch } = taiga;
+  taiga.patch = async (path, body) => { if (path.startsWith("/projects/") && (body as { description?: string }).description === "Shop") throw new Error("process died"); return patch.call(taiga, path, body); };
+  const born = await create("k1");
+  taiga.patch = patch;
+  const before = [tables.projects.length, tables.roles?.length, tables.memberships?.length, ...(await counts())];
+  assert.deepEqual(await create("k1"), born);
+  assert.deepEqual([tables.projects.length, tables.roles?.length, tables.memberships?.length, ...(await counts())], before);
+  assert.ok(tables.projects.some((p) => p.id === 900), "unrelated project untouched");
+
+  // Two unfinished projects of one name: nothing is claimed, nothing is created, nothing is stored.
+  for (const id of [901, 902]) tables.projects.push({ id, name: "Other", description: `Other\n\n[nomos:creating]` } as Row);
+  const total = tables.projects.length, stored = await counts();
+  await assert.rejects(use.projects.create({ name: "Other", start: "template" }, "k2", "test"), { code: "ambiguous-unfinished-project" });
+  assert.deepEqual([tables.projects.length, await counts()], [total, stored]);
+  // Once one is left, the retry finishes exactly that one.
+  tables.projects.splice(tables.projects.findIndex((p) => p.id === 902), 1);
+  assert.equal((await use.projects.create({ name: "Other", start: "template" }, "k2", "test")).connectorProject, "901");
 }));

@@ -16,7 +16,7 @@ const test = base.extend<{ cleanConsole: void }>({
 /** The browser talks to the real HTTP adapter; the routes it needs are answered by `mock`, so a change "elsewhere" is a direct call to it. */
 async function serve(page: Page, mock: NomosApi, configured = true) {
   // An installation with no agent token opens the first-run guide: these tests are about the screens after it.
-  if (configured) await mock.agents.create("Claude");
+  if (configured) await mock.agents.create("Claude", "secret");
   const hits = new Map<string, number>();
   await page.route("**/readyz", (route) => route.fulfill({ json: { build: "e2e", commit: "e2e", database: "ok" } }));
   await page.route("**/api/v1/**", async (route) => {
@@ -32,15 +32,20 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
     try {
       let json: unknown;
       if (path === "/projects") json = post ? await mock.projects.create(body as never, key) : await mock.projects.list();
+      else if (path === "/default-workflow") json = await mock.workflows.getDefault();
       else if (path === "/connector-projects") json = await mock.projects.available();
       else if (path === "/connector") json = await mock.system.connect(body as never);
-      else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name);
+      else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name, (body as { password: string }).password);
       else if (path === "/system") json = await mock.system.status();
       else if (path === "/template") json = await mock.template.get();
+      else if (path === "/retention") json = await mock.retention.get();
+      else if (path === "/template-usage") json = await mock.usage.list();
       else if (path === "/agents") json = await mock.agents.list();
+      else if (path.startsWith("/agents/") && area === "login") json = await mock.agents.setLogin(id, body as never);
+      else if (area === "workflow-versions" && action === "publish") json = await mock.workflows.publish(id, Number(number), (body as { release: string }).release, revision);
       else if (area === "workflow-versions" && action === "activate") json = await mock.activations.activate(id, { version: Number(number), revision }, key);
       else if (area === "workflow-versions" && !number) json = post ? await mock.workflows.createDraft(id, (body as { document: never }).document, (body as { basedOn: number }).basedOn) : await mock.workflows.versions(id);
-      else if (area === "workflow-versions" && request.method() === "DELETE") json = await mock.workflows.deleteDraft(id, Number(number));
+      else if (area === "workflow-versions" && request.method() === "DELETE") json = await mock.workflows.deleteVersion(id, Number(number));
       else if (area === "workflow-versions" && request.method() === "PATCH") json = await mock.workflows.rename(id, Number(number), (body as { name: string }).name);
       else if (area === "workflow-versions") json = await mock.workflows.saveDraft(id, Number(number), body as never, revision);
       else if (area === "actors") json = request.method() === "PUT" ? await mock.actors.save(id, { ...(body as object), revision } as never) : await mock.actors.get(id);
@@ -95,17 +100,15 @@ test("an open form is not touched by a change elsewhere, and saving shows the co
   await serve(page, mock);
   await page.clock.install();
   await page.goto("/#/actors/gpt-only");
-  await page.getByRole("button", { name: "Add actor" }).click();
+  await page.getByRole("button", { name: "+ Actor" }).click();
   const dialog = page.getByRole("dialog", { name: "Add actor" });
-  await dialog.getByLabel("Name").fill("Newcomer");
-  await dialog.getByLabel("Account in Taiga").fill("newcomer");
+  await dialog.getByLabel("Taiga account").fill("newcomer");
 
   await actorsElsewhere(mock);
   await tick(page, 15_000);
-  await expect(dialog.getByLabel("Name")).toHaveValue("Newcomer");
-  await expect(dialog.getByLabel("Account in Taiga")).toHaveValue("newcomer");
+  await expect(dialog.getByLabel("Taiga account")).toHaveValue("newcomer");
 
-  await dialog.getByRole("button", { name: "Save actor" }).click();
+  await dialog.getByRole("button", { name: "Add actor" }).click();
   await expect(page.getByText("This was saved elsewhere after you opened it.")).toBeVisible();
 });
 
@@ -144,19 +147,21 @@ test("an editor with unsaved work keeps it and shows the conflict", async ({ pag
   await expect(page.getByText("Updated with a change made elsewhere")).toHaveCount(0);
 });
 
-test("Config never reads its static data again by itself", async ({ page }) => {
+test("Connectors, Projects and Config never read their static data again by themselves", async ({ page }) => {
   const mock = createMockApi("normal");
   const hits = await serve(page, mock);
   await page.clock.install();
-  await page.goto("/#/config");
-  await expect(page.getByRole("region", { name: "Connector: Taiga" })).toBeVisible();
-  const still = () => ["/system", "/template", "/agents"].map((p) => hits.get(p));
-  await expect.poll(() => still().every((n) => n === 1)).toBe(true);
-
-  const projects = hits.get("/projects")!;
-  await tick(page, 15_000);
-  await expect.poll(() => hits.get("/projects")).toBeGreaterThan(projects);
-  expect(still()).toEqual([1, 1, 1]);
+  const still = () => ["/system", "/template", "/agents"].map((p) => hits.get(p) ?? 0);
+  await page.goto("/#/connectors");
+  for (const [link, name] of [["Connectors", "Connector: Taiga"], ["Projects", "Project template"], ["Config", "Database"]]) {
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("region", { name })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const [read, projects] = [still(), hits.get("/projects")!];
+    await tick(page, 15_000);
+    await expect.poll(() => hits.get("/projects")).toBeGreaterThan(projects);
+    expect(still()).toEqual(read);
+  }
 });
 
 test("A fresh NOMOS guides through Connector, agent token and project, and resumes where it stopped", async ({ page }) => {
@@ -175,14 +180,15 @@ test("A fresh NOMOS guides through Connector, agent token and project, and resum
   // Leaving in the middle and coming back continues at the first missing step.
   await page.reload();
   await expect(guide.getByRole("heading", { name: "Step 2 of 3: Create the token of the first agent" })).toBeVisible();
-  await guide.getByRole("button", { name: "New token" }).click();
-  await page.getByLabel("Agent", { exact: true }).fill("Claude");
-  await page.getByRole("button", { name: "Create token" }).click();
+  await guide.getByRole("button", { name: "+ Token" }).click();
+  await page.getByLabel("Taiga account").fill("Claude");
+  await page.getByLabel("Password").fill("secret");
+  await page.getByRole("button", { name: "Validate and create token" }).click();
   await expect(page.getByRole("textbox", { name: "Command for Claude Code" })).toHaveValue(/claude mcp add .*\/mcp --header "Authorization: Bearer nomos_/);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(guide.getByRole("heading", { name: "Step 3 of 3: Create or import the first project" })).toBeVisible();
 
-  await guide.getByRole("button", { name: "New project" }).click();
+  await guide.getByRole("button", { name: "+ Project" }).click();
   await page.getByLabel("Name").fill("First");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(guide).toHaveCount(0);

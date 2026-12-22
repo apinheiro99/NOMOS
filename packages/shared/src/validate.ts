@@ -1,4 +1,5 @@
-import { DEFAULT_ACTOR, findPill, pillParams } from "./pills.ts";
+import { DEFAULT_ACTOR, findPill, isAssign, pillParams } from "./pills.ts";
+import type { ActorDirectory, ConnectorStatus } from "./project.ts";
 import { GovernedItem, type WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
@@ -13,6 +14,10 @@ export type ValidationContext = {
   /** Ids of the actors of the project. */
   actors: readonly string[];
 };
+
+/** The one builder of what a document is checked against. */
+export const validationContext = (capabilities: readonly string[], statuses: readonly ConnectorStatus[], storyStatuses: readonly ConnectorStatus[], directory: ActorDirectory): ValidationContext =>
+  ({ capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
 
 /** Pure validation of a workflow document. The UI uses it to warn, the server to decide. Errors block activation. */
 export function validateWorkflow(doc: WorkflowDocument, context: ValidationContext): Problem[] {
@@ -51,6 +56,12 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     }
   }
 
+  for (const a of doc.artifacts) {
+    if (!a.fieldRules) continue;
+    const missing = a.sections.filter((s) => !Object.hasOwn(a.fieldRules!, s)), extra = Object.keys(a.fieldRules).filter((s) => !a.sections.includes(s));
+    if (missing.length + extra.length > 0) report("error", "artifact-rules", `The field rules of ${a.name} ${a.version} do not match its sections: ${[...missing.map((s) => `${s} has no rule`), ...extra.map((s) => `${s} is not a section`)].join(", ")}.`);
+  }
+
   const pairs = new Set<string>();
   for (const t of doc.transitions) {
     const target: Target = { type: "transition", id: t.id };
@@ -60,6 +71,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     const pair = JSON.stringify([t.from, t.to]);
     if (pairs.has(pair)) report("error", "transition-duplicate", `${label} exists more than once.`, target);
     pairs.add(pair);
+    if (t.effects.filter((u) => isAssign(u.pill)).length > 1) report("error", "assign-duplicate", `${label} assigns more than once. Keep one Assign To.`, target);
     for (const [kind, uses] of [["guard", t.guards], ["effect", t.effects]] as const) {
       for (const use of uses) {
         const pill = findPill(use.pill, use.version);

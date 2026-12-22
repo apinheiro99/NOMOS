@@ -1,10 +1,27 @@
 import type {
-  ActivationPlan, ActorDirectory, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
-  StoredTemplate, SystemStatus, WorkflowDocument, WorkflowVersion,
+  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, TemplateDraft, TemplateLibrary, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
+  NotificationSettings, WakeKind, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
 /** The only door between the screens and the backend. Every method rejects with ApiError. */
+export type Replacement = { id: string; version: string };
+
 export interface NomosApi {
+  usage: { list(): Promise<TemplateUse[]> };
+  /** What an agent is woken with, and the wakes that clients reported. The texts are the same for every project. */
+  notifications: {
+    settings(): Promise<NotificationSettings>;
+    /** Rejects with 422 when a text uses a variable that does not exist. */
+    saveSettings(settings: NotificationSettings): Promise<NotificationSettings>;
+    /** Newest first. */
+    wakes(): Promise<Wake[]>;
+  };
+  /** What was deleted and can still come back. */
+  retention: {
+    get(): Promise<Retention>;
+    setDays(days: number): Promise<void>;
+    restore(key: string): Promise<void>;
+  };
   projects: {
     list(): Promise<Project[]>;
     /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */
@@ -21,7 +38,20 @@ export interface NomosApi {
     /** Rejects with 412 when the template changed since it was read. */
     save(template: StoredTemplate): Promise<StoredTemplate>;
   };
+  /** The texts agents fill in. A published version never changes. */
+  library: {
+    get(): Promise<TemplateLibrary>;
+    /** Rejects with 409 when the number is not above the latest, or another template has the name. */
+    publish(draft: TemplateDraft): Promise<TemplateLibrary>;
+    setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
+    setCards(cards: CardTemplates): Promise<TemplateLibrary>;
+    /** One version, or the whole template. */
+    /** `replacement` takes the place of what is deleted wherever it is used. */
+    remove(id: string, version?: string, replacement?: Replacement): Promise<TemplateLibrary>;
+  };
   workflows: {
+    /** Gives a draft its number X.Y.Z, higher than any before. It can no longer change. */
+    publish(projectId: string, number: number, release: string, revision: number): Promise<WorkflowVersion>;
     /** Newest first. */
     versions(projectId: string): Promise<WorkflowVersion[]>;
     /** Rejects with 412 when `revision` is not the current one. */
@@ -35,7 +65,7 @@ export interface NomosApi {
     setDefault(projectId: string, number: number): Promise<DefaultWorkflow>;
     clearDefault(): Promise<DefaultWorkflow>;
     /** Rejects with 409 when the version is or was in force, or is the only one. */
-    deleteDraft(projectId: string, number: number): Promise<WorkflowVersion>;
+    deleteVersion(projectId: string, number: number): Promise<WorkflowVersion>;
   };
   actors: {
     get(projectId: string): Promise<ActorDirectory>;
@@ -45,9 +75,16 @@ export interface NomosApi {
   /** The agents that may call MCP, each with its own token. */
   agents: {
     list(): Promise<AgentToken[]>;
-    /** The only answer that carries the token. Rejects with 409 when the agent already has one. */
-    create(name: string): Promise<CreatedAgentToken>;
+    /** The only answer that carries the token. Rejects with 409 when the agent already has one. With `join`, the agent also becomes an actor of that project in the same step: all of it is saved or none (412 when the actors changed since they were read). */
+    create(name: string, password: string, wakeKind?: WakeKind, join?: { projectId: string; revision: number }): Promise<CreatedAgentToken>;
+    /** Which message the agent is woken with: the one for Claude or the one for GPT. */
+    setWakeKind(id: string, wakeKind: WakeKind): Promise<AgentToken>;
     revoke(id: string): Promise<AgentToken>;
+    /** The actor leaves the project and the token is revoked in one step: both or neither (412 when the actors changed since they were read, 422 when the actor is not that agent). */
+    leave(id: string, input: { projectId: string; actorId: string; revision: number }): Promise<AgentToken>;
+    /** The read-only credential of the wake clients, apart from the MCP token. The only answer that carries it; it replaces the previous one. */
+    createNotifier(id: string): Promise<CreatedNotifierToken>;
+    revokeNotifier(id: string): Promise<AgentToken>;
     /** The account the agent acts with in the Connector, at the address of the Connector. Tested first: rejects with 422, saving nothing, when the Connector does not accept it. 409 when the Connector is not connected. */
     setLogin(id: string, login: AgentLogin): Promise<AgentToken>;
     /** The agent goes back to the account of the Connector. */
@@ -86,4 +123,6 @@ export class ApiError extends Error {
   }
 }
 
+/** Days a deleted item is kept in the demo data. */
+export const RETENTION_DAYS = 5;
 export const isConflict = (error: unknown): error is ApiError => error instanceof ApiError && error.problem.status === 412;
