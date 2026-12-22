@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
+# Shared by every project, byte for byte.
 # Publishes the tested commit and its release tag to GitHub. The deploy key and the repository
 # address come from protected CI/CD variables; nothing secret is tracked here.
 set -euo pipefail
 [ -z "${CI_SERVER_TLS_CA_FILE:-}" ] || export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"
-: "${GITHUB_SSH_KEY_B64:?}" "${NOMOS_GITHUB_REPOSITORY:?}"
+: "${GITHUB_SSH_KEY_B64:?}" "${GITHUB_REPOSITORY:?}"
 tag=${RELEASE_TAG:?release tag required}
-repository=$NOMOS_GITHUB_REPOSITORY
+repository=$GITHUB_REPOSITORY
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT
 echo "$GITHUB_SSH_KEY_B64" | base64 -d > "$key"

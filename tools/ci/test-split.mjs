@@ -55,7 +55,8 @@ export function childPipeline(config, counts, reuse) {
         ...group.job,
         stage: "test",
         parallel: counts[name],
-        needs: [{ pipeline: "$PARENT_PIPELINE_ID", job: "test-plan" }],
+        // group.needs: jobs of the parent pipeline whose artifacts the tests use (a built release, for instance).
+        needs: ["test-plan", ...(group.needs ?? [])].map((job) => ({ pipeline: "$PARENT_PIPELINE_ID", job })),
         script: [...(group.setup ?? []), `node tools/ci/test-split.mjs run ${name}`],
         artifacts: { when: "always", expire_in: "3 days", paths: ["ci-results/", "ci-summary/", ...(group.artifacts ?? [])] },
       };

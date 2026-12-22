@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Shared by every project, byte for byte.
 # Tags the commit that passed staging as vYYYY.MM.NNNNNN and hands the tag to later jobs (release.env).
 # Reuses an existing tag of this commit; retries when another pipeline takes the number.
 set -euo pipefail
