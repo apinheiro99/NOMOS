@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { childYaml } from "../../scripts/ci-tests.ts";
 import { verifyRelease } from "../../scripts/release.ts";
 import { scanText } from "../../scripts/public-surface.ts";
 
@@ -47,7 +48,7 @@ test("delivery contract: every image is pinned by digest, and CI tests the Postg
   const images = [read("deploy/prod/Dockerfile"), read("deploy/prod/compose.yaml"), read("deploy/prod/compose.tunnel.yaml"), read("deploy/prod/compose.test-taiga.yaml")].flatMap((text) => [...text.matchAll(/^(?:FROM| +image:) (?!\$)(.+)$/gm)].map((m) => m[1]));
   assert.equal(images.length, 5);
   for (const image of images) assert.match(image, /@sha256:[0-9a-f]{64}$/);
-  assert.ok(read(".gitlab-ci.yml").includes(images.find((image) => image.startsWith("postgres:"))!));
+  assert.ok(childYaml(1, 1, false).includes(images.find((image) => image.startsWith("postgres:"))!));
 });
 
 test("git helpers: post-merge and the tag CLI never push the integration branch", async () => {
@@ -89,8 +90,9 @@ test("delivery contract: only the default branch delivers, in the order staging,
 });
 
 test("delivery contract: the image is built once, after every validation job", () => {
-  const validation = [...ciText().matchAll(/^("[^"]+"):\n {2}extends: (?:\.validate|\.tests)\n/gm)].map((m) => m[1]!);
-  assert.equal(validation.length, 9);
-  for (const name of validation) assert.ok(job('"Build Release"').includes(name), name);
+  const validation = [...ciText().matchAll(/^("[^"]+"):\n {2}extends: \.validate\n/gm)].map((m) => m[1]!);
+  assert.equal(validation.length, 5);
+  for (const name of [...validation, '"Tests"']) assert.ok(job('"Build Release"').includes(name), name);
+  assert.match(job('"Tests"'), /artifact: ci-plan\/child\.yml[\s\S]*strategy: depend/);
   assert.equal(ciText().match(/build-release-image\.ts/g)?.length, 1);
 });

@@ -8,3 +8,6 @@ ci-summary/
 .npm/
 test-results/
 playwright-report/
+ci-history/
+ci-plan/
+ci-results/
