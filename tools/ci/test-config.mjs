@@ -23,6 +23,20 @@ function playwright(items) {
   return { tests, failed: result.status !== 0 };
 }
 
+// Node's test runner, one process per file, with the PostgreSQL service the database tests need.
+const node = {
+  command: (file) => {
+    const cwd = /^packages\/[^/]+/.exec(file)?.[0] ?? ".";
+    return { cmd: process.execPath, args: ["--test", "--test-timeout=120000", path.relative(cwd, file)], cwd };
+  },
+  setup: ["df -h /", "npm run build"],
+  job: {
+    services: [{ name: "postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35", alias: "postgres" }],
+    variables: { POSTGRES_HOST_AUTH_METHOD: "trust", DATABASE_URL: "postgres://postgres@postgres:5432/postgres" },
+  },
+};
+const TIMED = ["packages/client/tests/claude-wake.test.ts"];
+
 export default {
   default: {
     tags: ["nomos"],
@@ -32,18 +46,9 @@ export default {
   },
   groups: {
     // The database tests use a real PostgreSQL, the same image as deploy/prod/compose.yaml.
-    unit: {
-      list: files("packages/*/tests/*.test.ts", "tests/*.test.ts", "tools/tests/*.test.mjs"),
-      command: (file) => {
-        const cwd = /^packages\/[^/]+/.exec(file)?.[0] ?? ".";
-        return { cmd: process.execPath, args: ["--test", "--test-timeout=120000", path.relative(cwd, file)], cwd };
-      },
-      setup: ["df -h /", "npm run build"],
-      job: {
-        services: [{ name: "postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35", alias: "postgres" }],
-        variables: { POSTGRES_HOST_AUTH_METHOD: "trust", DATABASE_URL: "postgres://postgres@postgres:5432/postgres" },
-      },
-    },
+    unit: { ...node, list: () => files("packages/*/tests/*.test.ts", "tests/*.test.ts", "tools/tests/*.test.mjs")().filter((f) => !TIMED.includes(f)) },
+    // Tests that assert on elapsed time run one at a time.
+    timing: { ...node, list: () => TIMED, concurrency: 1 },
     // Same image as `npm run test:ui:snapshots`, because screenshots depend on its fonts and browser.
     ui: {
       list: files("packages/ui/e2e/*.spec.ts"),
