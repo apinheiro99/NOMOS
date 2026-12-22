@@ -367,6 +367,8 @@ Connect your Taiga in the **Connectors** screen: NOMOS tests the address and the
 
 A work branch only validates. `main` takes merge requests, reuses the validation of an identical tree, builds the image **once**, and takes that same digest through staging, E2E, release tag, GitHub and production. Every job runs on a runner with the tag `nomos`; no runner is installed on a host.
 
+Tests run in a child pipeline ([`scripts/ci-tests.ts`](scripts/ci-tests.ts)): each file is timed, and the next pipeline uses as many shards as that work justifies. Without history, one shard.
+
 ```mermaid
 flowchart LR
     V[Validate] --> B[Build image] --> S[Staging] --> E[Gate and E2E] --> T[Release tag] --> G[GitHub] --> P[Production]
