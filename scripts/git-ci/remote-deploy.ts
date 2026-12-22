@@ -39,6 +39,8 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
   let stdin: string | undefined;
   if (request.command === "deploy") {
     args.push(need("RELEASE_IMAGE"), need("CI_PIPELINE_IID"), need("CI_REGISTRY_USER"));
+    // Only production has it: the tag is created after staging approved the commit.
+    if (env.RELEASE_TAG) args.push(env.RELEASE_TAG);
     stdin = need("CI_REGISTRY_PASSWORD");
   }
   if (request.command === "test-taiga-up") args.push(request.project);

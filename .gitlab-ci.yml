@@ -86,8 +86,8 @@ workflow:
   before_script: []
   script:
     - mkdir -p ci-history
-    # The timings of the last successful test run, kept in the package registry: GitLab does not serve the
-    # artifacts of a child pipeline by ref. None yet: one shard each.
+    # The timings of the last successful test run of any branch, kept in the package registry: the default branch
+    # reuses validations and measures nothing. None yet: one shard each.
     - |
       curl -fsS ${CI_SERVER_TLS_CA_FILE:+--cacert "$CI_SERVER_TLS_CA_FILE"} --header "JOB-TOKEN: $CI_JOB_TOKEN" -o ci-history/test-durations.json \
         "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/test-durations/latest/test-durations.json" || echo "No duration history yet"
@@ -251,6 +251,7 @@ workflow:
     - "Release Tag"
     - job: "Publish GitHub"
       optional: true
+  # RELEASE_TAG, from "Release Tag", is the version production shows.
   script:
     - node scripts/git-ci/remote-deploy.ts deploy --target production --evidence deploy-evidence/production.json
 

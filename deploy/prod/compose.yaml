@@ -12,7 +12,7 @@ x-service: &service
 services:
   nomos-server:
     <<: *service
-    container_name: ${NOMOS_STACK:-nomos}-server
+    container_name: ${NOMOS_STACK:-nomos}
     image: ${NOMOS_IMAGE:?the image built by build-image.ts}
     read_only: true
     tmpfs: [/tmp]
@@ -23,6 +23,7 @@ services:
       NOMOS_ADMIN_ALLOW_FROM: ${NOMOS_ADMIN_ALLOW_FROM:?networks that may use the UI}
       NOMOS_ALLOWED_HOSTS: ${NOMOS_ALLOWED_HOSTS:-}
       NOMOS_SECRET_KEY: ${NOMOS_SECRET_KEY:-}
+      NOMOS_RELEASE: ${NOMOS_RELEASE:-}
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
       NOMOS_WEBHOOK_DIR: /var/lib/nomos/webhooks
     volumes:

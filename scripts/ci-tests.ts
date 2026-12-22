@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test balancing of the pipeline: `plan` writes the child pipeline, `run <unit|ui>` runs one shard and times each file,
-// `history` joins the timings. Without trustworthy history every group runs on one shard; with it, the number of
-// shards follows the measured work (longest first). Every test file runs exactly once.
+// `history` joins the timings. The number of shards follows the wall time the tests of a group really took (one shard
+// without it: every extra job repeats the install and the build); the time of each file only balances them.
 import { spawn, spawnSync } from "node:child_process";
 import { globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -17,6 +17,8 @@ export const GROUPS = {
 } as const;
 export type Group = keyof typeof GROUPS;
 export type Timing = { path: string; duration_ms: number };
+/** Wall time the tests of each group took, all shards added up. */
+export type Wall = Partial<Record<Group, number>>;
 
 const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const inventory = (group: Group) => GROUPS[group].flatMap((pattern) => globSync(pattern)).sort(byPath);
@@ -31,14 +33,24 @@ export function readHistory(file: string): Timing[] {
   }
 }
 
-export function buildShards(files: string[], history: Timing[], forced?: number): string[][] {
+export function readWall(file: string): Wall {
+  try {
+    const wall = JSON.parse(readFileSync(file, "utf8")).wall_ms ?? {};
+    return Object.fromEntries(Object.entries(wall).filter(([, ms]) => Number.isFinite(ms) && (ms as number) > 0));
+  } catch {
+    return {};
+  }
+}
+
+export const shardCount = (wall: number | undefined) => Math.max(1, Math.min(Math.ceil((wall ?? 0) / TARGET_MS), MAX_SHARDS));
+
+export function buildShards(files: string[], history: Timing[], shardsWanted: number): string[][] {
   if (files.length === 0 || new Set(files).size !== files.length) throw new Error("empty or duplicated test inventory");
   const known = new Map(history.filter((t) => files.includes(t.path)).map((t) => [t.path, t.duration_ms]));
   const sorted = [...known.values()].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
   const estimate = (file: string) => known.get(file) ?? median;
-  const total = files.reduce((sum, file) => sum + estimate(file), 0);
-  const count = Math.max(1, Math.min(forced ?? (known.size ? Math.ceil(total / TARGET_MS) : 1), files.length, MAX_SHARDS));
+  const count = Math.max(1, Math.min(shardsWanted, files.length, MAX_SHARDS));
   const shards = Array.from({ length: count }, () => ({ ms: 0, files: [] as string[] }));
   for (const file of [...files].sort((a, b) => estimate(b) - estimate(a) || byPath(a, b))) {
     const lightest = shards.reduce((best, shard) => (shard.ms < best.ms ? shard : best));
@@ -128,13 +140,14 @@ function write(file: string, data: unknown) {
   writeFileSync(file, typeof data === "string" ? data : `${JSON.stringify(data, null, 2)}\n`);
 }
 
-const timings = (tests: Timing[]) => ({ schema_version: "1.0", commit_sha: process.env.CI_COMMIT_SHA ?? null, pipeline_id: process.env.CI_PIPELINE_ID ?? null, tests });
+const timings = (tests: Timing[], wall: Wall = {}) => ({ schema_version: "1.0", commit_sha: process.env.CI_COMMIT_SHA ?? null, pipeline_id: process.env.CI_PIPELINE_ID ?? null, wall_ms: wall, tests });
 
 function plan() {
   const reuse = process.env.REUSE_VALIDATION === "true";
   const history = readHistory("ci-history/test-durations.json");
-  write("ci-plan/history.json", timings(history));
-  const count = (group: Group) => buildShards(inventory(group), history).length;
+  const wall = readWall("ci-history/test-durations.json");
+  write("ci-plan/history.json", timings(history, wall));
+  const count = (group: Group) => buildShards(inventory(group), history, shardCount(wall[group])).length;
   const [unit, ui] = [count("unit"), count("ui")];
   write("ci-plan/child.yml", childYaml(unit, ui, reuse));
   console.log(reuse ? "validation reused: no test runs again" : `shards: unit ${unit}, ui ${ui}; history of ${history.length} files`);
@@ -194,8 +207,9 @@ async function run(group: Group) {
   const shard = buildShards(inventory(group), readHistory("ci-plan/history.json"), total)[index - 1] ?? [];
   console.log(`shard ${index}/${total}: ${shard.length} of ${inventory(group).length} files`);
   mkdirSync("ci-results", { recursive: true });
+  const start = performance.now();
   const { timed, failed } = group === "ui" ? runUi(shard) : await runUnit(shard);
-  write(`ci-results/durations-${group}-${index}.json`, timings(timed));
+  write(`ci-results/durations-${group}-${index}.json`, timings(timed, { [group]: Math.round(performance.now() - start) }));
   process.exitCode = failed ? 1 : 0;
 }
 
@@ -208,7 +222,11 @@ function history() {
     // no shard ran
   }
   const tests = parts.length ? parts.flatMap((f) => readHistory(`ci-results/${f}`)) : readHistory("ci-plan/history.json");
-  write("ci-results/test-durations.json", timings(tests.sort((a, b) => byPath(a.path, b.path))));
+  const wall: Wall = parts.length ? {} : readWall("ci-plan/history.json");
+  for (const part of parts) {
+    for (const [group, ms] of Object.entries(readWall(`ci-results/${part}`)) as [Group, number][]) wall[group] = (wall[group] ?? 0) + ms;
+  }
+  write("ci-results/test-durations.json", timings(tests.sort((a, b) => byPath(a.path, b.path)), wall));
   console.log(`${tests.length} file timings`);
 }
 

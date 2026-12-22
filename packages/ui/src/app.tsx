@@ -72,7 +72,7 @@ function Sidebar({ current, project, projects }: { current: NavItem; project: Pr
           {NAV.map((n) => <li key={n.id}><a href={hrefTo(n.id, project?.id)} aria-current={n === current ? "page" : undefined} className={n.soon ? "soon" : undefined} title={n.soon ? "Soon" : undefined}><Icon name={n.icon} />{n.label}</a></li>)}
         </ul>
       </nav>
-      <p className="build muted small" aria-label="Server version">{build.data?.build ?? "Version unknown"}</p>
+      <p className="build muted small" aria-label="Server version">{build.data?.release ?? build.data?.build ?? "Version unknown"}</p>
     </aside>
   );
 }
