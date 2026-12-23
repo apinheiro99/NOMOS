@@ -1358,7 +1358,7 @@ Plugin do Claude Code em `packages/client/mod`. `/nomos` lista os projetos do ag
 - o timer roda dentro da sessão: esperar não chama o modelo; só o wake vira um prompt;
 - a ligação vive em memória e é do chat: cada chat é acordado apenas pelo seu projeto, sem registry de sessões nem socket;
 - as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;
-- distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, com as mesmas restrições de rede e método de `/chrome-extension.zip`; a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
+- distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, nas mesmas condições de `/chrome-extension.zip`, ou de qualquer rede com um notifier token válido (a máquina do agente raramente é de administrador); a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
 - o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
 
 ##### Runner local
