@@ -1,7 +1,7 @@
 ---
 title: NOMOS Handoff and Validation Gates
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-23
 status: active
 doc_type: procedure
 domain: nomos-workflow
@@ -43,6 +43,16 @@ If the answer is yes, unknown, or unsupported by evidence, do not transition. Fi
 ## Execution classification
 
 Only a concrete **Implementation** task should be handed to the code executor. Investigation, documentation, operational Git/CI work, and validation remain GPT work unless actor policy explicitly says otherwise.
+
+## Executor tests before Validation
+
+Who runs what:
+
+1. The executor runs the focused tests: those of the changed files and any other it judges related. It does not run the whole suite by default. Database and browser tests use a disposable database, removed afterwards.
+2. The `Focused tests` section of the Execution Handoff records what ran, the commands and the counts.
+3. GPT reviews in Validation and commits; the pipeline then runs the whole suite.
+
+Exception, at the executor's judgment: when a change is so wide that focused runs do not pay off, the pipeline runs the tests instead, and the Handoff says so. Do not open a Request only to have a small test run.
 
 ## Validation gate
 

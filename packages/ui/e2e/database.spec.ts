@@ -21,6 +21,7 @@ let pool: ReturnType<typeof createPool>;
 let server: Server;
 let base: string;
 let projectId: string;
+let useCases: ReturnType<typeof createUseCases>;
 
 test.beforeAll(async () => {
   process.env.NOMOS_SECRET_KEY ??= Buffer.alloc(32, 7).toString("base64");
@@ -28,7 +29,7 @@ test.beforeAll(async () => {
   pool = createPool(db.url);
   await migrate(pool);
   const { client } = memoryTaiga();
-  const useCases = createUseCases(pool, taigaProjectSource(async () => client), createConnectorSettings(pool, "taiga"));
+  useCases = createUseCases(pool, taigaProjectSource(async () => client), createConnectorSettings(pool, "taiga"));
   await useCases.templates.get();
   projectId = (await useCases.projects.create({ name: "Shop", start: "template" }, "database-spec", "test")).id;
   const config = parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", DATABASE_URL: db.url });
@@ -52,6 +53,15 @@ const rows = async (sql: string, values: unknown[] = []) => (await pool.query(sq
 const bodies = () => rows("SELECT version, body FROM template_versions WHERE id = $1 ORDER BY version", [BLUEPRINT]);
 const draftDocument = async () => (await rows("SELECT revision, document FROM workflow_versions WHERE project_id = $1 AND number = 1", [projectId]))[0];
 const pinnedIn = (document: { artifacts: { templateId?: string; version: string }[] }) => document.artifacts.filter((a) => a.templateId === BLUEPRINT);
+/** The template entry the rule To Do -> In Progress asks for, and who answers it. */
+async function ruleArtifact() {
+  const { document } = await draftDocument();
+  const state = (name: string) => document.states.find((s: { name: string }) => s.name === name).id;
+  const rule = document.transitions.find((t: { from: string; to: string }) => t.from === state("To Do") && t.to === state("In Progress"));
+  const id = rule.guards.find((g: { pill: string }) => g.pill === "artifact-required").params.artifact;
+  const answeredBy = document.artifacts.filter((a: { answers: string[] }) => a.answers.includes(id)).map((a: { id: string }) => a.id).sort();
+  return { entry: document.artifacts.find((a: { id: string }) => a.id === id), answeredBy };
+}
 
 async function openRule(page: Page) {
   await page.goto(`${base}/#/workflow/${projectId}`);
@@ -78,6 +88,9 @@ test("a rename from the screen reaches the database and publishes no version", a
 test("the draft keeps the pinned version when a newer one is published, and only a reference is stored", async ({ page }) => {
   const [held] = pinnedIn((await draftDocument()).document);
   const before = await bodies();
+  const asked = await ruleArtifact();
+  expect(asked.entry).toEqual(held);
+  expect(asked.answeredBy.length).toBeGreaterThan(0);
 
   await page.goto(`${base}/#/templates`);
   await page.getByRole("button", { name: "Delivery Blueprint", exact: true }).click();
@@ -102,13 +115,16 @@ test("the draft keeps the pinned version when a newer one is published, and only
   await saved(page);
   await page.reload();
   await expect((await openRule(page)).getByRole("combobox", { name: "Version" })).toHaveValue(newer);
-  const [chosen] = pinnedIn((await draftDocument()).document);
-  expect(Object.keys(chosen).sort()).toEqual(["answers", "id", "templateId", "version"]);
-  expect(chosen.version).toBe(newer);
+  const chosen = await ruleArtifact();
+  expect(Object.keys(chosen.entry).sort()).toEqual(["answers", "id", "templateId", "version"]);
+  expect(chosen.entry.version).toBe(newer);
+  // The other rules keep their version, and whoever answered the old entry answers the new one too.
+  expect(pinnedIn((await draftDocument()).document)).toContainEqual(held);
+  expect(chosen.answeredBy).toEqual(asked.answeredBy);
 
   await (await openRule(page)).getByRole("combobox", { name: "Version" }).selectOption(held.version);
   await saved(page);
-  expect(pinnedIn((await draftDocument()).document)).toEqual([held]);
+  expect((await ruleArtifact()).entry).toEqual(held);
 });
 
 test("a reference the library does not hold is refused and nothing is written", async ({ page }) => {
@@ -123,7 +139,7 @@ test("a reference the library does not hold is refused and nothing is written", 
 });
 
 test("the version put in force keeps the pinned template", async ({ page }) => {
-  const [held] = pinnedIn((await draftDocument()).document);
+  const { entry: held } = await ruleArtifact();
   await page.goto(`${base}/#/workflow/${projectId}`);
   await page.getByRole("button", { name: "Publish 1.0.0" }).click();
   await page.getByRole("combobox", { name: "In force" }).selectOption({ label: "v1.0.0" });
@@ -131,5 +147,9 @@ test("the version put in force keeps the pinned template", async ({ page }) => {
   await plan.getByRole("button", { name: "Put in force" }).click();
   await expect(plan).toHaveCount(0);
   expect((await (await page.request.get(`${base}/api/v1/projects/${projectId}`)).json()).activeVersion).toBe(1);
-  expect(pinnedIn((await draftDocument()).document)).toEqual([held]);
+  expect((await ruleArtifact()).entry).toEqual(held);
+
+  // And the move itself asks for that version, not the newer one the library now holds.
+  const move = await useCases.simulate(projectId, { from: "To Do", to: "In Progress", actor: "gpt", owner: "gpt", itemType: "task", version: 1 });
+  expect(JSON.stringify(move)).toContain(`Needs the artifact Delivery Blueprint ${held.version}.`);
 });
