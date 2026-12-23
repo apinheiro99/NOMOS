@@ -8,7 +8,7 @@ import { handleApi, readBody } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
 import { Problem } from "./problem.js";
-import { extensionFiles, zip } from "./extension-zip.js";
+import { claudePluginFiles, extensionFiles, zip } from "./extension-zip.js";
 import { handleTaigaWebhook, parseWebhookDir } from "./webhook.js";
 import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
@@ -33,6 +33,7 @@ export type NomosHttpConfig = {
 };
 
 const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
+const PLUGIN_ROOT = path.resolve(import.meta.dirname, "../../..");
 const DEFAULT_EXTENSION_ROOT = path.resolve(import.meta.dirname, "../../notifier");
 const list = (raw: string | undefined) => (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -193,14 +194,16 @@ export function startNomosHttpServer(
       if (refuseForgedWrite(req, res)) return;
       return void handleApi(useCases, pathname, req, res);
     }
-    if (pathname === "/chrome-extension.zip") {
+    const download = pathname === "/chrome-extension.zip" ? { name: "nomos-chrome-extension.zip", files: () => extensionFiles(config.extensionRoot) }
+      : pathname === "/claude-plugin.zip" ? { name: "nomos-claude-plugin.zip", files: () => claudePluginFiles(PLUGIN_ROOT) } : undefined;
+    if (download) {
       if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
       try {
-        const body = zip(extensionFiles(config.extensionRoot));
-        res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="nomos-chrome-extension.zip"', "content-length": body.length, "cache-control": "no-store" });
+        const body = zip(download.files());
+        res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="${download.name}"`, "content-length": body.length, "cache-control": "no-store" });
         return void res.end(body);
       } catch {
-        return text(res, 404, "The extension is not built on this server");
+        return text(res, 404, "This download is not built on this server");
       }
     }
     void serveUi(config.uiRoot, pathname, req, res);

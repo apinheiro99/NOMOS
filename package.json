@@ -13,7 +13,12 @@
     "packages/server/migrations/**",
     "packages/*/package.json",
     "packages/notifier/manifest.json",
-    "packages/notifier/popup.html"
+    "packages/notifier/popup.html",
+    ".claude-plugin/*.json",
+    "hooks/hooks.json",
+    "packages/client/mod/register.ts",
+    "packages/notifier/src/dispatch.ts",
+    "packages/notifier/src/inbox.ts"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

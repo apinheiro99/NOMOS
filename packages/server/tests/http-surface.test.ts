@@ -177,3 +177,12 @@ test("the Chrome extension is a ZIP of the notifier package, offered to listed n
   assert.equal((await fetch(`${await start({ ...EXTERNAL, NOMOS_EXTENSION_ROOT: root })}/chrome-extension.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
   assert.equal((await fetch(`${await start({ NOMOS_EXTENSION_ROOT: path.join(root, "missing") })}/chrome-extension.zip`)).status, 404);
 });
+
+test("the Claude Code plugin is a ZIP of the /nomos mod and what it imports, offered like the extension", async () => {
+  const answer = await fetch(`${await start({})}/claude-plugin.zip`);
+  assert.equal(answer.status, 200);
+  assert.match(answer.headers.get("content-disposition") ?? "", /filename="nomos-claude-plugin\.zip"/);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  for (const name of [".claude-plugin/marketplace.json", "hooks/hooks.json", "packages/client/mod/register.ts", "packages/notifier/src/dispatch.ts", "packages/notifier/src/inbox.ts"]) assert.ok(bytes.includes(Buffer.from(name)), name);
+  assert.equal((await fetch(`${await start(EXTERNAL)}/claude-plugin.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
+});
