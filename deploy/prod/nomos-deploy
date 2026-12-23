@@ -4,6 +4,7 @@
 #   nomos-deploy deploy <registry image@sha256> <pipeline iid> <registry user> [release tag]     (registry password on stdin)
 #   nomos-deploy reset      (staging only: removes the server, its database and the deployment state)
 #   nomos-deploy rollback | test-taiga-up <number> | test-taiga-down
+# The tunnel comes up with every deploy and rollback; a trailing `--tunnel off` declares an installation without it (staging).
 set -euo pipefail
 # shellcheck source=/dev/null
 . "${NOMOS_DEPLOY_CONF:-/projects/nomos-private/server.conf}"
@@ -11,7 +12,11 @@ set -euo pipefail
 LIB=${LIB:-/usr/local/lib/nomos-deploy}
 die() { echo "$*" >&2; exit 2; }
 number() { [[ ${1:-} =~ ^[1-9][0-9]{0,11}$ ]] || die "not a number"; }
-target=(--root "$ROOT" --private "$PRIVATE" --bind "$BIND" --admin-allow-from "$ADMIN_ALLOW_FROM" --allowed-hosts "${ALLOWED_HOSTS:-}" --tunnel "${TUNNEL:-off}")
+target=(--root "$ROOT" --private "$PRIVATE" --bind "$BIND" --admin-allow-from "$ADMIN_ALLOW_FROM" --allowed-hosts "${ALLOWED_HOSTS:-}")
+if [[ $# -ge 3 && ${*: -2:1} == --tunnel && ${*: -1} == off ]]; then
+  target+=(--tunnel off)
+  set -- "${@:1:$#-2}"
+fi
 taiga() { docker compose -p nomos-taiga -f "$LIB/deploy/prod/compose.test-taiga.yaml" "$@"; }
 
 case ${1:-} in

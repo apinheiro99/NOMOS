@@ -47,11 +47,13 @@ if [ ! -f "$DATA/server.conf" ]; then
   if [ -f /etc/nomos-deploy.conf ]; then
     install -m 600 /etc/nomos-deploy.conf "$DATA/server.conf"
   else
-    printf '%s\n' "REGISTRY_IMAGE=$IMAGE" "ROOT=$DATA" "PRIVATE=$DATA" "BIND=$BIND" "ADMIN_ALLOW_FROM=$ADMIN" "ALLOWED_HOSTS=$HOSTS" TUNNEL=off >"$DATA/server.conf"
+    printf '%s\n' "REGISTRY_IMAGE=$IMAGE" "ROOT=$DATA" "PRIVATE=$DATA" "BIND=$BIND" "ADMIN_ALLOW_FROM=$ADMIN" "ALLOWED_HOSTS=$HOSTS" >"$DATA/server.conf"
     chmod 600 "$DATA/server.conf"
   fi
 fi
 rm -f /etc/nomos-deploy.conf
+# The tunnel is no longer a host setting.
+sed -i '/^TUNNEL=/d' "$DATA/server.conf"
 
 if [ ! -f "$DATA/.env" ]; then
   seed=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')

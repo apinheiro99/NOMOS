@@ -2,7 +2,8 @@
 // `install` sends deploy/prod and runs install-host.sh, which makes a new host ready. `deploy` sends only the image digest, the pipeline number
 // and, on stdin, the job token.
 //   node scripts/git-ci/remote-deploy.ts install --target staging|production
-//   node scripts/git-ci/remote-deploy.ts deploy|rollback --evidence <file> --target staging|production
+//   node scripts/git-ci/remote-deploy.ts deploy|rollback --evidence <file> --target staging|production [--tunnel off]
+// The tunnel is part of the installation; `--tunnel off` declares one without it (staging).
 //   node scripts/git-ci/remote-deploy.ts reset --target staging      (empties the staging database)
 //   node scripts/git-ci/remote-deploy.ts test-taiga-up --project <number> | test-taiga-down      (staging)
 import { spawnSync } from "node:child_process";
@@ -15,7 +16,7 @@ import { parseArgs } from "node:util";
 /** stdout is returned; stderr goes to the job log. */
 export type Run = (command: string, args: string[], stdin?: string) => { status: number; stdout: string };
 export type Request =
-  | { command: "deploy" | "rollback"; target: "staging" | "production"; evidence: string }
+  | { command: "deploy" | "rollback"; target: "staging" | "production"; evidence: string; tunnelOff?: boolean }
   | { command: "install"; target: "staging" | "production" }
   | { command: "reset"; target: "staging" }
   | { command: "test-taiga-up"; project: string }
@@ -65,6 +66,7 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
     if (env.RELEASE_TAG) args.push(env.RELEASE_TAG);
     stdin = need("CI_REGISTRY_PASSWORD");
   }
+  if ("tunnelOff" in request && request.tunnelOff) args.push("--tunnel", "off");
   if (request.command === "test-taiga-up") args.push(request.project);
   // Everything becomes part of a remote shell command.
   for (const arg of args) if (!/^[A-Za-z0-9._:/@-]+$/.test(arg)) throw new Error("a value for the target has unexpected characters: nothing was sent");
@@ -89,17 +91,17 @@ export function remoteDeploy(request: Request, env: NodeJS.ProcessEnv, run: Run 
 }
 
 export function parseRequest(argv: string[]): Request {
-  const { values, positionals: [command, ...extra] } = parseArgs({ args: argv, allowPositionals: true, options: { evidence: { type: "string" }, target: { type: "string" }, project: { type: "string" } } });
+  const { values, positionals: [command, ...extra] } = parseArgs({ args: argv, allowPositionals: true, options: { evidence: { type: "string" }, target: { type: "string" }, project: { type: "string" }, tunnel: { type: "string" } } });
   if (command === "test-taiga-down" && argv.length === 1) return { command };
   // The number becomes an id in Taiga.
   if (command === "test-taiga-up" && argv.length === 3 && /^[1-9]\d{0,8}$/.test(values.project ?? "")) return { command, project: values.project! };
-  const { target, evidence } = values;
+  const { target, evidence, tunnel } = values;
   if (command === "reset" && argv.length === 3 && target === "staging") return { command, target };
   if (command === "install" && argv.length === 3 && (target === "staging" || target === "production")) return { command, target };
-  if ((command !== "deploy" && command !== "rollback") || extra.length > 0 || values.project !== undefined || !evidence || (target !== "staging" && target !== "production")) {
-    throw new Error("usage: remote-deploy.ts install --target staging|production | deploy|rollback --target staging|production --evidence <file> | test-taiga-up --project <number> | test-taiga-down");
+  if ((command !== "deploy" && command !== "rollback") || extra.length > 0 || values.project !== undefined || !evidence || (tunnel !== undefined && tunnel !== "off") || (target !== "staging" && target !== "production")) {
+    throw new Error("usage: remote-deploy.ts install --target staging|production | deploy|rollback --target staging|production --evidence <file> [--tunnel off] | test-taiga-up --project <number> | test-taiga-down");
   }
-  return { command, target, evidence };
+  return { command, target, evidence, ...(tunnel ? { tunnelOff: true } : {}) };
 }
 
 if (import.meta.main) {
