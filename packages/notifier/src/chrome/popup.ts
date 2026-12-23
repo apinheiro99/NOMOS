@@ -1,4 +1,3 @@
-import { createInbox } from "../inbox.ts";
 import { isExtensionFolder, savedFolder, saveFolder } from "./selfupdate.ts";
 
 type Project = { id: string; name: string };
