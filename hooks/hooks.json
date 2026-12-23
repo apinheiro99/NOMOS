@@ -1,0 +1,1 @@
+{ "modules": ["../packages/client/mod/register.ts"] }
