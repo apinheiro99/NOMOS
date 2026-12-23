@@ -1709,7 +1709,7 @@ Tudo que for deletado continua recuperável no histórico até eventual decisão
 
 ## 18A. Workspace modular, Client/Runner e Git Capability
 
-O NOMOS adota um **modular monolith no server + runner local**, inspirado na separação já comprovada no REACH:
+O NOMOS adota um **modular monolith no server + runner local**:
 
 ```text
 packages/
@@ -1728,7 +1728,7 @@ packages/
 - `git`: capability coesa de Git — contratos tipados, validação mecânica/planner e executor seguro reutilizado pelo client; **não** armazena regras/configuração de projeto;
 - `shared`: somente contratos realmente transversais da plataforma; não é depósito genérico de lógica de domínio.
 
-Git **não** é um serviço separado no desenho alvo e não pertence ao Engine. A função antes exercida pelo GitGate vira uma capability modular:
+Git **não** é um serviço separado no desenho alvo e não pertence ao Engine. O Git é uma capability modular:
 
 ```text
 Transition / Effect
@@ -1787,7 +1787,7 @@ Templates Git (commit/branch/merge quando necessários) são oficiais, versionad
 
 ### KISS/YAGNI
 
-Não criar `packages/gitgate` como cópia do produto/serviço antigo. Criar `packages/git` como capability interna coesa é permitido e aprovado; ele não possui DB/configuração própria. Não criar serviço remoto adicional, protocolo de receipts próprio ou segunda camada de autenticação NOMOS↔GitGate sem driver real. Se no futuro houver necessidade operacional concreta de separar o executor Git, a fronteira tipada permite extração posterior.
+Não criar uma cópia de um serviço Git separado. Criar `packages/git` como capability interna coesa é permitido e aprovado; ele não possui DB/configuração própria. Não criar serviço remoto adicional, protocolo de receipts próprio ou segunda camada de autenticação sem driver real. Se no futuro houver necessidade operacional concreta de separar o executor Git, a fronteira tipada permite extração posterior.
 
 ---
 
@@ -1877,7 +1877,7 @@ Regras operacionais:
 13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
 14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Depois do cutover, o transporte apenas acorda; o agente drena a inbox, relê o contexto autoritativo e marca os ponteiros consumidos como lidos.
 
-O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
+O padrão é: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
 ---
 
