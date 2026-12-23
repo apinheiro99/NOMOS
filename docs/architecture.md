@@ -1357,6 +1357,8 @@ Plugin do Claude Code em `packages/client/mod`. `/nomos` lista os projetos do ag
 
 Pulsação: o mod e a extensão do Chrome consultam o NOMOS a cada 30 s com o próprio token de aviso. Abaixo do prompt o mod escreve `● Wake-up on: <projeto>` (verde) ou `off` (vermelho); a extensão põe o ponto da mesma cor no ícone e a mesma frase no popup, com os projetos que atende. Vermelho vale para servidor sem resposta e para token recusado.
 
+Atualização do mod: ao abrir o chat e a cada 10 min ele baixa `/claude-plugin.zip` com o token de aviso, compara com `~/.nomos-plugin`, grava o que mudou (primeiro ao lado, depois renomeia) e pede `/reload-plugins`. NOMOS fora ou download incompleto não mexe na cópia em uso. Nenhum modelo é chamado.
+
 - o timer roda dentro da sessão: esperar não chama o modelo; só o wake vira um prompt;
 - a ligação vive em memória e é do chat: cada chat é acordado apenas pelo seu projeto, sem registry de sessões nem socket;
 - as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;

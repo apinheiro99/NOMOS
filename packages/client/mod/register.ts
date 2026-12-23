@@ -5,8 +5,10 @@ import type { Register } from "claude-code";
 
 import { createDispatcher } from "../../notifier/src/dispatch.ts";
 import { createInbox, type Inbox } from "../../notifier/src/inbox.ts";
+import { createUpdater } from "./update.ts";
 
 const EVERY_MS = 30_000;
+const UPDATE_EVERY_MS = 10 * 60_000;
 
 export const register: Register = (on, options) => {
   let connected: { name: string; up: boolean; ping: () => Promise<unknown>; tick: () => Promise<unknown> } | undefined;
@@ -29,6 +31,36 @@ export const register: Register = (on, options) => {
       }
       if (up) await current.tick();
     });
+
+    // Keeps the installed folder equal to NOMOS, with the notification token. No model is called.
+    const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
+    const folder = `${home}/.nomos-plugin`;
+    const url = String(options.url || (await $.env.get("NOMOS_URL")) || "");
+    const token = String(options.token || (await $.env.get("NOMOS_NOTIFIER_TOKEN")) || "");
+    const update = createUpdater({
+      download: async () => {
+        const stream = $.http.stream(new URL("/claude-plugin.zip", url).href, { headers: { authorization: `Bearer ${token}` } }, { as: "bytes" });
+        let binary = "";
+        for await (const piece of stream) binary += atob(piece.base64!);
+        const response = await stream.result;
+        if (!response.ok) throw new Error(`download: ${response.status}`);
+        return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      },
+      read: async (path) => (await $.fs.read(`${folder}/${path}`, { as: "bytes" })).base64,
+      write: (path, base64) => $.fs.write(`${folder}/${path}`, { base64 }),
+      rename: (from, to) => $.fs.rename(`${folder}/${from}`, `${folder}/${to}`),
+    });
+    const checkVersion = async () => {
+      // Only a folder that install made: nothing else is ever written.
+      if (!url || !token || !(await $.fs.read(`${folder}/.claude-plugin/plugin.json`).then(() => true, () => false))) return;
+      // NOMOS down or a failed download: the copy in use stays, and the next round tries again.
+      if (!(await update().catch(() => false))) return;
+      const message = "NOMOS plugin updated. Run /reload-plugins, then /nomos <project>.";
+      $.ui.toast(message);
+      $.ui.log(message);
+    };
+    $.clock.every(UPDATE_EVERY_MS, () => void checkVersion());
+    void checkVersion();
     return next(e);
   });
 

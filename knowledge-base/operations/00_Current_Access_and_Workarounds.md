@@ -81,7 +81,7 @@ Until the Story #141 family of notification/wake gaps is implemented and indepen
 ## Claude Code: `/nomos`
 
 1. In the UI, open Notifications, press **Install in Claude Code** and choose the agent. Paste the command in a terminal (Linux or macOS). A new token replaces the agent's previous one.
-2. In a chat, `/nomos` lists the projects and `/nomos <project>` connects that chat. Use one chat per project; `/nomos off` disconnects. The line under the prompt reads `● Wake-up on: <project>` (green) or `off` (red: NOMOS does not answer or refuses the token), checked every 30 s. The Chrome extension shows the same on its icon and popup (version 1.1.0; download it again to get it).
+2. In a chat, `/nomos` lists the projects and `/nomos <project>` connects that chat. Use one chat per project; `/nomos off` disconnects. The line under the prompt reads `● Wake-up on: <project>` (green) or `off` (red: NOMOS does not answer or refuses the token), checked every 30 s. The Chrome extension shows the same on its icon and popup (version 1.1.0; download it again to get it). The mod updates itself: at chat start and every 10 minutes it compares `~/.nomos-plugin` with `/claude-plugin.zip` (same token), rewrites what changed and asks for `/reload-plugins`.
 3. The connection lives in the chat's memory: connect again in a new session.
 4. Do not run the local runner (`packages/client/dist/cli.js`) for the same chat, or it is woken twice.
 

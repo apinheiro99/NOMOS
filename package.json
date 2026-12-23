@@ -17,6 +17,7 @@
     ".claude-plugin/*.json",
     "hooks/hooks.json",
     "packages/client/mod/register.ts",
+    "packages/client/mod/update.ts",
     "packages/notifier/src/dispatch.ts",
     "packages/notifier/src/inbox.ts"
   ],
