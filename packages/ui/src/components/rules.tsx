@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEscape } from "./use-escape.ts";
+import { type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons.tsx";
 import { DeleteButton } from "./ui.tsx";
 
@@ -13,12 +14,7 @@ export const ToolButton = ({ kind, icon = kind ? iconOf(kind) : "state", soon = 
 
 /** A rule clicked with no Transition selected, waiting for one. Escape or × gives it up. */
 export function HeldBanner({ kind, name, onCancel }: { kind: RuleKind; name: string; onCancel: () => void }) {
-  const escape = useEffectEvent((e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); });
-  useEffect(() => {
-    const listen = (e: KeyboardEvent) => escape(e);
-    addEventListener("keydown", listen);
-    return () => removeEventListener("keydown", listen);
-  }, []);
+  useEscape(onCancel);
   return (
     <div className={`held ${kind}`} role="status">
       <Icon name={iconOf(kind)} />
