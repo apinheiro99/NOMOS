@@ -19,6 +19,8 @@ async function chat() {
     clock: { every: (ms: number, fn: () => void) => { timers.set(ms, fn); } },
     env: { get: async (name: string) => (name === "NOMOS_URL" ? "http://nomos.test" : "not-a-token") },
     ui: { invalidate: () => {}, resolve: () => ({ Box: "Box", Text: "Text" }), log: () => {} },
+    // No folder installed here, so the mod has nothing to update.
+    fs: { read: async () => { throw new Error("ENOENT"); } },
     prompt: { submit: async ({ text }: { text: string }) => void prompts.push(text) },
     http: {
       fetch: async (url: string) => {
