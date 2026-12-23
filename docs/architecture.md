@@ -1349,9 +1349,23 @@ O server decide **quem** deve ser acordado; cada cliente decide **qual endpoint 
 
 #### Claude Code
 
-O wake de Claude reutiliza somente o mecanismo comprovado no Bridge legado: descoberta exata da sessão conectada e entrega nativa por `SendMessage`.
+Há dois clientes para o mesmo contrato de inbox. **Use um por chat**: os dois juntos acordam a sessão em dobro.
 
-Esse código pertence ao **`client/runner` local**, não a `packages/notifier`: o notifier é browser-safe e sua arquitetura proíbe dependências Node como `child_process`.
+##### Mod `/nomos` (instalado pelo próprio NOMOS)
+
+Plugin do Claude Code em `packages/client/mod`. `/nomos` lista os projetos do agente, `/nomos <projeto>` liga **aquele chat** a um projeto e `/nomos off` desliga.
+
+- o timer roda dentro da sessão: esperar não chama o modelo; só o wake vira um prompt;
+- a ligação vive em memória e é do chat: cada chat é acordado apenas pelo seu projeto, sem registry de sessões nem socket;
+- as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;
+- distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, com as mesmas restrições de rede e método de `/chrome-extension.zip`; a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
+- o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
+
+##### Runner local
+
+O wake pelo runner reutiliza somente o mecanismo comprovado no Bridge legado: descoberta exata da sessão conectada e entrega nativa por `SendMessage`.
+
+Esse código pertence ao **runner local**, não a `packages/notifier`: o notifier é browser-safe e sua arquitetura proíbe dependências Node como `child_process`.
 
 Contrato do runner:
 

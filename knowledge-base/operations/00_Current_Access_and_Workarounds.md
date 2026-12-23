@@ -1,7 +1,7 @@
 ---
 title: NOMOS Current Capability and Access Status
-version: 1.1.0
-updated: 2026-12-21
+version: 1.2.0
+updated: 2026-12-23
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -43,6 +43,7 @@ A missing first-class NOMOS namespace in a ChatGPT session does not mean NOMOS i
 | Persistent notification pointers + read ACK | **Usable** | `nomos_get_notifications`, `nomos_read_notifications` |
 | Notifier token create/revoke | **Usable** | UI/API; token shown once |
 | Chrome and Claude wake clients | **Implemented; partial operational proof** | wake transport only; always re-read authoritative state |
+| Claude Code `/nomos` mod | **Implemented and tested; wake from production not yet observed** | one chat per project; installed from the UI, see below |
 | Taiga webhook reception/persistence | **Implemented and observed** | observational input, not workflow authority |
 | UI for projects/workflow/actors/audit/templates/connectors/config | **Usable** | browser UI backed by the same server contracts |
 
@@ -76,6 +77,13 @@ A wake is only a prompt to look. It is not an execution instruction and may repe
 5. mark consumed notification pointers read.
 
 Until the Story #141 family of notification/wake gaps is implemented and independently proven, treat the current wake transport as useful dogfood rather than production-complete orchestration.
+
+## Claude Code: `/nomos`
+
+1. In the UI, open Notifications, press **Install in Claude Code** and choose the agent. Paste the command in a terminal (Linux or macOS). A new token replaces the agent's previous one.
+2. In a chat, `/nomos` lists the projects and `/nomos <project>` connects that chat. Use one chat per project; `/nomos off` disconnects.
+3. The connection lives in the chat's memory: connect again in a new session.
+4. Do not run the local runner (`packages/client/dist/cli.js`) for the same chat, or it is woken twice.
 
 ## Failure handling
 
