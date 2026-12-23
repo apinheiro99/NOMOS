@@ -177,3 +177,33 @@ test("the Chrome extension is a ZIP of the notifier package, offered to listed n
   assert.equal((await fetch(`${await start({ ...EXTERNAL, NOMOS_EXTENSION_ROOT: root })}/chrome-extension.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
   assert.equal((await fetch(`${await start({ NOMOS_EXTENSION_ROOT: path.join(root, "missing") })}/chrome-extension.zip`)).status, 404);
 });
+
+/** The entries of a ZIP written without compression, as `zip` writes it. */
+function unzipStored(bytes: Buffer): [string, Buffer][] {
+  const entries: [string, Buffer][] = [];
+  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50; ) {
+    const size = bytes.readUInt32LE(at + 18), name = at + 30, data = name + bytes.readUInt16LE(at + 26) + bytes.readUInt16LE(at + 28);
+    entries.push([bytes.toString("utf8", name, name + bytes.readUInt16LE(at + 26)), bytes.subarray(data, data + size)]);
+    at = data + size;
+  }
+  return entries;
+}
+
+// The contract is with Claude Code, which reads the unpacked folder: names in the ZIP would not show a missing import.
+test("the downloaded Claude Code plugin unpacks into a marketplace whose mod loads with all it imports", async () => {
+  const answer = await fetch(`${await start({})}/claude-plugin.zip`);
+  assert.equal(answer.status, 200);
+  assert.match(answer.headers.get("content-disposition") ?? "", /filename="nomos-claude-plugin\.zip"/);
+  const folder = mkdtempSync(path.join(tmpdir(), "nomos-plugin-"));
+  after(() => rm(folder, { recursive: true, force: true }));
+  for (const [name, data] of unzipStored(Buffer.from(await answer.arrayBuffer()))) {
+    mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+    writeFileSync(path.join(folder, name), data);
+  }
+  const json = async (name: string) => JSON.parse(await readFile(path.join(folder, name), "utf8"));
+  const [plugin] = (await json(".claude-plugin/marketplace.json")).plugins;
+  assert.equal(plugin.name, (await json(".claude-plugin/plugin.json")).name);
+  const [module] = (await json("hooks/hooks.json")).modules;
+  assert.equal(typeof (await import(path.join(folder, "hooks", module))).register, "function");
+  assert.equal((await fetch(`${await start(EXTERNAL)}/claude-plugin.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
+});

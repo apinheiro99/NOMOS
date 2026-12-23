@@ -1,0 +1,8 @@
+{
+  "name": "nomos",
+  "description": "Connect a Claude Code chat to one NOMOS project and wake it when work is waiting (/nomos)",
+  "userConfig": {
+    "url": { "type": "string", "title": "NOMOS URL", "description": "Base address of your NOMOS server", "required": false },
+    "token": { "type": "string", "title": "Notification token", "description": "The agent's NOMOS notification credential (it only lists pointers)", "sensitive": true, "required": false }
+  }
+}

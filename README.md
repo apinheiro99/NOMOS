@@ -489,3 +489,15 @@ The name reflects the product goal: govern execution of a methodology without bi
 ## License
 
 A final project license has not yet been selected. Until a license is added, all rights are reserved.
+
+## Claude Code: `/nomos`
+
+Wakes a chat when NOMOS has work for the agent. In NOMOS, open Notifications, press **Install in Claude Code** and paste the command in a terminal: it downloads the plugin from your own NOMOS, installs it for your user (valid in every folder) and configures address and token. Running it again updates. From this repository instead:
+
+```bash
+claude plugin marketplace add <git URL of this repository>
+claude plugin install nomos@nomos --config url=<NOMOS URL> --config token=<notification token>
+```
+
+In a chat: `/nomos` lists the projects, `/nomos <project>` connects this chat to one, `/nomos off` disconnects.
+The chat polls without calling the model; only a wake starts a turn. Use one chat per project: two chats on the same project are both woken.
