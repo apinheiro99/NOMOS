@@ -80,6 +80,8 @@ function Tokens() {
   const [shown, setShown] = useState<{ agent: string; token: string }>();
   const [installing, setInstalling] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: keys.agents });
+  // The mod is Claude Code's: only agents woken with Claude's message can install it.
+  const claudes = (agents.data ?? []).filter((a) => (a.wakeKind ?? "claude") === "claude");
   const create = useMutation({ mutationFn: (agent: AgentToken) => api.agents.createNotifier(agent.id).then((c) => ({ agent: agent.name, token: c.token })), onSuccess: (made) => { setShown(made); void refresh(); } });
   const revoke = useMutation({ mutationFn: (agent: AgentToken) => api.agents.revokeNotifier(agent.id), onSuccess: () => { setShown(undefined); void refresh(); } });
   return (
@@ -112,7 +114,7 @@ function Tokens() {
       {installing && (
         <Dialog title="Install in Claude Code" onClose={() => setInstalling(false)}>
           <div className="body">
-            {shown ? (
+            {shown && claudes.some((a) => a.name === shown.agent) ? (
               <>
                 <p>Paste this once in a terminal of the machine (Linux or macOS). It carries the token of {shown.agent}. Then, in any chat: <code>/nomos project</code>.</p>
                 <CopyField label="Install command" value={installCommand(location.origin, shown.token)} />
@@ -120,7 +122,7 @@ function Tokens() {
             ) : (
               <>
                 <p>Choose the agent. A new token replaces its previous one, so clients using the old one stop.</p>
-                <p className="row">{(agents.data ?? []).map((a) => <Button key={a.id} weight="secondary" disabled={create.isPending} onClick={() => create.mutate(a)}>Command for {a.name}</Button>)}</p>
+                <p className="row">{claudes.map((a) => <Button key={a.id} weight="secondary" disabled={create.isPending} onClick={() => create.mutate(a)}>Command for {a.name}</Button>)}</p>
               </>
             )}
             {create.isError && <p role="alert">{messageOf(create.error)}</p>}
