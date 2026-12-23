@@ -1,4 +1,4 @@
-// The mod keeps the folder it was installed from equal to what NOMOS serves. Pure: the engine's HTTP and files are passed in.
+// A wake client keeps the folder it was installed from equal to what NOMOS serves. Pure: HTTP and files are passed in.
 
 export type InstallFolder = {
   /** The ZIP of /claude-plugin.zip, as bytes. */

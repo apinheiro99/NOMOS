@@ -1,4 +1,5 @@
 import { createInbox } from "../inbox.ts";
+import { isExtensionFolder, savedFolder, saveFolder } from "./selfupdate.ts";
 
 type Project = { id: string; name: string };
 type Stored = { baseUrl?: string; token?: string; enabled?: boolean; projects?: Project[]; routes?: [string, { tabId: number }][]; status?: string; up?: boolean };
@@ -9,12 +10,23 @@ const read = () => chrome.storage["local"].get(["baseUrl", "token", "enabled", "
 const send = (message: unknown) => chrome.runtime.sendMessage(message);
 const text = (value: string) => { const el = document.createElement("span"); el.textContent = value; return el; };
 
+async function showUpdates() {
+  const root = await savedFolder();
+  const granted = !!root && (await root.queryPermission({ mode: "readwrite" })) === "granted";
+  $("updatesText").textContent = granted ? `Updates itself · ${root.name}` : "Updates are manual.";
+  $("updates").className = granted ? "on" : "";
+  $("pick").textContent = granted ? "Change" : "Choose extension folder";
+  $("pick").className = granted ? "link" : "button primary";
+}
+
 async function show() {
   const { baseUrl, token, enabled, projects = [], routes = [], status, up } = await read();
   const linked = !!baseUrl && !!token && projects.length > 0;
   const on = enabled === true && linked;
   $("conn").hidden = linked;
   $("linked").hidden = !linked;
+  $("updates").hidden = !linked;
+  await showUpdates();
   $("tabsec").hidden = !linked;
   $("hint").hidden = linked;
   const names = projects.map((p) => p.name).join(", ");
@@ -87,4 +99,13 @@ $("enabled").addEventListener("click", () => void (async () => {
 })());
 $("register").addEventListener("click", () => void send({ type: "register", projectId: $("project").value }).then(async (answer) => { $("status").textContent = String(answer); await show(); }));
 chrome.storage["local"].onChanged.addListener((changes) => { if (changes.up) void show(); });
+// The folder dialog closes a popup, so it is opened from this same page in a tab.
+$("pick").addEventListener("click", () => void (async () => {
+  if (!(await chrome.tabs.getCurrent())) return void chrome.tabs.create({ url: chrome.runtime.getURL("popup.html") });
+  const root = await showDirectoryPicker({ mode: "readwrite" });
+  if (!(await isExtensionFolder(root))) return void ($("updatesText").textContent = "That is not the folder of this extension.");
+  await saveFolder(root);
+  await showUpdates();
+})().catch(() => {}));
+
 void show();

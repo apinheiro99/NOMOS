@@ -5,7 +5,7 @@ import type { Register } from "claude-code";
 
 import { createDispatcher } from "../../notifier/src/dispatch.ts";
 import { createInbox, type Inbox } from "../../notifier/src/inbox.ts";
-import { createUpdater } from "./update.ts";
+import { createUpdater } from "../../notifier/src/update.ts";
 
 const EVERY_MS = 30_000;
 const UPDATE_EVERY_MS = 10 * 60_000;

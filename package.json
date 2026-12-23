@@ -17,9 +17,9 @@
     ".claude-plugin/*.json",
     "hooks/hooks.json",
     "packages/client/mod/register.ts",
-    "packages/client/mod/update.ts",
     "packages/notifier/src/dispatch.ts",
-    "packages/notifier/src/inbox.ts"
+    "packages/notifier/src/inbox.ts",
+    "packages/notifier/src/update.ts"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

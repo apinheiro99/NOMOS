@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { zip } from "../../server/src/extension-zip.ts";
-import { createUpdater, unzip } from "../mod/update.ts";
+import { updateFrom } from "../src/chrome/selfupdate.ts";
+import { createUpdater, unzip } from "../src/update.ts";
 
 const served = (files: Record<string, string>) => new Uint8Array(zip(Object.entries(files).map(([n, v]) => [n, Buffer.from(v)])));
 const b64 = (text: string) => Buffer.from(text).toString("base64");
@@ -61,4 +62,32 @@ test("NOMOS down or a failed write leaves the running files as they were", async
   server.full = false;
   assert.equal(await check(), true);
   assert.equal(disk.get("b.ts"), b64("TWO"));
+});
+
+test("the extension folder changes only when every file was written", async () => {
+  const disk = new Map([["manifest.json", "old"]]);
+  let full = true;
+  const folder = (prefix: string): unknown => ({
+    getDirectoryHandle: async (name: string) => folder(`${prefix}${name}/`),
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      const path = prefix + name;
+      if (!options?.create && !disk.has(path)) throw new Error("NotFoundError");
+      return {
+        getFile: async () => new Blob([disk.get(path)!]),
+        createWritable: async () => {
+          if (full && path === "dist/a.js") throw new Error("QuotaExceededError");
+          let next = "";
+          return { write: async (data: Uint8Array) => { next = Buffer.from(data).toString(); }, close: async () => { disk.set(path, next); } };
+        },
+      };
+    },
+  });
+  const fetcher = (async () => new Response(served({ "manifest.json": "new", "dist/a.js": "code" }))) as typeof fetch;
+  const run = () => updateFrom("https://nomos.test", folder("") as FileSystemDirectoryHandle, fetcher);
+  await assert.rejects(run());
+  assert.equal(disk.get("manifest.json"), "old");
+  full = false;
+  assert.equal(await run(), true);
+  assert.deepEqual([...disk], [["manifest.json", "new"], ["dist/a.js", "code"]]);
+  assert.equal(await run(), false);
 });

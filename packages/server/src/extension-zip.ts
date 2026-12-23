@@ -33,6 +33,6 @@ export function extensionFiles(root: string): [string, Buffer][] {
 
 /** The Claude Code plugin of /nomos, taken from the repository or release at `root`: a local marketplace once unpacked. */
 export function claudePluginFiles(root: string): [string, Buffer][] {
-  return [".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "hooks/hooks.json", "packages/client/mod/register.ts", "packages/client/mod/update.ts", "packages/notifier/src/dispatch.ts", "packages/notifier/src/inbox.ts"]
+  return [".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "hooks/hooks.json", "packages/client/mod/register.ts", "packages/notifier/src/dispatch.ts", "packages/notifier/src/inbox.ts", "packages/notifier/src/update.ts"]
     .map((f) => [f, readFileSync(path.join(root, f))]);
 }
