@@ -51,6 +51,23 @@ const selfUpdate = () => serial(async () => {
   if (await updateFrom(baseUrl, root).catch(() => false)) chrome.runtime.reload();
 });
 
+// Asked by the popup, or by Chrome's permission when its prompt closed the popup. What went wrong waits there for it.
+const connect = () => serial(async () => {
+  const { baseUrl, token } = (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
+  let connectError = "";
+  try {
+    const projects = await createInbox({ baseUrl: baseUrl!, token: token! }).projects();
+    if (projects.length === 0) connectError = "This agent is not an actor in any project.";
+    else await chrome.storage["local"].set({ projects, enabled: true });
+  } catch (error) {
+    connectError = /401/.test((error as Error).message) ? "NOMOS does not recognise this token. Generate one in Notifications." : `NOMOS did not answer: ${(error as Error).message}`;
+  }
+  await chrome.storage["local"].set({ pending: false, connectError });
+  return connectError;
+});
+
+chrome.permissions.onAdded.addListener(() => void chrome.storage["local"].get(["pending"]).then(async ({ pending }) => { if (pending) { await connect(); await tick(); } }));
+
 const changeRoutes = (change: (routes: ReturnType<typeof createTabRoutes>) => void) => serial(async () => {
   const before = (await load()).routes ?? [];
   const routes = createTabRoutes(before);
@@ -79,6 +96,10 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (type === "unregister" && projectId) {
     void changeRoutes((routes) => { routes.stopped(projectId); })
       .then(() => reply("stopped"), (e: Error) => reply(e.message));
+    return true;
+  }
+  if (type === "connect") {
+    void connect().then(async (failed) => { await tick(); reply(failed); }).catch((e: Error) => reply(e.message));
     return true;
   }
   if (type === "apply") {

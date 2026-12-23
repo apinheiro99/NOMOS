@@ -1359,7 +1359,7 @@ Pulsação: o mod e a extensão do Chrome consultam o NOMOS a cada 30 s com o pr
 
 Atualização do mod: ao abrir o chat e a cada 10 min ele baixa `/claude-plugin.zip` com o token de aviso, compara com `~/.nomos-plugin`, grava o que mudou (primeiro ao lado, depois renomeia) e pede `/reload-plugins`. NOMOS fora ou download incompleto não mexe na cópia em uso. Nenhum modelo é chamado.
 
-Atualização da extensão: a pessoa escolhe uma vez, no popup, a pasta de onde o Chrome a carregou. A cada 10 min ela compara com `/chrome-extension.zip` (rede de administração), grava o que mudou e se recarrega. Usa o mesmo atualizador do mod (`packages/notifier/src/update.ts`).
+Atualização da extensão: a pessoa escolhe uma vez, numa janelinha aberta pelo popup, a pasta de onde o Chrome a carregou. A cada 10 min ela compara com `/chrome-extension.zip` (rede de administração), grava o que mudou e se recarrega. Usa o mesmo atualizador do mod (`packages/notifier/src/update.ts`).
 
 - o timer roda dentro da sessão: esperar não chama o modelo; só o wake vira um prompt;
 - a ligação vive em memória e é do chat: cada chat é acordado apenas pelo seu projeto, sem registry de sessões nem socket;
