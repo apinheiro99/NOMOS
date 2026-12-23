@@ -184,9 +184,9 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await transition(page, "To Do", "In Progress").focus();
   await page.keyboard.press("Enter");
   await (await rule(page, "Require", "Template")).click();
-  await expect(inspector(page).getByText("Choose a template")).toBeVisible();
+  await expect(inspector(page).getByText("Choose a template", { exact: true })).toBeVisible();
   await inspector(page).getByRole("combobox", { name: "Template" }).selectOption({ label: "Blueprint" });
-  await expect(inspector(page).getByText("Choose a template")).toHaveCount(0);
+  await expect(inspector(page).getByText("Choose a template", { exact: true })).toHaveCount(0);
 });
 
 test("each transition keeps the template and the version chosen for it", async ({ page }) => {
