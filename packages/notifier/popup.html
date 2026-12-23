@@ -15,7 +15,7 @@ input,select{width:100%;min-height:36px;padding:6px 10px;background:var(--c-bg);
 hr{border:0;border-top:1px solid var(--c-border);width:100%;margin:0}
 .tab{display:grid;gap:2px;padding:12px;background:var(--c-bg);border:1px solid var(--c-border);border-radius:var(--radius-s)}
 .item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--c-border)}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--c-ok)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--c-ok)}.dot.down{background:var(--c-bad)}
 .link{background:none;border:0;color:var(--c-accent);cursor:pointer;padding:0;font-size:13px;text-decoration:underline}
 [hidden]{display:none!important}
 </style>
@@ -24,7 +24,7 @@ hr{border:0;border-top:1px solid var(--c-border);width:100%;margin:0}
 <section id="conn"><div class="field"><span>NOMOS address</span><input id="baseUrl"></div>
 <div class="field" style="margin-top:12px"><span>Notifier token</span><input id="token" type="password" placeholder="Paste the token from NOMOS › Notifications"></div>
 <div style="display:flex;gap:8px;align-items:center;margin-top:12px"><button class="button primary" id="connect">Connect</button><span id="message" role="status"></span></div></section>
-<section id="linked" hidden><div class="head"><span><span class="dot"></span>Connected to NOMOS · <span id="count"></span> projects</span><button class="link" id="disconnect">Disconnect</button></div></section>
+<section id="linked" hidden><div class="head"><span><span class="dot" id="linkdot"></span><span id="linkline"></span></span><button class="link" id="disconnect">Disconnect</button></div></section>
 <hr>
 <section id="tabsec" hidden><div class="tab"><span class="muted">This tab</span><strong id="tabname"></strong></div>
 <div class="field" style="margin-top:12px"><span>Project</span><select id="project"></select></div>
