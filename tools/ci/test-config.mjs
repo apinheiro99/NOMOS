@@ -59,7 +59,8 @@ export default {
       batch: playwright,
       setup: ["npm run build"],
       artifacts: ["packages/ui/test-results/", "packages/ui/playwright-report/"],
-      job: { image: "mcr.microsoft.com/playwright:v1.66.0-noble" },
+      // database.spec.ts needs the same PostgreSQL service as the database tests.
+      job: { image: "mcr.microsoft.com/playwright:v1.66.0-noble", ...node.job },
     },
   },
 };
