@@ -12,11 +12,13 @@ async function chat() {
   const polled: string[] = [];
   let tick = () => {};
   const server = { status: 200 };
+  // The engine's JSX factory, so the line can be read back as a plain tree.
+  Object.assign(globalThis, { h: (type: string, props: object, ...children: unknown[]) => ({ type, props, children }) });
   const $ = {
     command: { register: async () => {} },
     clock: { every: (_: number, fn: () => void) => { tick = fn; } },
     env: { get: async (name: string) => (name === "NOMOS_URL" ? "http://nomos.test" : "not-a-token") },
-    ui: { status: () => {}, log: () => {} },
+    ui: { invalidate: () => {}, resolve: () => ({ Box: "Box", Text: "Text" }), log: () => {} },
     prompt: { submit: async ({ text }: { text: string }) => void prompts.push(text) },
     http: {
       fetch: async (url: string) => {
@@ -39,6 +41,7 @@ async function chat() {
     prompts, polled, server,
     async nomos(args: string) { const out = await hooks.get("command.run")!($, { args }) as { text: string }; await settle(); return out.text; },
     async timer() { tick(); await settle(); },
+    async line() { return JSON.stringify(await hooks.get("ui.render")!($, {}, async () => null)); },
   };
 }
 
@@ -102,4 +105,19 @@ test("connecting a chat to another project leaves the first one", async () => {
   c.polled.length = 0;
   await c.timer();
   assert.deepEqual(c.polled, ["p-two"]);
+});
+
+test("the line under the prompt says on, off while NOMOS is unreachable, and goes with /nomos off", async () => {
+  const c = await chat();
+  assert.equal(await c.line(), "null");
+  await c.nomos("one");
+  assert.match(await c.line(), /Wake-up on: ONE/);
+  c.server.status = 0;
+  await c.timer();
+  assert.match(await c.line(), /Wake-up off: ONE/);
+  c.server.status = 200;
+  await c.timer();
+  assert.match(await c.line(), /Wake-up on: ONE/);
+  await c.nomos("off");
+  assert.equal(await c.line(), "null");
 });

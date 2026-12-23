@@ -9,7 +9,7 @@ import { createInbox, type Inbox } from "../../notifier/src/inbox.ts";
 const EVERY_MS = 30_000;
 
 export const register: Register = (on, options) => {
-  let connected: { name: string; tick: () => Promise<unknown> } | undefined;
+  let connected: { name: string; up: boolean; ping: () => Promise<unknown>; tick: () => Promise<unknown> } | undefined;
 
   on("session.start", async ($, e, next) => {
     await $.command.register({
@@ -17,15 +17,34 @@ export const register: Register = (on, options) => {
       description: "Connect this chat to a NOMOS project",
       argumentHint: "[project | off]",
     });
-    $.clock.every(EVERY_MS, () => void connected?.tick());
+    // Heartbeat: the same token read the delivery uses, so "on" means a wake can reach this chat.
+    $.clock.every(EVERY_MS, async () => {
+      const current = connected;
+      if (!current) return;
+      const up = await current.ping().then(() => true, () => false);
+      if (current !== connected) return;
+      if (up !== current.up) {
+        current.up = up;
+        $.ui.invalidate("ui.render");
+      }
+      if (up) await current.tick();
+    });
     return next(e);
+  });
+
+  // Below the prompt, beside whatever already draws there.
+  on("ui.render", { component: "StatusLine" }, async ($, e, next) => {
+    if (!connected) return next(e);
+    const { Box, Text } = $.ui.resolve(e);
+    const line = h(Text, { color: connected.up ? "#00B85C" : "#DC3545", bold: true }, `● Wake-up ${connected.up ? "on" : "off"}: ${connected.name}`);
+    return h(Box, { flexDirection: "column" }, await next(e), line);
   });
 
   on("command.run", { command: "nomos" }, async ($, e) => {
     const wanted = (e.args ?? "").trim();
     if (wanted.toLowerCase() === "off") {
       connected = undefined;
-      $.ui.status(undefined);
+      $.ui.invalidate("ui.render");
       return { text: "disconnected." };
     }
     const url = String(options.url || (await $.env.get("NOMOS_URL")) || "");
@@ -58,8 +77,8 @@ export const register: Register = (on, options) => {
       send: async (_, text) => void (await $.prompt.submit({ text })),
       log: (line) => $.ui.log(line),
     });
-    connected = { name: project.name, tick: dispatcher.tick };
-    $.ui.status(project.name);
+    connected = { name: project.name, up: true, ping: () => inbox.projects(), tick: dispatcher.tick };
+    $.ui.invalidate("ui.render");
     void connected.tick();
     return { text: `this chat is connected to ${project.name}.` };
   });

@@ -1,23 +1,26 @@
 import { createInbox } from "../inbox.ts";
 
 type Project = { id: string; name: string };
-type Stored = { baseUrl?: string; token?: string; enabled?: boolean; projects?: Project[]; routes?: [string, { tabId: number }][]; status?: string };
+type Stored = { baseUrl?: string; token?: string; enabled?: boolean; projects?: Project[]; routes?: [string, { tabId: number }][]; status?: string; up?: boolean };
 
 const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
 const say = (text: string, bad = false) => { $("message").textContent = text; $("message").className = bad ? "bad" : ""; };
-const read = () => chrome.storage["local"].get(["baseUrl", "token", "enabled", "projects", "routes", "status"]) as Promise<Stored>;
+const read = () => chrome.storage["local"].get(["baseUrl", "token", "enabled", "projects", "routes", "status", "up"]) as Promise<Stored>;
 const send = (message: unknown) => chrome.runtime.sendMessage(message);
 const text = (value: string) => { const el = document.createElement("span"); el.textContent = value; return el; };
 
 async function show() {
-  const { baseUrl, token, enabled, projects = [], routes = [], status } = await read();
+  const { baseUrl, token, enabled, projects = [], routes = [], status, up } = await read();
   const linked = !!baseUrl && !!token && projects.length > 0;
   const on = enabled === true && linked;
   $("conn").hidden = linked;
   $("linked").hidden = !linked;
   $("tabsec").hidden = !linked;
   $("hint").hidden = linked;
-  $("count").textContent = String(projects.length);
+  const names = projects.map((p) => p.name).join(", ");
+  $("linkline").textContent = on ? `Wake-up ${up ? "on" : "off"}: ${names}` : `Connected to NOMOS · ${projects.length} projects`;
+  $("linkline").className = on && !up ? "bad" : "";
+  $("linkdot").className = on && !up ? "dot down" : "dot";
   $("enabled").disabled = !linked;
   $("enabled").setAttribute("aria-checked", String(on));
   $("stateTxt").textContent = on ? "On" : "Off";
@@ -83,4 +86,5 @@ $("enabled").addEventListener("click", () => void (async () => {
   await show();
 })());
 $("register").addEventListener("click", () => void send({ type: "register", projectId: $("project").value }).then(async (answer) => { $("status").textContent = String(answer); await show(); }));
+chrome.storage["local"].onChanged.addListener((changes) => { if (changes.up) void show(); });
 void show();

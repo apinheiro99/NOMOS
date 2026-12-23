@@ -24,11 +24,16 @@ const tick = () => serial(async () => {
   const { enabled, routes } = await load();
   for (const [, route] of routes ?? []) await mark(route.tabId, enabled === true); // again after a page reload
   const { baseUrl, token } = (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
-  void chrome.action.setIcon({ imageData: iconImages(enabled === true && !!baseUrl && !!token) }).catch(() => {});
-  if (!baseUrl || !token) return save({ status: "not configured" });
+  const inbox = baseUrl && token ? createInbox({ baseUrl, token }) : undefined;
+  const on = enabled === true && !!inbox;
+  // Heartbeat: the same token read the delivery uses, so green means a wake can reach the tab.
+  const up = on && (await inbox!.projects().then(() => true, () => false));
+  await save({ up });
+  void chrome.action.setIcon({ imageData: iconImages(on, up) }).catch(() => {});
+  if (!inbox) return save({ status: "not configured" });
   await poll({
     load, save,
-    inbox: createInbox({ baseUrl, token }),
+    inbox,
     tab: (tabId) => chrome.tabs.get(tabId),
     run: async (tabId, text) => {
       const [injected] = await chrome.scripting.executeScript({ target: { tabId }, func: sendTrigger, args: [text] });
