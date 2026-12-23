@@ -80,8 +80,8 @@ function Tokens() {
   const [shown, setShown] = useState<{ agent: string; token: string }>();
   const [installing, setInstalling] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: keys.agents });
-  // The mod is Claude Code's: only agents woken with Claude's message can install it.
-  const claudes = (agents.data ?? []).filter((a) => (a.wakeKind ?? "claude") === "claude");
+  // The mod is Claude Code's: an agent woken as GPT cannot install it. Agents made before the wake kind existed are all stored as claude, so a GPT name leaves too.
+  const claudes = (agents.data ?? []).filter((a) => (a.wakeKind ?? "claude") === "claude" && !/gpt/i.test(a.name));
   const create = useMutation({ mutationFn: (agent: AgentToken) => api.agents.createNotifier(agent.id).then((c) => ({ agent: agent.name, token: c.token })), onSuccess: (made) => { setShown(made); void refresh(); } });
   const revoke = useMutation({ mutationFn: (agent: AgentToken) => api.agents.revokeNotifier(agent.id), onSuccess: () => { setShown(undefined); void refresh(); } });
   return (
