@@ -160,7 +160,7 @@ workflow:
   resource_group: nomos-staging
   script:
     - node scripts/git-ci/remote-deploy.ts install --target staging
-    - node scripts/git-ci/remote-deploy.ts deploy --target staging --evidence deploy-evidence/staging.json
+    - node scripts/git-ci/remote-deploy.ts deploy --target staging --evidence deploy-evidence/staging.json --tunnel off
   artifacts:
     when: always
     expire_in: 7 days

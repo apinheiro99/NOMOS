@@ -1592,6 +1592,7 @@ A localização física final é decisão de deploy posterior.
 
 Credenciais de produto são administradas pela UI sempre que o NOMOS pode possuí-las com segurança; configuração operacional de arquivo tem **um único dono físico**: `nomos-private/.env`.
 
+- túnel MCP: como no REACH, produção sempre sobe `nomos`, `nomos-postgres` e `nomos-tunnel`. O host guarda `<dados>/bin/tunnel-client` e `<dados>/tunnel/` (`tunnel-client.yaml` e as credenciais), colocados uma vez; o deploy só passa com o túnel pronto. Só o staging declara `--tunnel off`, na esteira;
 - token MCP de um agente: criado em Config e mostrado uma vez; o banco guarda só o hash. Quando um cliente externo precisa reusar o valor em runtime (GPT/Claude/tunnel), a única cópia file-backed permitida fica em `nomos-private/.env`;
 - a identidade é presa ao caminho, nunca escolhida por quem chama: cada entrada local usa um só token, e o túnel de um agente impõe o `Authorization` dele, ignorando o que o chamador enviar. Isso cobre o engano e a troca pelo caminho normal; quem administra o host (root ou equivalente) lê as credenciais e é infraestrutura confiável, não há isolamento contra ele;
 - senha que o NOMOS usa para entrar em outro sistema (Taiga): fica cifrada no banco com `NOMOS_SECRET_KEY`; não volta para `.env`;
