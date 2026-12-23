@@ -207,3 +207,15 @@ test("the downloaded Claude Code plugin unpacks into a marketplace whose mod loa
   assert.equal(typeof (await import(path.join(folder, "hooks", module))).register, "function");
   assert.equal((await fetch(`${await start(EXTERNAL)}/claude-plugin.zip`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status, 403);
 });
+
+test("a machine outside the admin networks downloads the plugin with a notifier token, and only the plugin", async () => {
+  const use = { agents: { notifierHolder: async (sent: string) => (sent === "known" ? { name: "claude" } : undefined) } };
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0", NOMOS_UI_ROOT: uiRoot, ...EXTERNAL }), () => createNomosServer(), undefined, use as never);
+  after(() => http.close());
+  const get = (file: string, token?: string) => fetch(`http://127.0.0.1:${(http.address() as { port: number }).port}/${file}`, token ? { headers: { authorization: `Bearer ${token}` } } : {});
+  assert.equal((await get("claude-plugin.zip", "known")).status, 200);
+  assert.equal((await get("claude-plugin.zip", "unknown")).status, 401);
+  assert.equal((await get("claude-plugin.zip")).status, 403);
+  assert.equal((await get("chrome-extension.zip", "known")).status, 403);
+  assert.equal((await get("", "known")).status, 403);
+});

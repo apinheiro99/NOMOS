@@ -71,7 +71,7 @@ function Messages({ saved }: { saved: NotificationSettings }) {
 
 /** One line that downloads the plugin from this NOMOS and installs it for the user, already configured. Running it again updates. */
 const installCommand = (origin: string, token: string) =>
-  `curl -fsS ${origin}/claude-plugin.zip -o ~/.nomos-plugin.zip && unzip -qo ~/.nomos-plugin.zip -d ~/.nomos-plugin && claude plugin marketplace add ~/.nomos-plugin && claude plugin install nomos@nomos --config url=${origin} --config token=${token}`;
+  `curl -fsS -H "authorization: Bearer ${token}" ${origin}/claude-plugin.zip -o ~/.nomos-plugin.zip && unzip -qo ~/.nomos-plugin.zip -d ~/.nomos-plugin && claude plugin marketplace add ~/.nomos-plugin && claude plugin install nomos@nomos --config url=${origin} --config token=${token}`;
 
 function Tokens() {
   const api = useApi();
