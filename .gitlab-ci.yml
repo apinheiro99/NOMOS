@@ -1,5 +1,5 @@
 # CI contract (the standard of the CI/CD documentation): a work branch only validates; the default branch receives merge commits, reuses the
-# validation of an identical tree, builds once and delivers. Every job runs on the central runner (tag nomos); no host has a runner.
+# validation of an identical tree, builds once and delivers. A push to the protected branch staging delivers up to the staging E2E only. Every job runs on the central runner (tag nomos); no host has a runner.
 # Delivery: build the image once -> staging -> gate -> E2E -> release tag -> GitHub -> production, always the same digest.
 # README, "Delivery pipeline", lists the variables. Publication is off until PUBLISH_GITHUB is "true"; production jobs exist
 # only once PROD_HOST is set.
@@ -40,7 +40,10 @@ workflow:
   before_script: []
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == "staging"'
   script:
+    # staging reuses the validation that this same commit already passed on its own branch.
+    - if [ "$CI_COMMIT_BRANCH" = staging ]; then tools/ci/reuse-pushed.sh || echo "REUSE_VALIDATION=false" > ci-reuse.env; exit 0; fi
     - tools/ci/reuse-validation.sh || echo "REUSE_VALIDATION=false" > ci-reuse.env
   artifacts:
     reports:
@@ -127,6 +130,7 @@ workflow:
     npm_config_cache: $CI_PROJECT_DIR/.npm
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == "staging"'
   script:
     # The docker client of the distribution talks to the daemon of the service.
     - apt-get update -qq && apt-get install -qq -y --no-install-recommends docker.io >/dev/null
@@ -148,6 +152,7 @@ workflow:
   interruptible: false
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == "staging"'
 
 "Deploy Staging":
   extends: .delivery
@@ -166,6 +171,25 @@ workflow:
     expire_in: 7 days
     paths:
       - deploy-evidence/
+
+# Discards what a branch left in the staging database: run it, then retry "Deploy Staging".
+"Reset Staging":
+  extends: .delivery
+  stage: deploy_staging
+  needs: []
+  environment:
+    name: staging
+  resource_group: nomos-staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_BRANCH == "staging"'
+      when: manual
+      allow_failure: true
+  script:
+    - node scripts/git-ci/remote-deploy.ts install --target staging
+    - node scripts/git-ci/remote-deploy.ts reset --target staging
 
 # Gate (the exact build is up) and end-to-end against it, with a disposable Taiga beside it.
 "E2E Staging":
@@ -202,6 +226,8 @@ workflow:
   extends: .delivery
   stage: release
   needs: ["E2E Staging"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   variables:
     GIT_DEPTH: "0"
   script:

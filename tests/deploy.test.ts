@@ -277,3 +277,10 @@ test("staging gate: passes the exact release and names what is wrong otherwise",
   assert.deepEqual(await failures(await serve({ ...good, database: "down" }, 503)), ["ready", "database"]);
   assert.deepEqual(await failures(await serve(good, 200, 200)), ["mcp refuses a caller without a token"]);
 });
+
+test("remote deploy: only staging can be reset", () => {
+  assert.throws(() => parseRequest(["reset", "--target", "production"]), /usage/);
+  const r = sshRecorder(0, "");
+  assert.equal(remoteDeploy(parseRequest(["reset", "--target", "staging"]), sshEnv, r.run), 0);
+  assert.match(r.all[0].args.at(-1)!, /nomos-deploy reset$/);
+});

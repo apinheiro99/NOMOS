@@ -1705,6 +1705,14 @@ Quando um helper passa a ser parte permanente do produto ou do fluxo governado, 
 
 ---
 
+### Branch `staging`: testar no servidor sem produção
+
+- `staging` é protegida, com *force push* liberado. Push nela roda a esteira até o E2E do staging; nunca gera release tag, publicação no GitHub, deploy de produção nem rollback. Nas demais branches o push só valida.
+- Usar: `git push --force origin <branch>:staging` (a branch precisa partir da `main` atualizada). Se aquele commit já passou nos testes, eles não repetem.
+- Correção feita direto na `staging` volta por MR para a branch de origem, sem "delete source branch", antes de sobrescrever a `staging` de novo.
+- A `staging` usa as mesmas chaves da `main`: quem integra revisa antes qualquer mudança em `.gitlab-ci.yml`, `scripts/git-ci` ou `deploy/prod`.
+- O banco do staging é persistente. Migration testada que não vá para a `main`: rodar o job manual `Reset Staging` e depois repetir `Deploy Staging`.
+
 ## 18. Estado da migração e composition root atual
 
 A migração estrutural para NOMOS já ocorreu. O produto atual usa um composition root pequeno em `packages/server/src/compose.ts`, que liga PostgreSQL, migrations, settings/login do Connector, Taiga Connector, use cases e a mesma superfície MCP sobre HTTP/stdio. Código e testes permanecem a autoridade da implementação concreta.

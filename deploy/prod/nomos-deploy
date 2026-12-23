@@ -2,6 +2,7 @@
 # Installed as /usr/local/sbin/nomos-deploy: the only command the deploy user may sudo. The rest of the controller (deploy/prod and
 # package.json) is installed beside it under /usr/local/lib/nomos-deploy. What describes the host is in server.conf of the data folder (written by install-host.sh).
 #   nomos-deploy deploy <registry image@sha256> <pipeline iid> <registry user> [release tag]     (registry password on stdin)
+#   nomos-deploy reset      (staging only: removes the server, its database and the deployment state)
 #   nomos-deploy rollback | test-taiga-up <number> | test-taiga-down
 set -euo pipefail
 # shellcheck source=/dev/null
@@ -23,8 +24,14 @@ case ${1:-} in
     docker login -u "$4" --password-stdin "${REGISTRY_IMAGE%%/*}" >&2
     # The compose plugin is looked up under DOCKER_CONFIG first and then in the system folders.
     node "$LIB/deploy/prod/deploy.ts" deploy "${target[@]}" --image "$2" --order "$3" --release "${5:-}" ;;
+  reset)
+    [[ $# -eq 1 ]] || die usage
+    # Production is the installation with a tunnel: it is never emptied.
+    [[ ! -e $ROOT/tunnel ]] || die "this installation has a tunnel (production): nothing was removed"
+    docker rm -f nomos nomos-postgres >&2
+    rm -rf "${PRIVATE:?}/postgres" "${ROOT:?}/state/state.json" ;;
   rollback) [[ $# -eq 1 ]] || die usage; node "$LIB/deploy/prod/deploy.ts" rollback "${target[@]}" ;;
   test-taiga-up) [[ $# -eq 2 ]] || die usage; number "$2"; taiga down -v >&2; NOMOS_E2E_PROJECT=$2 taiga up -d --wait >&2 ;;
   test-taiga-down) [[ $# -eq 1 ]] || die usage; taiga down -v >&2 ;;
-  *) die "usage: nomos-deploy deploy|rollback|test-taiga-up|test-taiga-down" ;;
+  *) die "usage: nomos-deploy deploy|rollback|reset|test-taiga-up|test-taiga-down" ;;
 esac

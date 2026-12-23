@@ -3,6 +3,7 @@
 // and, on stdin, the job token.
 //   node scripts/git-ci/remote-deploy.ts install --target staging|production
 //   node scripts/git-ci/remote-deploy.ts deploy|rollback --evidence <file> --target staging|production
+//   node scripts/git-ci/remote-deploy.ts reset --target staging      (empties the staging database)
 //   node scripts/git-ci/remote-deploy.ts test-taiga-up --project <number> | test-taiga-down      (staging)
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ export type Run = (command: string, args: string[], stdin?: string) => { status:
 export type Request =
   | { command: "deploy" | "rollback"; target: "staging" | "production"; evidence: string }
   | { command: "install"; target: "staging" | "production" }
+  | { command: "reset"; target: "staging" }
   | { command: "test-taiga-up"; project: string }
   | { command: "test-taiga-down" };
 
@@ -92,6 +94,7 @@ export function parseRequest(argv: string[]): Request {
   // The number becomes an id in Taiga.
   if (command === "test-taiga-up" && argv.length === 3 && /^[1-9]\d{0,8}$/.test(values.project ?? "")) return { command, project: values.project! };
   const { target, evidence } = values;
+  if (command === "reset" && argv.length === 3 && target === "staging") return { command, target };
   if (command === "install" && argv.length === 3 && (target === "staging" || target === "production")) return { command, target };
   if ((command !== "deploy" && command !== "rollback") || extra.length > 0 || values.project !== undefined || !evidence || (target !== "staging" && target !== "production")) {
     throw new Error("usage: remote-deploy.ts install --target staging|production | deploy|rollback --target staging|production --evidence <file> | test-taiga-up --project <number> | test-taiga-down");
