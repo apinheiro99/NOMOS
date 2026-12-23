@@ -34,7 +34,7 @@ test.describe("with a real Taiga", () => {
     await taiga.getByLabel("Account").fill("nomos");
     await taiga.getByLabel("Password").fill("disposable");
     await taiga.getByRole("button", { name: "Test and save" }).click();
-    await expect(page.getByText("Taiga connected")).toBeVisible();
+    await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
     // A brand new installation is still in the first-run guide, which asks for an agent token before the first project.
     if ((await (await page.request.get("/api/v1/agents")).json() as unknown[]).length === 0) {
       const made = await page.request.post("/api/v1/agents", { data: { name: "E2E first run" }, headers: { origin: process.env.NOMOS_STAGING_URL! } });
