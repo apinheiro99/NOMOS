@@ -4,6 +4,7 @@ import { sendTrigger } from "./inject.ts";
 import { iconImages } from "./icon.ts";
 import { pageMark } from "./mark.ts";
 import { createTabRoutes } from "./routes.ts";
+import { savedFolder, updateFrom } from "./selfupdate.ts";
 
 // The token stays in the storage that only extension pages can read; nothing of it is ever passed to a page.
 void chrome.storage["local"].setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
@@ -42,6 +43,14 @@ const tick = () => serial(async () => {
   });
 });
 
+// In the same queue as a round, so a reload never cuts a delivery.
+const selfUpdate = () => serial(async () => {
+  const { baseUrl } = (await chrome.storage["local"].get(["baseUrl"])) as { baseUrl?: string };
+  const root = await savedFolder();
+  if (!baseUrl || !root || (await root.queryPermission({ mode: "readwrite" })) !== "granted") return;
+  if (await updateFrom(baseUrl, root).catch(() => false)) chrome.runtime.reload();
+});
+
 const changeRoutes = (change: (routes: ReturnType<typeof createTabRoutes>) => void) => serial(async () => {
   const before = (await load()).routes ?? [];
   const routes = createTabRoutes(before);
@@ -55,7 +64,8 @@ chrome.tabs.onRemoved.addListener((tabId) => void changeRoutes((routes) => route
 chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) void changeRoutes((routes) => routes.navigated(tabId, change.url)); });
 // Creating an alarm again restarts its period, so only create the missing one.
 void chrome.alarms.get("nomos-poll").then((alarm) => { if (!alarm) chrome.alarms.create("nomos-poll", { periodInMinutes: 0.5 }); });
-chrome.alarms.onAlarm.addListener(() => void tick());
+void chrome.alarms.get("nomos-update").then((alarm) => { if (!alarm) chrome.alarms.create("nomos-update", { periodInMinutes: 10 }); });
+chrome.alarms.onAlarm.addListener((alarm) => void (alarm.name === "nomos-update" ? selfUpdate() : tick()));
 
 // The popup registers the tab it is open on, or asks for a round after a change.
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
