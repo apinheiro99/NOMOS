@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { TEMPLATE_CATALOG } from "@nomos/shared";
+import { TEMPLATE_CATALOG, headings } from "@nomos/shared";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -417,4 +417,20 @@ test("#163: a workflow opened before the rename still saves, and keeps only the 
   const kept = stored.artifacts.find((a: { id: string }) => a.id === artifact.id);
   assert.deepEqual([kept.templateId, kept.version, kept.name, kept.sections], ["implementation-blueprint", artifact.version, undefined, undefined]);
   assert.deepEqual(stored.transitions, draftVersion.document.transitions);
+}));
+
+test("#163: one workflow holds the same template at two versions, each by reference", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const born = (await use.templates.library()).versions.find((v) => v.id === "implementation-blueprint")!;
+  const published = (await use.templates.publish({ id: born.id, type: "artifact", name: born.name, version: "9.0.0", text: born.text })).versions.find((v) => v.id === born.id && v.version === "9.0.0")!;
+  const project = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
+  const draftVersion = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
+  const held = draftVersion.document.artifacts.find((a) => a.templateId === born.id)!;
+  // As the inspector builds it: the content of the version picked, never the other version's.
+  const newer = { ...held, id: "newer", version: "9.0.0", sections: headings(published.text), fieldRules: published.fieldRules };
+  await use.workflows.saveDraft(project.id, draftVersion.number, { ...draftVersion.document, artifacts: [...draftVersion.document.artifacts, newer] }, draftVersion.revision, "x");
+  const stored = (await pool.query("SELECT document FROM workflow_versions WHERE project_id = $1 AND number = $2", [project.id, draftVersion.number])).rows[0].document;
+  assert.deepEqual(stored.artifacts.filter((a: { templateId?: string }) => a.templateId === born.id).map((a: { version: string }) => a.version), [held.version, "9.0.0"]);
+  const read = await use.workflows.get(project.id, draftVersion.number);
+  assert.deepEqual(read.document.artifacts.filter((a) => a.templateId === born.id).map((a) => [a.version, a.name]), [[held.version, born.name], ["9.0.0", born.name]]);
 }));
