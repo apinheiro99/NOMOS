@@ -11,6 +11,7 @@ async function chat() {
   const prompts: string[] = [];
   const polled: string[] = [];
   let tick = () => {};
+  const server = { status: 200 };
   const $ = {
     command: { register: async () => {} },
     clock: { every: (_: number, fn: () => void) => { tick = fn; } },
@@ -19,6 +20,8 @@ async function chat() {
     prompt: { submit: async ({ text }: { text: string }) => void prompts.push(text) },
     http: {
       fetch: async (url: string) => {
+        if (server.status === 0) throw new Error("connection refused");
+        if (server.status !== 200) return { ok: false, status: server.status, text: "" };
         const u = new URL(url);
         const project = u.searchParams.get("project_id");
         if (project) polled.push(project);
@@ -33,7 +36,7 @@ async function chat() {
   await hooks.get("session.start")!($, {}, async () => ({}));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   return {
-    prompts, polled,
+    prompts, polled, server,
     async nomos(args: string) { const out = await hooks.get("command.run")!($, { args }) as { text: string }; await settle(); return out.text; },
     async timer() { tick(); await settle(); },
   };
@@ -64,4 +67,39 @@ test("/nomos off stops polling; an unknown project connects nothing", async () =
   const before = c.polled.length;
   await c.timer();
   assert.equal(c.polled.length, before);
+});
+
+test("a refused token or an unreachable NOMOS is said, and connects nothing", async () => {
+  const c = await chat();
+  c.server.status = 401;
+  assert.match(await c.nomos("one"), /401/);
+  c.server.status = 0;
+  assert.match(await c.nomos("one"), /connection refused/);
+  c.server.status = 200;
+  await c.timer();
+  assert.deepEqual(c.polled, []);
+});
+
+test("an outage while connected wakes nothing, and the waiting work wakes once when NOMOS is back", async () => {
+  const c = await chat();
+  await c.nomos("");
+  c.server.status = 503;
+  await c.timer();
+  assert.deepEqual(c.prompts, []);
+  c.server.status = 200;
+  await c.nomos("one");
+  c.server.status = 0;
+  await c.timer();
+  c.server.status = 200;
+  await c.timer();
+  assert.deepEqual(c.prompts, ["work of p-one"]);
+});
+
+test("connecting a chat to another project leaves the first one", async () => {
+  const c = await chat();
+  await c.nomos("one");
+  await c.nomos("two");
+  c.polled.length = 0;
+  await c.timer();
+  assert.deepEqual(c.polled, ["p-two"]);
 });
