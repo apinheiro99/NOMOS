@@ -4,7 +4,6 @@ import { useState } from "react";
 import { keys, useApi } from "../api/context.ts";
 import { newId } from "../new-id.ts";
 import { Dialog } from "./dialog.tsx";
-import { useToast } from "./toast.tsx";
 import { Badge, Button, Loaded, messageOf } from "./ui.tsx";
 
 const TONE = { added: "ok", removed: "bad", changed: "accent" } as const;
@@ -23,7 +22,6 @@ type Props = { project: Project; version: number; label: string; onClose: () => 
 export function ActivationDialog({ project, version, label, onClose, onActivated }: Props) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   // One key per opened dialog: pressing twice or retrying after a timeout activates once.
   const [key] = useState(newId);
   const plan = useQuery({ queryKey: ["activations", project.id, "plan", version, key], queryFn: () => api.activations.plan(project.id, version), gcTime: 0 });
@@ -31,7 +29,6 @@ export function ActivationDialog({ project, version, label, onClose, onActivated
     mutationFn: (p: { version: number; revision: number }) => api.activations.activate(project.id, p, key),
     onSuccess: async () => {
       await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.statuses(project.id), keys.storyStatuses(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
-      toast(`Workflow ${label} is in force`);
       onClose();
       onActivated?.();
     },

@@ -18,7 +18,7 @@ async function revisit(page: Page) {
   await nav.getByRole("link", { name: "Overview" }).click();
   await nav.getByRole("link", { name: "Workflow" }).click();
 }
-const saved = (page: Page) => expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+const saved = (page: Page) => expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
 const result = (page: Page) => page.getByRole("status", { name: "Simulation result" });
 
 async function openEmpty(page: Page, query = "") {
@@ -185,8 +185,35 @@ test("a transition asks for an artifact chosen from the ones of the workflow", a
   await page.keyboard.press("Enter");
   await (await rule(page, "Require", "Template")).click();
   await expect(inspector(page).getByText("Choose a template")).toBeVisible();
-  await inspector(page).getByRole("combobox", { name: "Template" }).selectOption({ label: "Blueprint 1.0.0" });
+  await inspector(page).getByRole("combobox", { name: "Template" }).selectOption({ label: "Blueprint" });
   await expect(inspector(page).getByText("Choose a template")).toHaveCount(0);
+});
+
+test("each transition keeps the template and the version chosen for it", async ({ page }) => {
+  await page.goto("/#/workflow/gpt-only");
+  const template = inspector(page).getByRole("combobox", { name: "Template" });
+  const version = inspector(page).getByRole("combobox", { name: "Version" });
+  const open = async (from: string, to: string) => {
+    await transition(page, from, to).focus();
+    await page.keyboard.press("Enter");
+  };
+  const ask = async (from: string, to: string) => {
+    await open(from, to);
+    await (await rule(page, "Require", "Template")).click();
+    await expect(version).toBeDisabled();
+    await template.selectOption({ label: "Implementation Blueprint" });
+    // The newest comes chosen.
+    await expect(version.locator("option:checked")).toHaveText("1.4.2 (newest)");
+  };
+  await ask("To Do", "In Progress");
+  await version.selectOption("1.4.0");
+  await ask("Validation", "In Progress");
+  await version.selectOption("1.3.0");
+  await open("To Do", "In Progress");
+  await expect(version).toHaveValue("1.4.0");
+  await open("Validation", "In Progress");
+  await expect(version).toHaveValue("1.3.0");
+  await expectAccessible(page);
 });
 
 test("a transition can set the blocked state with a chosen value", async ({ page }) => {

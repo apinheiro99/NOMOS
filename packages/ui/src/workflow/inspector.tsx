@@ -1,5 +1,5 @@
 import { PillCard } from "../components/rules.tsx";
-import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState } from "@nomos/shared";
+import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, compareReleases, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState, type TemplateVersion } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState } from "react";
 import { ActorOptions, Button, Field, DeleteButton } from "../components/ui.tsx";
@@ -132,23 +132,12 @@ function Chooser({ label, action, options, onChoose }: { label: string; action: 
 /** The effects that hand the card to somebody: chosen in the "Assign to" field, not in the palette. */
 
 function TransitionInspector({ document, actors, transition, onEdit, onSelect, onDelete, planned, onDropPlanned }: Props & { transition: Transition }) {
-  const published = latestVersions(useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? []).sort((a, b) => a.name.localeCompare(b.name));
+  const library = useLibrary().data?.versions.filter((t) => t.type === "artifact") ?? [];
   /** The Transition NOMOS takes by itself leaves an active State for one that is not final: only there someone else can be chosen. */
   const stateOf = (id: string) => document.states.find((s) => s.id === id);
   const promotes = stateOf(transition.from)?.active === true && stateOf(transition.to)?.terminal === false;
-  /** A published template is copied into the workflow; one with the same name there is replaced by the newer text. */
-  const choose = (use: PillUse, name: string, chosen: string) => {
-    let value = chosen;
-    const template = published.find((t) => `lib:${t.id}` === chosen);
-    if (template) {
-      // Names are unique in a workflow whatever their letter case.
-      const existing = document.artifacts.find((a) => a.name.toLowerCase() === template.name.toLowerCase());
-      value = existing?.id ?? newId();
-      if (!existing) onEdit({ type: "add-artifact", id: value });
-      onEdit({ type: "update-artifact", id: value, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules } });
-    }
+  const choose = (use: PillUse, name: string, value: string) =>
     onEdit({ type: "update-pill", transitionId: transition.id, id: use.id, params: Object.fromEntries(Object.entries({ ...use.params, [name]: value }).filter(([, v]) => v !== "")) });
-  };
   return (
     <>
       <h2>Transition</h2>
@@ -156,7 +145,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.from })}>{nameOf(document, transition.from)}</Button>→
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.to })}>{nameOf(document, transition.to)}</Button>
       </p>
-      <AssignTo document={document} actors={actors} transition={transition} onEdit={onEdit} />
+      <AssignTo document={document} actors={actors} transition={transition} library={library} onEdit={onEdit} />
       {(["guard", "effect"] as const).map((kind) => {
         const uses = (kind === "guard" ? transition.guards : transition.effects).filter((u) => !isAssign(u.pill));
         const coming = planned.filter((p) => p.transitionId === transition.id && p.item.slot === kind);
@@ -168,17 +157,16 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
               const pill = findPill(use.pill, use.version);
               return (
                 <PillCard key={use.id} kind={kind} name={pill?.name ?? use.pill} onRemove={() => onEdit({ type: "remove-pill", transitionId: transition.id, id: use.id })}>
-                  {pill?.params.filter((param) => !param.optional || promotes).map((param) => (
-                    <Field key={param.name} label={param.kind === "artifact" ? "Template" : param.label} error={use.params[param.name] || param.optional ? undefined : `Choose ${param.kind === "actor" ? "an actor" : param.kind === "choice" ? "a value" : "a template"}`}>{(control) => (
+                  {pill?.params.filter((param) => !param.optional || promotes).map((param) => param.kind === "artifact" ? (
+                    <TemplatePicker key={param.name} document={document} library={library} value={use.params[param.name] ?? ""} onEdit={onEdit} onPick={(id) => choose(use, param.name, id)} />
+                  ) : (
+                    <Field key={param.name} label={param.label} error={use.params[param.name] || param.optional ? undefined : `Choose ${param.kind === "actor" ? "an actor" : "a value"}`}>{(control) => (
                       <select {...control} value={use.params[param.name] ?? ""} onChange={(e) => choose(use, param.name, e.target.value)}>
                         {!use.params[param.name] && !param.optional && <option value="">Choose…</option>}
                         {param.kind === "actor" ? <>
                           <option value="">NOMOS</option>
                           <ActorOptions actors={actors} />
-                        </> : param.kind === "choice" ? param.options?.map((o) => <option key={o} value={o}>{o}</option>) : <>
-                          {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
-                          {published.filter((t) => !document.artifacts.some((a) => a.name === t.name && a.version === t.version)).map((t) => <option key={t.id} value={`lib:${t.id}`}>{t.name} {t.version}</option>)}
-                        </>}
+                        </> : param.kind === "choice" && param.options?.map((o) => <option key={o} value={o}>{o}</option>)}
                       </select>
                     )}</Field>
                   ))}
@@ -197,7 +185,50 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
   );
 }
 
-function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "document" | "actors" | "onEdit"> & { transition: Transition }) {
+/** The template a rule names, and which of its versions. Each rule keeps its own; a template picked first comes at its newest version. */
+function TemplatePicker({ document, library, value, onEdit, onPick }: { document: Props["document"]; library: TemplateVersion[]; value: string; onEdit: Props["onEdit"]; onPick: (artifactId: string) => void }) {
+  const current = document.artifacts.find((a) => a.id === value);
+  const newest = latestVersions(library).sort((a, b) => a.name.localeCompare(b.name));
+  /** What the workflow holds that the library does not: it has one version, the one written here. */
+  const local = document.artifacts.filter((a) => !newest.some((t) => t.id === a.templateId));
+  const versions = library.filter((t) => t.id === current?.templateId).sort((a, b) => compareReleases(b.version, a.version));
+  const attachTo = (template: TemplateVersion | undefined) => { if (template) onPick(attach(document, template, onEdit)); };
+  return (
+    <>
+      <Field label="Template" error={value ? undefined : "Choose a template"}>{(control) => (
+        <select {...control} value={versions.length > 0 ? current!.templateId : value} onChange={(e) => {
+          const template = newest.find((t) => t.id === e.target.value);
+          if (template) attachTo(template); else onPick(e.target.value);
+        }}>
+          {!value && <option value="">Choose…</option>}
+          {newest.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {local.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      )}</Field>
+      <Field label="Version">{(control) => (
+        <select {...control} disabled={!current} value={current?.version ?? ""} onChange={(e) => attachTo(versions.find((t) => t.version === e.target.value))}>
+          {!current && <option value="">Choose a template first</option>}
+          {current && versions.length === 0 && <option value={current.version}>{current.version}</option>}
+          {versions.map((t, i) => <option key={t.version} value={t.version}>{t.version}{i === 0 ? " (newest)" : ""}</option>)}
+        </select>
+      )}</Field>
+    </>
+  );
+}
+
+/** A published template enters the workflow by reference to that exact version; one entry per version in use. */
+function attach(document: Props["document"], template: TemplateVersion, onEdit: Props["onEdit"]): string {
+  const same = document.artifacts.filter((a) => a.templateId === template.id);
+  const held = same.find((a) => a.version === template.version)
+    // What was written only here gives way to the library template of the same name.
+    ?? document.artifacts.find((a) => a.templateId === undefined && a.name.toLowerCase() === template.name.toLowerCase());
+  const id = held?.id ?? newId();
+  if (!held) onEdit({ type: "add-artifact", id });
+  onEdit({ type: "update-artifact", id, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules, ...(!held && same[0] && { answers: same[0].answers }) } });
+  return id;
+}
+
+function AssignTo({ document, actors, transition, library, onEdit }: Pick<Props, "document" | "actors" | "onEdit"> & { transition: Transition; library: TemplateVersion[] }) {
   const current = transition.effects.find((u) => isAssign(u.pill));
   const value = !current ? "keep" : current.pill === "assign-actor" ? `actor:${current.params.actor ?? ""}` : current.pill;
   const assign = (next: string) => {
@@ -218,12 +249,7 @@ function AssignTo({ document, actors, transition, onEdit }: Pick<Props, "documen
         </select>
       )}</Field>
       {current && pill?.params.some((p) => p.kind === "artifact") && (
-        <Field label="Template" error={current.params.artifact ? undefined : "Choose a template"}>{(control) => (
-          <select {...control} value={current.params.artifact ?? ""} onChange={(e) => onEdit({ type: "update-pill", transitionId: transition.id, id: current.id, params: { artifact: e.target.value } })}>
-            {!current.params.artifact && <option value="">Choose…</option>}
-            {document.artifacts.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}</option>)}
-          </select>
-        )}</Field>
+        <TemplatePicker document={document} library={library} value={current.params.artifact ?? ""} onEdit={onEdit} onPick={(artifact) => onEdit({ type: "update-pill", transitionId: transition.id, id: current.id, params: { artifact } })} />
       )}
     </>
   );

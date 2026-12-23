@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WAKE_VARIABLES, type AgentToken, type NotificationSettings } from "@nomos/shared";
 import { useEffect, useRef, useState } from "react";
 import { keys, useApi } from "../api/context.ts";
-import { SaveState } from "../components/save-status.tsx";
+import { SaveProblem } from "../components/save-status.tsx";
+import { useSaving } from "../components/saving.tsx";
 import { Badge, Button, EmptyState, ErrorState, Field, LinkButton, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
 import type { SaveStatus } from "../workflow/draft-saver.ts";
 import { CopyField } from "./agents.tsx";
@@ -26,6 +27,7 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   const api = useApi();
   const [text, setText] = useState(saved);
   const [status, setStatus] = useState<SaveStatus>("saved");
+  useSaving(status === "saving");
   const [error, setError] = useState<string>();
   const last = useRef<"claudeText" | "gptText">("claudeText");
   const boxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -49,7 +51,7 @@ function Messages({ saved }: { saved: NotificationSettings }) {
     requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + variable.length, at + variable.length); });
   };
   return (
-    <Panel title="Wake messages" actions={<SaveState status={status} />}>
+    <Panel title="Wake messages" actions={<SaveProblem status={status} />}>
       <div className="two">
         {(["claudeText", "gptText"] as const).map((field) => (
           <Field key={field} label={field === "claudeText" ? "Message to Claude" : "Message to GPT"}>{(c) => (

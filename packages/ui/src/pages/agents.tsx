@@ -41,7 +41,6 @@ export function RevokeDialog({ agent, onClose }: { agent: AgentToken; onClose: (
   const toast = useToast();
   const revoke = useMutation({
     mutationFn: () => api.agents.revoke(agent.id),
-    onSuccess: ({ name }) => toast(`Token of ${name} revoked`),
     onError: (error) => toast(messageOf(error)),
     onSettled: () => {
       onClose();
@@ -59,12 +58,11 @@ export function RevokeDialog({ agent, onClose }: { agent: AgentToken; onClose: (
 export function LoginDialog({ agent, onClose }: { agent: AgentToken; onClose: () => void }) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   const [form, setForm] = useState({ username: "", password: "" });
   const [submitted, setSubmitted] = useState(false);
-  const done = (message: string) => () => { toast(message); void queries.invalidateQueries({ queryKey: keys.agents }); onClose(); };
-  const save = useMutation({ mutationFn: (login: AgentLogin) => api.agents.setLogin(agent.id, login), onSuccess: done(`Login of ${agent.name} saved`) });
-  const remove = useMutation({ mutationFn: () => api.agents.removeLogin(agent.id), onSuccess: done(`${agent.name} acts with the account of the Connector again`) });
+  const done = () => { void queries.invalidateQueries({ queryKey: keys.agents }); onClose(); };
+  const save = useMutation({ mutationFn: (login: AgentLogin) => api.agents.setLogin(agent.id, login), onSuccess: done });
+  const remove = useMutation({ mutationFn: () => api.agents.removeLogin(agent.id), onSuccess: done });
   const parsed = AgentLogin.safeParse(form);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -165,9 +163,8 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
 /** The credential of the wake clients (runner and extension): read-only, apart from the MCP token, shown once. */
 export function NotifierDialog({ agent, projectId, onClose }: { agent: AgentToken; projectId: string; onClose: () => void }) {
   const api = useApi();
-  const toast = useToast();
   const create = useMutation({ mutationFn: () => api.agents.createNotifier(agent.id) });
-  const revoke = useMutation({ mutationFn: () => api.agents.revokeNotifier(agent.id), onSuccess: () => { toast(`Notifier token of ${agent.name} revoked`); onClose(); } });
+  const revoke = useMutation({ mutationFn: () => api.agents.revokeNotifier(agent.id), onSuccess: () => onClose() });
   const busy = create.isPending || revoke.isPending;
   return (
     <Dialog title={`Notifier token of ${agent.name}`} onClose={onClose}>

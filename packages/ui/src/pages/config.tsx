@@ -3,7 +3,8 @@ import { CAPABILITY_LABELS, ConnectorLogin, type SystemStatus } from "@nomos/sha
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keys, useApi, useSystem } from "../api/context.ts";
 import { Icon } from "../components/icons.tsx";
-import { SaveState } from "../components/save-status.tsx";
+import { SaveProblem } from "../components/save-status.tsx";
+import { useSaving } from "../components/saving.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Badge, Button, Field, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 
@@ -58,12 +59,13 @@ function Retention() {
     setStatus("saving");
     clearTimeout(timer.current);
     pending.current = Number(days);
-    timer.current = setTimeout(() => { pending.current = null; void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload); }, 500);
+    timer.current = setTimeout(() => { pending.current = null; void retention.setDays(Number(days)).then(() => setStatus("saved")).then(reload).catch((error: unknown) => { setStatus("saved"); toast(messageOf(error)); }); }, 500);
   };
-  const restore = useMutation({ mutationFn: (key: string) => retention.restore(key), onSuccess: () => { toast("Restored"); return reload(); }, onError: (error) => toast(messageOf(error)) });
+  useSaving(status === "saving");
+  const restore = useMutation({ mutationFn: (key: string) => retention.restore(key), onSuccess: () => reload(), onError: (error) => toast(messageOf(error)) });
   return (
     <Loaded query={query}>{({ days, items }) => (
-      <Panel title="Deleted items" actions={<SaveState status={status} />}>
+      <Panel title="Deleted items" actions={<SaveProblem status={status} />}>
         <Field label="Keep deleted items for (days)">{(f) => <input {...f} className="level" inputMode="numeric" value={typed ?? String(days)} onChange={(e) => type(e.target.value)} />}</Field>
         <p className="muted small">0 deletes at once.</p>
         {items.length === 0 ? <p className="muted">{days > 0 ? "Nothing deleted is being kept." : "Nothing is being kept: with 0 days, what is deleted is gone at once. Type a number of days first."}</p> : (
@@ -105,14 +107,12 @@ export function ConnectorPanel({ connector }: { connector: Connector }) {
 function ConnectorForm({ connector, onDone, cancel }: { connector: Connector; onDone: () => void; cancel: boolean }) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   const [form, setForm] = useState({ url: connector.url ?? "", username: connector.username ?? "", password: "" });
   const [submitted, setSubmitted] = useState(false);
   const connect = useMutation({
     mutationFn: (login: ConnectorLogin) => api.system.connect(login),
     onSuccess: async (system) => {
       queries.setQueryData(keys.system, system);
-      toast(`${system.connector.name} connected`);
       onDone();
       await queries.invalidateQueries({ queryKey: keys.projects });
     },

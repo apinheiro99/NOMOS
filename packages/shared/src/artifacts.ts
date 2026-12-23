@@ -26,7 +26,7 @@ export const ArtifactModel = z.object({
 });
 export type ArtifactModel = z.infer<typeof ArtifactModel>;
 
-export const ArtifactModels = z.array(ArtifactModel).refine((list) => unique(list.map((m) => m.name)) && unique(list.map((m) => m.id)), "Two artifacts have the same name");
+export const ArtifactModels = z.array(ArtifactModel).refine((list) => unique(list.map((m) => `${m.name} ${m.version}`)) && unique(list.map((m) => m.id)), "Two artifacts have the same name and version");
 
 /** The part only the author knows. NOMOS fills in everything else. */
 export const ArtifactInput = z.object({

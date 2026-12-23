@@ -93,6 +93,11 @@ test("the API reads, publishes and chooses", needsDatabase, () => withDatabase(a
     assert.equal((await send("GET", "/templates")).status, 200);
     assert.equal((await send("POST", "/templates", draft)).status, 201);
     assert.equal((await send("POST", "/templates", draft)).status, 409);
+    assert.equal((await send("PATCH", "/templates/task-description/name", { name: "Task card", from: "Task description" })).status, 200);
+    assert.equal((await send("PATCH", "/templates/task-description/name", { name: "", from: "Task card" })).status, 422);
+    assert.equal((await send("PATCH", "/templates/task-description/name", { name: "Story description", from: "Task card" })).status, 409);
+    assert.equal((await send("PATCH", "/templates/nothing/name", { name: "X", from: "Y" })).status, 404);
+    assert.equal((await send("PATCH", "/templates/task-description/name", { name: "Task Description", from: "Task card" })).status, 200);
     assert.equal((await send("PUT", "/templates/task-description/starts-round", { startsRound: true })).status, 200);
     assert.equal((await send("PUT", "/card-templates", { epic: null, story: null, task: null, issue: null })).body.cards.task, null);
     assert.equal((await send("DELETE", "/templates/task-description/versions/2.0.0")).status, 200);
@@ -339,4 +344,77 @@ test("19-20/12: a State only one actor could leave still gets the card to that a
     ["in-kept", ["assign-actor owner"]], ["in-named", ["assign-actor gpt"]], ["out-a", []], ["out-b", []], ["in-mixed", []], ["mixed-a", []], ["mixed-b", []],
   ]);
   await rm(before, { recursive: true });
+}));
+
+const renamed = "Delivery Blueprint";
+const rows = async (pool: Parameters<typeof createUseCases>[0]) => (await pool.query("SELECT version, name, body, field_rules, published_at FROM template_versions WHERE id = 'implementation-blueprint' ORDER BY version")).rows;
+
+test("#163: a rename changes the name of every version and nothing else", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  await use.templates.publish({ id: "implementation-blueprint", type: "artifact", name: "Implementation Blueprint", version: "9.0.0", text: "**Goal**\nSay it." });
+  const before = await rows(pool);
+  const after = await use.templates.rename("implementation-blueprint", { name: `  ${renamed}  `, from: "Implementation Blueprint" });
+  assert.deepEqual(await rows(pool), before.map((r) => ({ ...r, name: renamed })));
+  assert.deepEqual([...new Set(after.versions.filter((v) => v.id === "implementation-blueprint").map((v) => v.name))], [renamed]);
+  // Saying the same again is no conflict, even from a screen that had not seen it.
+  await use.templates.rename("implementation-blueprint", { name: renamed, from: "Implementation Blueprint" });
+}));
+
+test("#163: a rename refuses a taken, empty, long or outdated name, and an unknown template", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  const rename = (name: string, from = "Implementation Blueprint", id = "implementation-blueprint") => use.templates.rename(id, { name, from });
+  await assert.rejects(rename("execution HANDOFF"), { code: "template-name-taken" });
+  for (const name of ["   ", "a".repeat(61)]) await assert.rejects(rename(name), { code: "invalid-template" });
+  await assert.rejects(rename("Other", "What it was called before"), { code: "template-renamed" });
+  await assert.rejects(rename("Other", "Implementation Blueprint", "nothing"), { code: "template-not-found" });
+  // Only the letter case is a change too.
+  assert.ok((await rename("IMPLEMENTATION Blueprint")).versions.some((v) => v.name === "IMPLEMENTATION Blueprint"));
+}));
+
+test("#163: two renames at once: one wins and the versions never split", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  const text = "**Goal**\nSay it.";
+  const results = await Promise.allSettled([
+    use.templates.rename("implementation-blueprint", { name: "First", from: "Implementation Blueprint" }),
+    use.templates.rename("implementation-blueprint", { name: "Second", from: "Implementation Blueprint" }),
+    use.templates.publish({ id: "implementation-blueprint", type: "artifact", name: "Implementation Blueprint", version: "9.0.0", text }),
+  ]);
+  assert.equal(results.slice(0, 2).filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(new Set((await rows(pool)).map((r) => r.name)).size, 1);
+}));
+
+test("#163: publishing does not rename, so a stale screen cannot split the name", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  await use.templates.rename("task-description", { name: "Task card", from: "Task description" });
+  const after = await use.templates.publish(draft);
+  assert.deepEqual([...new Set(after.versions.filter((v) => v.id === "task-description").map((v) => v.name))], ["Task card"]);
+}));
+
+test("#163: a deleted version comes back under the name the template has now", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  await use.templates.publish(draft);
+  await use.templates.remove("task-description", "2.0.0");
+  await use.templates.rename("task-description", { name: "Task card", from: "Task description" });
+  const [item] = (await use.retention.get()).items;
+  await use.retention.restore(item.key);
+  assert.deepEqual([...new Set((await use.templates.library()).versions.filter((v) => v.id === "task-description").map((v) => v.name))], ["Task card"]);
+}));
+
+test("#163: a workflow opened before the rename still saves, and keeps only the reference", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  const project = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
+  const draftVersion = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
+  const artifact = draftVersion.document.artifacts.find((a) => a.templateId === "implementation-blueprint")!;
+  await use.templates.rename("implementation-blueprint", { name: renamed, from: artifact.name });
+  await use.workflows.saveDraft(project.id, draftVersion.number, draftVersion.document, draftVersion.revision, "x");
+  const stored = (await pool.query("SELECT document FROM workflow_versions WHERE project_id = $1 AND number = $2", [project.id, draftVersion.number])).rows[0].document;
+  const kept = stored.artifacts.find((a: { id: string }) => a.id === artifact.id);
+  assert.deepEqual([kept.templateId, kept.version, kept.name, kept.sections], ["implementation-blueprint", artifact.version, undefined, undefined]);
+  assert.deepEqual(stored.transitions, draftVersion.document.transitions);
 }));

@@ -118,14 +118,14 @@ test("an untouched editor takes a newer draft made elsewhere", async ({ page }) 
   await page.clock.install();
   await page.goto("/#/workflow/gpt-only");
   const status = page.getByRole("status", { name: "Save status" });
-  await expect(status).toHaveText("Saved");
+  await expect(status).toHaveText("");
   await expect(page.getByLabel("State Done", { exact: true })).toBeVisible();
 
   await renameElsewhere(mock, "Shipped");
   await tick(page);
   await expect(page.getByText("Updated with a change made elsewhere")).toBeVisible();
   await expect(page.getByLabel("State Shipped", { exact: true })).toBeVisible();
-  await expect(status).toHaveText("Saved");
+  await expect(status).toHaveText("");
 });
 
 test("an editor with unsaved work keeps it and shows the conflict", async ({ page }) => {

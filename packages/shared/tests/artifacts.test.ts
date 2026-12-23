@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ArtifactInput, ArtifactModel, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artifactProblem, simulate, templateDirectory, validateWorkflow, writeArtifact, type WrittenArtifact } from "../src/index.ts";
+import { ArtifactInput, ArtifactModel, ArtifactModels, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, artifactProblem, simulate, templateDirectory, validateWorkflow, writeArtifact, type WrittenArtifact } from "../src/index.ts";
 
 const model = (id: string, patch: Partial<ArtifactModel> = {}): ArtifactModel => ({ id, name: id.toUpperCase(), version: "1.0.0", startsRound: false, answers: [], sections: ["One", "Two"], ...patch });
 const input = (sections: Record<string, string>) => ({ model: "m", effort: "High", sections });
@@ -69,6 +69,12 @@ test("the text carries the move, the author and the round; the next ones answer 
   const second = writeArtifact(done, input({ One: "a", Two: "b" }), move([first.artifact], "id2"));
   assert.match(second.text, /Round: 1\nPLAN: id1\n/);
   assert.equal(writeArtifact(plan, input({ One: "a", Two: "b" }), move([first.artifact, second.artifact], "id3")).artifact.round, 2);
+});
+
+test("the same template may be held at two versions, never twice at one", () => {
+  const list = (...versions: string[]) => versions.map((version, i) => model(`m${i}`, { name: "Blueprint", version }));
+  assert.equal(ArtifactModels.safeParse(list("1.0.0", "1.1.0")).success, true);
+  assert.equal(ArtifactModels.safeParse(list("1.0.0", "1.0.0")).success, false);
 });
 
 test("the pill Template asks for its model, and points only to one that exists", () => {

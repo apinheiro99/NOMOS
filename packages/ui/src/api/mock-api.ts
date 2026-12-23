@@ -166,6 +166,17 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         library.versions.push({ ...draft, fieldRules: sectionRules(draft.text, latest?.fieldRules), startsRound: latest?.startsRound ?? false });
         return library;
       }),
+      rename: (id, wanted, from) => answer(() => {
+        const own = library.versions.filter((v) => v.id === id);
+        const name = wanted.trim();
+        if (own.length === 0) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        if (!name || name.length > 60) throw problem(422, "invalid-template", "The template is not valid", "A name has 1 to 60 characters.");
+        if (own[0].name !== from) throw problem(409, "template-renamed", "The name changed meanwhile", `This template is now called "${own[0].name}".`);
+        if (library.versions.some((v) => v.id !== id && v.name.toLowerCase() === name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${name}".`);
+        for (const p of data.values()) for (const w of p.versions) for (const a of w.document.artifacts) if (lower(a.name) === lower(from) && own.some((v) => v.version === a.version)) a.name = name;
+        for (const v of own) v.name = name;
+        return library;
+      }),
       setStartsRound: (id, startsRound) => answer(() => {
         for (const v of library.versions) if (v.id === id) v.startsRound = startsRound;
         return library;

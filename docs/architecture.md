@@ -836,7 +836,7 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
-Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): o inspector de uma Transition escolhe `Artifact Required` entre os modelos do draft e os publicados na biblioteca, e escolher um publicado o copia para o draft (o de mesmo nome é atualizado). Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): no inspector, cada Transition escolhe o template e a sua versão em dois campos (`Template` e `Version`; escolhido o template, vem a versão mais nova), e a escolha vale só para aquela Transition: o mesmo template pode estar em versões diferentes em Transitions diferentes. Cada par `templateId` + `version` em uso entra uma vez no draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
 
 ### 6.4 Catálogo de pills
 
@@ -1518,6 +1518,8 @@ Apagar é apagar: as linhas saem do banco, sem marca de exclusão. A tela sempre
 
 - **Template.** Apaga-se uma versão ou o template inteiro (`DELETE /templates/:id` e `/templates/:id/versions/:version`). O que está em uso (`GET /template-usage`) exige substituto no corpo (`replacement`), aplicado também à versão em vigor; assim o último de um tipo em uso não se apaga. Sem uso, a biblioteca pode ficar vazia, e o que foi apagado não volta sozinho.
 - **Referência.** O workflow gravado guarda `templateId` e `version`; nome, seções, regras e "inicia rodada" são lidos da biblioteca. Só um conteúdo que não existe na biblioteca fica escrito no documento.
+- **Nome.** O nome identifica o template, não a versão: renomear (`PATCH /templates/:id/name`) grava o nome em todas as versões, sem publicar versão nova; nome em uso por outro template ou nome já mudado por outra pessoa é recusado.
+- **Gravando.** Tudo que o NOMOS grava aparece num único aviso no topo (`Saving…`); não há aviso de sucesso em outro lugar, só o de falha.
 - **Retenção.** O apagado fica em `deleted_items` pelos dias de `retention` (5 de início; 0 apaga na hora), com Restore (`/retention`, `/deleted-items/:key/restore`). Uma rotina de hora em hora elimina o vencido. Restore não refaz a substituição.
 - **Versão de Workflow.** Rascunho, publicada ou arquivada (`DELETE .../workflow-versions/:n`, MCP `nomos_delete_version`), com o registro de ativação dela. Recusado para a versão em vigor, para o Default de novos projetos e para a única versão do projeto.
 

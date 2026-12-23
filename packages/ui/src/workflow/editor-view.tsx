@@ -2,7 +2,8 @@ import { validateWorkflow, type ActorDirectory, type Pill, type Project, type Ta
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { useApi, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
-import { SaveState } from "../components/save-status.tsx";
+import { SaveProblem } from "../components/save-status.tsx";
+import { useSaving } from "../components/saving.tsx";
 import { Icon } from "../components/icons.tsx";
 import { HeldBanner } from "../components/rules.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -50,6 +51,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const [tab, setTab] = useState<"problems" | "simulation">("problems");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [save, setSave] = useState<{ status: SaveStatus; version: WorkflowVersion }>({ status: "saved", version: opened });
+  useSaving(save.status === "saving");
   const saver = useRef<DraftSaver | null>(null);
   const saved = useRef(onSaved);
   useEffect(() => { saved.current = onSaved; });
@@ -169,7 +171,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
           <Button className="icon-button" weight="tertiary" aria-label="Undo" title="Undo" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" /></Button>
           <Button className="icon-button" weight="tertiary" aria-label="Redo" title="Redo" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" /></Button>
           <Button onClick={() => setTab("simulation")}>Simulate</Button>
-          <SaveState status={save.status} />
+          <SaveProblem status={save.status} />
           <span className="sr-only">{versionName(project, releaseOf(save.version, versions))}</span>
         </div>
         <VersionBar project={project} current={save.version} document={document} saved={save.status === "saved"} onOpen={onOpen} />
@@ -184,7 +186,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
           <div className="banner" role="alert">
             <Icon name="warning" />
             <div>Someone else changed this draft or deleted it. Your work is still here and nothing was overwritten.</div>
-            <Button onClick={() => void saver.current?.keepAsNewDraft().then(() => toast("Your work is now a new draft"), (e: unknown) => toast(messageOf(e)))}>Keep mine as a new draft</Button>
+            <Button onClick={() => void saver.current?.keepAsNewDraft().catch((e: unknown) => toast(messageOf(e)))}>Keep mine as a new draft</Button>
             <Button weight="destructive" onClick={onReload}>Discard mine and reload</Button>
           </div>
         )}

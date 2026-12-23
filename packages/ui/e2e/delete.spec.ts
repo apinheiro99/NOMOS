@@ -20,7 +20,7 @@ test("mock: with days set, a deleted template waits in Config and Restore brings
   await expect(days).toHaveValue("5");
   await days.fill("45");
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saving…");
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   const menu = page.getByRole("navigation", { name: "Main" });
   await menu.getByRole("link", { name: "Templates" }).click();
   await page.getByRole("region", { name: "Templates" }).getByRole("button", { name: /^Task description/ }).click();

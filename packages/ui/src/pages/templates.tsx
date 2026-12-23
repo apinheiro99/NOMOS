@@ -36,15 +36,17 @@ function Library({ library }: { library: TemplateLibrary }) {
   const [open, setOpen] = useState({ id: "implementation-blueprint", version: "" });
   const [reset, setReset] = useState(0);
   const [compare, setCompare] = useState("");
-  const [draft, setDraft] = useState<{ name: string; text: string } | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  /** The name being typed. It saves by itself when the field is left, apart from the text and its Publish. */
+  const [typed, setTyped] = useState<string | null>(null);
   const newest = latestVersions(library.versions).sort((a, b) => a.name.localeCompare(b.name));
   const id = newest.some((t) => t.id === open.id) ? open.id : newest[0]?.id;
   const versions = library.versions.filter((t) => t.id === id).sort((a, b) => compareReleases(b.version, a.version));
   const current: TemplateVersion | undefined = versions.find((t) => t.version === open.version) ?? versions[0];
   const older = versions.find((v) => v.version === compare);
-  const shown = draft ?? current;
-  const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setCompare(""); };
-  const dirty = draft !== null && (draft.name !== current?.name || draft.text !== current.text);
+  const text = draft ?? current?.text ?? "";
+  const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setTyped(null); setCompare(""); };
+  const dirty = draft !== null && draft !== current?.text;
   // What the person was doing when the draft stood in the way.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const unlessDirty = (go: () => void) => (dirty ? setLeaving(() => go) : go());
@@ -62,13 +64,18 @@ function Library({ library }: { library: TemplateLibrary }) {
     for (let n = 2; newest.some((t) => t.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${wanted} ${n}`;
     return name;
   };
+  const rename = () => {
+    const name = typed?.trim();
+    if (!current || !name || name === current.name) return setTyped(null);
+    change.mutate(() => api.library.rename(current.id, name, current.name), { onSuccess: () => { setTyped(null); }, onError: () => setTyped(null) });
+  };
   const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
   const create = (type: TemplateVersion["type"], from?: TemplateVersion) => publish({ id: newId(), type, name: free(from ? `${from.name} copy` : "New template"), version: "1.0.0", text: from?.text ?? "**First heading**\nWhat to write here." });
   const remove = () => {
     const version = deleting === "version" ? current.version : undefined;
     const to = choices.find((t) => `${t.id}@${t.version}` === replacement);
     setDeleting(null);
-    change.mutate(() => api.library.remove(current.id, version, to && { id: to.id, version: to.version }), { onSuccess: () => { show(current.id, ""); toast(`${current.name}${version ? ` ${version}` : ""} deleted`); } });
+    change.mutate(() => api.library.remove(current.id, version, to && { id: to.id, version: to.version }), { onSuccess: () => { show(current.id, ""); } });
   };
   const list = (
     <SidePane className="library-list" label="Template list width" storageKey="nomos.templates-width" min={190} max={400} initial={window.innerWidth < 1200 ? 190 : 240}>
@@ -94,23 +101,23 @@ function Library({ library }: { library: TemplateLibrary }) {
       </section>
     </SidePane>
   );
-  if (!current || !shown) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;
+  if (!current) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;
   // Deleting the only version deletes the template.
   const whole = deleting === "template" || versions.length === 1;
   const users = whole ? usersOf(current.id) : usersOf(current.id, current.version);
   const choices = library.versions.filter((t) => t.type === current.type && (whole ? t.id !== current.id : t.id === current.id && t.version !== current.version))
     .sort((a, b) => a.name.localeCompare(b.name) || compareReleases(b.version, a.version));
   const chosen = choices.find((t) => `${t.id}@${t.version}` === replacement);
-  const suggested = draft && headings(draft.text).join() !== headings(current.text).join() ? "minor" : "patch";
-  const lines = shown.text.split("\n"), before = older?.text.split("\n") ?? [];
+  const suggested = draft && headings(draft).join() !== headings(current.text).join() ? "minor" : "patch";
+  const lines = text.split("\n"), before = older?.text.split("\n") ?? [];
   return (
     <>
       <div className="library">
         {list}
-        <section className="library-editor" aria-label={shown.name}>
-          <h2 className="sr-only">{shown.name}</h2>
+        <section className="library-editor" aria-label={current.name}>
+          <h2 className="sr-only">{current.name}</h2>
           <div className="library-head">
-            <input className="library-name" aria-label="Name" value={shown.name} maxLength={60} onChange={(e) => setDraft({ name: e.target.value, text: shown.text })} />
+            <input className="library-name" aria-label="Name" value={typed ?? current.name} maxLength={60} onChange={(e) => setTyped(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyped(null); }} />
             <VersionStrip shown={3} versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)} tip={(v) => usedBy(usersOf(current.id, v).length)} />
             <DeleteButton label="Delete version" title={`Delete version ${current.version}`} onClick={() => ask("version")} />
             <div className="row library-tools">
@@ -120,8 +127,8 @@ function Library({ library }: { library: TemplateLibrary }) {
           </div>
           {older
             ? <div className="live diff">{before.filter((l) => l && !lines.includes(l)).map((l, i) => <div key={`r${i}`} className="gone">− {l}</div>)}{lines.map((l, i) => <div key={i} className={l && !before.includes(l) ? "new" : undefined}>{l || "\u00a0"}</div>)}</div>
-            : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={shown.text} onChange={(text) => setDraft({ name: shown.name, text })} />}
-          <PublishBar latest={versions[0].version} suggested={suggested} disabled={!draft || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: shown.name, version, text: shown.text })}>
+            : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={setDraft} />}
+          <PublishBar latest={versions[0].version} suggested={suggested} disabled={!draft || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: current.name, version, text })}>
             {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}
             {draft && <Button weight="tertiary" onClick={() => { setDraft(null); setReset(reset + 1); }}>Discard changes</Button>}
           </PublishBar>

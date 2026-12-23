@@ -48,7 +48,9 @@ export function createRetention(pool: pg.Pool) {
         const { versions, startsRound } = item.data;
         for (const v of versions) {
           if ((await client.query("SELECT 1 FROM template_versions WHERE (id = $1 AND version = $2) OR (id <> $1 AND lower(name) = lower($3))", [v.id, v.version, v.name])).rowCount !== 0) throw new Problem(409, "template-version-taken", "Cannot restore", "That number or name was published again.");
-          await client.query("INSERT INTO template_versions SELECT * FROM jsonb_populate_record(NULL::template_versions, $1)", [JSON.stringify(v)]);
+          // A template that stayed may have been renamed meanwhile: what comes back takes the name it has now.
+          const now = (await client.query("SELECT name FROM template_versions WHERE id = $1 LIMIT 1", [v.id])).rows[0]?.name ?? v.name;
+          await client.query("INSERT INTO template_versions SELECT * FROM jsonb_populate_record(NULL::template_versions, $1)", [JSON.stringify({ ...v, name: now })]);
         }
         await client.query("INSERT INTO template_rounds VALUES ($1, $2) ON CONFLICT DO NOTHING", [versions[0].id, startsRound]);
       });

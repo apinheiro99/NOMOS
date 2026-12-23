@@ -140,14 +140,15 @@ test("a published template can be required in the workflow, and a newer one repl
     await require.getByRole("button", { name: "Template", exact: true }).click();
   }
   const choice = inspector.getByRole("combobox", { name: "Template" });
-  await choice.selectOption({ label: "Implementation Blueprint copy 1.0.0" });
-  await expect(choice.locator("option:checked")).toHaveText("Implementation Blueprint copy 1.0.0");
+  await choice.selectOption({ label: "Implementation Blueprint copy" });
+  await expect(choice.locator("option:checked")).toHaveText("Implementation Blueprint copy");
+  await expect(inspector.getByRole("combobox", { name: "Version" })).toHaveValue("1.0.0");
 });
 
 test("a template whose name differs only in letter case replaces the one in the workflow", async ({ page }) => {
   await pick(page, "Implementation Blueprint");
   await page.getByRole("textbox", { name: "Name" }).fill("BLUEPRINT");
-  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  await page.getByRole("textbox", { name: "Name" }).press("Enter");
   await expect(page.getByRole("heading", { level: 2, name: "BLUEPRINT" })).toBeVisible();
   const published = (await page.getByRole("button", { name: / latest$/ }).textContent())!.replace("latest", "").trim();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
@@ -160,8 +161,9 @@ test("a template whose name differs only in letter case replaces the one in the 
     await require.getByRole("button", { name: "Template", exact: true }).click();
   }
   const choice = inspector.getByRole("combobox", { name: "Template" });
-  await choice.selectOption({ label: `BLUEPRINT ${published}` });
-  await expect(choice.locator("option:checked")).toHaveText(`BLUEPRINT ${published}`);
+  await choice.selectOption({ label: "BLUEPRINT" });
+  await expect(choice.locator("option:checked")).toHaveText("BLUEPRINT");
+  await expect(inspector.getByRole("combobox", { name: "Version" })).toHaveValue(published);
 });
 
 test("a copied description template can be chosen for a type of item", async ({ page }) => {

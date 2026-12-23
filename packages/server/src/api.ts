@@ -58,6 +58,7 @@ const ROUTES: Route[] = [
   ["DELETE", /^\/agents\/([^/]+)\/login$/, 200, (use, { params: [id] }) => use.agents.removeLogin(id)],
   ["GET", /^\/templates$/, 200, (use) => use.templates.library()],
   ["POST", /^\/templates$/, 201, async (use, { req }) => use.templates.publish(await readBody(req))],
+  ["PATCH", /^\/templates\/([^/]+)\/name$/, 200, async (use, { req, params: [id] }) => use.templates.rename(id, await readBody(req))],
   ["PUT", /^\/templates\/([^/]+)\/starts-round$/, 200, async (use, { req, params: [id] }) => use.templates.setStartsRound(id, await readBody(req))],
   ["DELETE", /^\/templates\/([^/]+)$/, 200, async (use, { req, params: [id] }) => use.templates.remove(id, undefined, (await replacementOf(req)))],
   ["DELETE", /^\/templates\/([^/]+)\/versions\/([^/]+)$/, 200, async (use, { req, params: [id, version] }) => use.templates.remove(id, version, (await replacementOf(req)))],

@@ -34,7 +34,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   /** An agent leaves and its token is revoked in one request: both happen or neither does. */
   const leave = useMutation({
     mutationFn: ({ agent, actor }: { agent: AgentToken; actor: Actor }) => api.agents.leave(agent.id, { projectId: project.id, actorId: actor.id, revision: directory.revision }),
-    onSuccess: () => { setRemoving(null); toast("Actors saved"); },
+    onSuccess: () => setRemoving(null),
     onError: (error) => { if (isConflict(error)) void queries.invalidateQueries({ queryKey: keys.actors(project.id) }); toast(messageOf(error)); },
     onSettled: () => Promise.all([keys.actors(project.id), keys.agents, keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey }))),
   });
@@ -45,7 +45,6 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
       queries.setQueryData(keys.actors(project.id), saved);
       void queries.invalidateQueries({ queryKey: keys.audit(project.id) });
       setRemoving(null);
-      toast("Actors saved");
     },
     onError: (error) => {
       // Show the current list at once: whoever edits next starts from the truth.

@@ -38,6 +38,7 @@ export function createHttpApi(origin = ""): NomosApi {
       save: ({ revision, template }) => call(StoredTemplate, "/template", { method: "PUT", body: template, revision }),
     },
     library: {
+      rename: (id, name, from) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/name`, { method: "PATCH", body: { name, from } }),
       get: () => call(TemplateLibrary, "/templates"),
       publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
