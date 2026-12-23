@@ -1,3 +1,5 @@
+> **Installing with an AI agent** (Claude Code, Codex, Copilot CLI...)? There is a ready-made prompt: [copy and paste it](#install-with-an-ai-agent).
+
 <div align="center">
 
 <img src="docs/assets/logo.svg" alt="NOMOS logo" width="120" height="120">
@@ -340,6 +342,29 @@ Live work, order and execution evidence live in the NOMOS project in Taiga; arch
 ---
 
 ## Running it
+
+### Server install (one command)
+
+On a Debian or Ubuntu host with `git`:
+
+```bash
+sudo ./install.sh
+```
+
+It installs Docker and Node when missing, builds the image from this checkout, starts NOMOS with its PostgreSQL and waits until the server reports ready. Running it again updates the installation, with a database backup first. The UI answers only on the machine itself (`http://127.0.0.1:8800`); to open it to a network, set `NOMOS_BIND` and `NOMOS_ADMIN_ALLOW_FROM` on the first install.
+
+Everything private lives in `/projects/nomos-private`: reused when it exists, created with new random secrets when it does not. Back up that folder and you can rebuild the host.
+
+### Install with an AI agent
+
+```text
+Install NOMOS from this repository on this machine.
+1. Read README.md and install.sh before running anything.
+2. Run: sudo ./install.sh
+3. If /projects/nomos-private exists, reuse it: do not delete, overwrite or print its contents.
+4. Check that http://127.0.0.1:8800/readyz answers and give me the address.
+Never print passwords, keys or tokens. Ask me before changing anything outside this project.
+```
 
 Needs Node 26 or newer.
 
