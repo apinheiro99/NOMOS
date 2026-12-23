@@ -40,6 +40,8 @@ export interface NomosApi {
   };
   /** The texts agents fill in. A published version never changes. */
   library: {
+    /** The name belongs to the template, not to a version: every version changes and no number moves. `from`: the name the person saw. */
+    rename(id: string, name: string, from: string): Promise<TemplateLibrary>;
     get(): Promise<TemplateLibrary>;
     /** Rejects with 409 when the number is not above the latest, or another template has the name. */
     publish(draft: TemplateDraft): Promise<TemplateLibrary>;

@@ -30,8 +30,8 @@ export function dehydrate(document: WorkflowDocument, rows: LibraryRow[]): Store
   const artifacts = document.artifacts.map((a) => {
     const { id, name, startsRound, sections, fieldRules, templateId, ...rest } = a;
     const found = rows.find((t) => t.type === "artifact" && t.id === templateId && t.version === a.version);
-    // Refused, not dropped in silence nor kept as a second copy. "Starts a round" is left out: the library may change it under an open draft.
-    if (found && !(name === found.name && isDeepStrictEqual(sections, headings(found.body)) && (fieldRules === undefined || isDeepStrictEqual(fieldRules, found.field_rules))))
+    // Refused, not dropped in silence nor kept as a second copy. Name and "Starts a round" are left out: the library may change them under an open draft.
+    if (found && !(isDeepStrictEqual(sections, headings(found.body)) && (fieldRules === undefined || isDeepStrictEqual(fieldRules, found.field_rules))))
       throw new Problem(422, "template-content-changed", "The template is not editable here", `${name} ${a.version} belongs to the template library. Publish a new version there, or take the reference out of the artifact.`);
     if (!found && templateId !== undefined)
       throw new Problem(422, "template-missing", "The template is not in the library", `${name} ${a.version} names a template version the library does not hold. Choose an existing version, or take the reference out of the artifact.`);

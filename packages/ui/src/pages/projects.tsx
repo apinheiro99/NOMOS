@@ -4,7 +4,6 @@ import { NewProject } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useApi, useProjects } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
-import { useToast } from "../components/toast.tsx";
 import { Badge, Button, EmptyState, Field, LinkButton, Loaded, Panel, issueOf, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 import { hrefTo, navigate, useRoute } from "../router.ts";
@@ -38,7 +37,6 @@ function ProjectList() {
 function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   const [key] = useState(newId);
   const [form, setForm] = useState<NewProject>({ name: "", connectorProject: "", start: "template" });
   const [submitted, setSubmitted] = useState(false);
@@ -47,7 +45,6 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     mutationFn: (input: NewProject) => api.projects.create(input, key),
     onSuccess: async (project) => {
       await queries.invalidateQueries({ queryKey: keys.projects });
-      toast(`${project.name} created`);
       navigate("workflow", project.id);
     },
   });

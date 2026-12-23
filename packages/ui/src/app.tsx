@@ -11,6 +11,7 @@ import { FirstRunGate } from "./pages/first-run.tsx";
 import { Badge, EmptyState, LinkButton, Loaded } from "./components/ui.tsx";
 import { NAV, type NavItem } from "./nav.ts";
 import { hrefTo, navigate, useRoute } from "./router.ts";
+import { SavingPill } from "./components/saving.tsx";
 
 /** `demo`: resources answered by example data. Their screens carry a badge. */
 export function App({ demo }: { demo: ReadonlySet<Resource> }) {
@@ -34,6 +35,7 @@ export function App({ demo }: { demo: ReadonlySet<Resource> }) {
           <div><h1>{item.label}{item.scope === "project" && project && <span className="of">{project.name}</span>}</h1><p className="muted">{item.subtitle}</p></div>
           {/* One fixed place for what the control under the pointer does: nothing floats over the page. */}
           <div id={HINT} className="hint muted small" />
+          <SavingPill />
           {item.resources.some((r) => demo.has(r)) && <Badge tone="warn">Demo data</Badge>}
         </header>
         <main id="main" ref={main} tabIndex={-1}>

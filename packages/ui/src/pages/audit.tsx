@@ -3,7 +3,6 @@ import { AuditEvent, type AuditFilter, type Project } from "@nomos/shared";
 import { useState, type FormEvent } from "react";
 import { keys, useApi } from "../api/context.ts";
 import { Result } from "../components/result.tsx";
-import { useToast } from "../components/toast.tsx";
 import { Badge, Button, EmptyState, ErrorState, Field, Panel, Skeleton, When, messageOf, type Tone } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 
@@ -73,7 +72,6 @@ function Event({ project, event }: { project: Project; event: AuditEvent }) {
 function Settle({ project, event }: { project: Project; event: AuditEvent }) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   const [key] = useState(newId);
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState<"succeeded" | "failed" | "">("");
@@ -82,7 +80,6 @@ function Settle({ project, event }: { project: Project; event: AuditEvent }) {
     mutationFn: (choice: "succeeded" | "failed") => api.audit.resolve(project.id, event.id, choice, note.trim(), key),
     onSuccess: async () => {
       await queries.invalidateQueries({ queryKey: keys.audit(project.id) });
-      toast("Effect settled");
     },
   });
   const submit = (e: FormEvent) => {

@@ -45,7 +45,6 @@ function TemplateForm({ stored, onDone }: { stored: StoredTemplate; onDone: () =
     mutationFn: (template: ProjectTemplate) => api.template.save({ revision: stored.revision, template }),
     onSuccess: (saved) => {
       queries.setQueryData(keys.template, saved);
-      toast("Template saved");
       onDone();
     },
     onError: (error) => {
@@ -115,7 +114,6 @@ function DefaultWorkflowField() {
     mutationFn: (value: string) => { const [id, number] = value.split(":"); return value ? api.workflows.setDefault(id, Number(number)) : api.workflows.clearDefault(); },
     onSuccess: async () => {
       await queries.invalidateQueries({ queryKey: keys.defaultWorkflow });
-      toast("Workflow of new projects saved");
     },
     onError: (error) => toast(messageOf(error)),
   });

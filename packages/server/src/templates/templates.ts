@@ -84,8 +84,9 @@ export function createTemplates(pool: pg.Pool) {
         const latest = latestVersions(own)[0];
         if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
         if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
-        if (latestVersions(rows).some((r) => r.id !== draft.id && r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
-        await insertVersion(client, { ...draft, startsRound: false, fieldRules: sectionRules(draft.text, latest?.field_rules) });
+        if (!latest && latestVersions(rows).some((r) => r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
+        // The name belongs to the template and only a rename changes it: a screen that still shows the old one cannot split the versions.
+        await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, fieldRules: sectionRules(draft.text, latest?.field_rules) });
       });
       return library();
     },
@@ -109,6 +110,20 @@ export function createTemplates(pool: pg.Pool) {
         // The template is gone: nothing keeps pointing at it.
         await client.query("DELETE FROM template_rounds WHERE id = $1", [id]);
         await client.query("UPDATE card_templates SET template_id = $2 WHERE template_id = $1", [id, target?.id ?? null]);
+      });
+      return library();
+    },
+    /** The name of the template, on every version at once. `from` is the name the person saw: someone else's rename is not overwritten. */
+    async rename(id: string, input: unknown): Promise<TemplateLibrary> {
+      const { name, from } = parseInput(z.object({ name: z.string().trim().min(1).max(60), from: z.string() }), input, "template");
+      await locked(async (client) => {
+        const rows = (await client.query("SELECT id, name, version FROM template_versions")).rows;
+        const own = latestVersions(rows.filter((r) => r.id === id))[0];
+        if (!own) throw unknown();
+        if (own.name === name) return;
+        if (own.name !== from) throw new Problem(409, "template-renamed", "The name changed meanwhile", `This template is now called "${own.name}".`);
+        if (latestVersions(rows).some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${name}".`);
+        await client.query("UPDATE template_versions SET name = $2 WHERE id = $1", [id, name]);
       });
       return library();
     },

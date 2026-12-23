@@ -24,7 +24,7 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
     await connect.selectOption({ label: name === "To Do" ? "In Progress" : "Done" });
     await page.getByRole("button", { name: "+ Transition" }).click();
   }
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
 
   await page.getByRole("link", { name: "Actors" }).click();
   await page.getByRole("button", { name: "+ Actor" }).click();
@@ -65,7 +65,7 @@ test("each Execution Type has its own default actor, it is saved, and removing t
   await expect(type("Implementation")).toHaveValue("claude");
   await expect(type("Operation")).toHaveValue("gpt");
   await type("Investigation").selectOption("claude");
-  await expect(page.getByText("Actors saved")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await page.getByRole("link", { name: "Workflow" }).click();
   await page.getByRole("link", { name: "Actors" }).click();
   await expect(type("Investigation")).toHaveValue("claude");
@@ -85,7 +85,7 @@ test("a column that is gone is warned, opens its State and activation settles it
   const column = page.getByRole("region", { name: "Inspector" }).getByRole("combobox", { name: /^Status in Taiga/ });
   await expect(column).toHaveAttribute("aria-invalid", "true");
   await column.selectOption({ label: "QA" });
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await page.getByRole("button", { name: /^Publish \d/ }).click();
   await page.getByRole("combobox", { name: "In force" }).selectOption({ index: 0 });
   const plan = page.getByRole("dialog");
@@ -145,7 +145,7 @@ test("the Connector is connected from Connectors, and a refused account changes 
   await expect(panel.getByRole("alert")).toContainText("Nothing was saved");
   await panel.getByLabel("Password").fill("right");
   await save.click();
-  await expect(page.getByText("Taiga connected")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(panel.getByLabel("Address")).toHaveCount(0);
   await expect(connection).toContainText("https://taiga.example.org · account helper");
@@ -181,7 +181,7 @@ test("who creates each type of item is apart from who does a Task, and what does
   await expect(anyone).toBeDisabled();
   await expect(anyone).toHaveCSS("color", SOON);
   await creates.getByRole("combobox", { name: "Epics" }).selectOption({ label: "GPT" });
-  await expect(page.getByText("Actors saved")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await expectAccessible(page);
 });
 
@@ -241,11 +241,11 @@ test("the project template edits provisioning only, and the next project is born
   await panel.getByLabel("Name 1").fill("Trivial");
   await panel.getByLabel("Claude", { exact: true }).fill("claude-code");
   await panel.getByRole("button", { name: "Save template" }).click();
-  await expect(page.getByText("Template saved")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
 
   const chosen = panel.getByRole("combobox", { name: "Workflow of every new project" });
   await chosen.selectOption({ label: "GPT-only delivery v1.1.0" });
-  await expect(page.getByText("Workflow of new projects saved")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await expectAccessible(page);
 
   await page.getByRole("link", { name: "Projects" }).click();
@@ -378,7 +378,7 @@ test("the notifier token of an agent is shown once, apart from the MCP token, an
   await page.getByRole("button", { name: "Notifier token of Claude" }).click();
   await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Revoke notifier token" }).click();
-  await expect(page.getByText("Notifier token of Claude revoked")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
 });
 
 test("Notifications: the wake messages save by themselves, a variable that does not exist is refused, a token is shown once and the extension can be downloaded", async ({ page }) => {
@@ -387,7 +387,7 @@ test("Notifications: the wake messages save by themselves, a variable that does 
   await expectAccessible(page);
   const claude = page.getByLabel("Message to Claude");
   await claude.fill("{card} of {project} moved from {from} to {to}");
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await claude.fill("{card} by {nobody}");
   await expect(page.getByRole("alert")).toContainText("{nobody}");
   await claude.fill("");

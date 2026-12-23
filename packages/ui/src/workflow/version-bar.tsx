@@ -8,6 +8,7 @@ import { useToast } from "../components/toast.tsx";
 import { DeleteButton, Field, Panel, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
 import { navigate } from "../router.ts";
+import { useSaving } from "../components/saving.tsx";
 
 /** The number of a version, or of the published one it started from. `null`: nothing was published yet. */
 export function releaseOf(version: WorkflowVersion, list: readonly WorkflowVersion[]): string | null {
@@ -42,6 +43,7 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<WorkflowVersion | null>(null);
   const byDefault = useDefaultWorkflow().data;
+  useSaving(busy);
   const publish = async (release: string, source?: WorkflowDocument) => {
     setBusy(true);
     let cloned: number | null = null;
@@ -50,7 +52,6 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
       if (source) cloned = draft.number;
       const published = await api.workflows.publish(project.id, draft.number, release, draft.revision);
       await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
-      toast(`${versionName(project, release)} published`);
       onOpen(published.number);
     } catch (error) {
       if (cloned === null) return toast(messageOf(error));
@@ -75,7 +76,6 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
     try {
       await api.workflows.deleteVersion(project.id, version.number);
       await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
-      toast(`${versionName(project, version.release)} deleted`);
       const left = versions.filter((v) => v.number !== version.number);
       onOpen((left.find((v) => v.number === current.number) ?? left.find((v) => v.number === project.activeVersion) ?? left[0]).number);
     } catch (error) {

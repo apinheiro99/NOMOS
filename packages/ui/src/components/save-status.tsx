@@ -1,6 +1,6 @@
 import type { SaveStatus } from "../workflow/draft-saver.ts";
 
-const STATUS: Record<SaveStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
+const PROBLEM: Partial<Record<SaveStatus, string>> = { offline: "Offline: your work is kept here and will be saved", conflict: "Conflict" };
 
-/** What became of a change that saves itself. */
-export const SaveState = ({ status }: { status: SaveStatus }) => <span role="status" aria-label="Save status" className="muted">{STATUS[status]}</span>;
+/** A change that saves itself and could not. While it saves, the pill of the header says so. */
+export const SaveProblem = ({ status }: { status: SaveStatus }) => PROBLEM[status] ? <span role="status" aria-label="Save problem" className="muted">{PROBLEM[status]}</span> : null;

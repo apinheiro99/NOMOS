@@ -4,7 +4,6 @@ import { useRef, useState, type FormEvent } from "react";
 import { keys, useApi } from "../api/context.ts";
 import { newId } from "../new-id.ts";
 import { Badge, Button, Field, Panel, Skeleton, messageOf } from "./ui.tsx";
-import { useToast } from "./toast.tsx";
 
 type Destination = ItemTransitions["transitions"][number];
 
@@ -53,7 +52,6 @@ function Moves({ project, view, memory }: { project: Project; view: ItemTransiti
 function Destination({ project, view, t, memory, locked, onUncertain }: { project: Project; view: ItemTransitions; t: Destination; memory: Memory; locked: boolean; onUncertain: () => void }) {
   const api = useApi();
   const queries = useQueryClient();
-  const toast = useToast();
   // One key per Task, State and destination, kept until the move happens: a retry repeats it, a later move gets a new one.
   const slot = `${project.id}/${view.item}/${view.state}/${t.to}`;
   const key = memory.keys.get(slot) ?? memory.keys.set(slot, newId()).get(slot)!;
@@ -63,7 +61,6 @@ function Destination({ project, view, t, memory, locked, onUncertain }: { projec
     onSuccess: async (answer) => {
       if (answer.decision === "UNCERTAIN") onUncertain();
       if (answer.decision === "ALLOW") memory.keys.delete(slot);
-      if (answer.decision === "ALLOW") toast(`Task #${view.item} moved to ${t.to}`);
       await queries.invalidateQueries({ queryKey: keys.moves(project.id) });
       await queries.invalidateQueries({ queryKey: keys.audit(project.id) });
     },
