@@ -10,15 +10,17 @@ async function chat() {
   const hooks = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const prompts: string[] = [];
   const polled: string[] = [];
-  let tick = () => {};
+  const timers = new Map<number, () => void>();
   const server = { status: 200 };
   // The engine's JSX factory, so the line can be read back as a plain tree.
   Object.assign(globalThis, { h: (type: string, props: object, ...children: unknown[]) => ({ type, props, children }) });
   const $ = {
     command: { register: async () => {} },
-    clock: { every: (_: number, fn: () => void) => { tick = fn; } },
+    clock: { every: (ms: number, fn: () => void) => { timers.set(ms, fn); } },
     env: { get: async (name: string) => (name === "NOMOS_URL" ? "http://nomos.test" : "not-a-token") },
     ui: { invalidate: () => {}, resolve: () => ({ Box: "Box", Text: "Text" }), log: () => {} },
+    // No folder installed here, so the mod has nothing to update.
+    fs: { read: async () => { throw new Error("ENOENT"); } },
     prompt: { submit: async ({ text }: { text: string }) => void prompts.push(text) },
     http: {
       fetch: async (url: string) => {
@@ -40,7 +42,7 @@ async function chat() {
   return {
     prompts, polled, server,
     async nomos(args: string) { const out = await hooks.get("command.run")!($, { args }) as { text: string }; await settle(); return out.text; },
-    async timer() { tick(); await settle(); },
+    async timer() { timers.get(30_000)!(); await settle(); },
     async line() { return JSON.stringify(await hooks.get("ui.render")!($, {}, async () => null)); },
   };
 }

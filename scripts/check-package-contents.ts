@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const [pack] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }));
 const files: string[] = pack.files.map((f: { path: string }) => f.path);
 
-const allowed = (p: string) => /^packages\/[a-z]+\/(dist\/|package\.json$)/.test(p) || /^packages\/notifier\/(manifest\.json|popup\.html)$/.test(p) || /^packages\/server\/migrations\/[\w-]+\.sql$/.test(p) || /^(\.claude-plugin\/(plugin|marketplace)\.json|hooks\/hooks\.json|packages\/client\/mod\/register\.ts|packages\/notifier\/src\/(dispatch|inbox)\.ts)$/.test(p) || ["package.json", "README.md", "LICENSE"].includes(p);
+const allowed = (p: string) => /^packages\/[a-z]+\/(dist\/|package\.json$)/.test(p) || /^packages\/notifier\/(manifest\.json|popup\.html)$/.test(p) || /^packages\/server\/migrations\/[\w-]+\.sql$/.test(p) || /^(\.claude-plugin\/(plugin|marketplace)\.json|hooks\/hooks\.json|packages\/client\/mod\/(register|update)\.ts|packages\/notifier\/src\/(dispatch|inbox)\.ts)$/.test(p) || ["package.json", "README.md", "LICENSE"].includes(p);
 const entryPoints = [manifest.main, ...Object.values(manifest.bin ?? {})].map((p) => String(p).replace(/^\.\//, ""));
 
 let failed = false;
