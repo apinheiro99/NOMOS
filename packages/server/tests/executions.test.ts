@@ -1471,3 +1471,24 @@ test("19-20/12: given a new Task of the Story closes later, then the Story is ha
   assert.deepEqual([storyIs(), story().assigned_to], ["In Progress", GPT_ACCOUNT]);
   assert.deepEqual((await journal()).map((e) => e.result), ["allow", "allow"]);
 }));
+
+test("#164: To Do to In Progress asks for the pinned Blueprint, and only a valid one moves the Task and hands it to the configured actor", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, tables, patches, stateOf } = await governed(pool);
+  await ownAccounts(use, id, tables);
+  tables.tasks[0].assigned_to_extra_info = { username: "gpt" };
+  tables.tasks[0].description = card("Implementation");
+  const pinned = DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.version;
+  const born = (await use.templates.library()).versions.find((v) => v.id === "implementation-blueprint" && v.version === pinned)!;
+  await use.templates.publish({ id: born.id, type: "artifact", name: born.name, version: "9.0.0", text: "**Newer**\nSay it." });
+  const start = (key: string, artifact?: ArtifactInput) => use.executions.execute(id, { item: 1, to: "In Progress", actor: "GPT", artifact }, key);
+
+  for (const [key, artifact] of [["none", undefined], ["newer", { model: "claude-test", effort: "High", sections: { Newer: "n" } }]] as const) {
+    assert.equal((await start(key, artifact)).decision, "DENY", key);
+  }
+  assert.deepEqual([state.writes, patches.length, stateOf(1)], [0, 0, "To Do"]);
+
+  assert.equal((await start("valid", BLUEPRINT)).decision, "ALLOW");
+  const claude = tables.users.find((u) => u.username === "claude")!.id;
+  assert.deepEqual([state.writes, patches[0].assigned_to, stateOf(1)], [1, claude, "In Progress"]);
+  assert.match(String(patches[0].comment), new RegExp(`Schema: ${born.name} ${born.version}\n`));
+}));
