@@ -37,16 +37,7 @@ export const ArtifactInput = z.object({
 export type ArtifactInput = z.infer<typeof ArtifactInput>;
 
 /** An artifact that was written, as the next ones refer to it. */
-export type WrittenArtifact = { id: string; modelId: string; name: string; round: number; /** Actor id of the authenticated author. */ author?: string; /** Actor id named in the Recipient actor section. */ recipient?: string };
-
-/** The section where a requester names who receives the item. */
-export const RECIPIENT_SECTION = "Recipient actor";
-
-/** The actor the Recipient actor section names, by id or by name; undefined when it names nobody of the project. */
-export function recipientOf<A extends { id: string; name: string }>(actors: readonly A[], input: ArtifactInput | null | undefined) {
-  const text = input?.sections[RECIPIENT_SECTION]?.trim().toLowerCase();
-  return text ? actors.find((a) => a.id.toLowerCase() === text || a.name.toLowerCase() === text) : undefined;
-}
+export type WrittenArtifact = { id: string; modelId: string; name: string; round: number; /** Actor id of the authenticated author. */ author?: string };
 
 const requirementOf = (model: ArtifactModel, section: string) => model.fieldRules?.[section]?.requirement ?? "required";
 
@@ -66,7 +57,7 @@ export function artifactProblem(model: ArtifactModel, input: ArtifactInput | nul
 }
 
 /** The text that goes to the item, and how the next artifacts will refer to it. A system artifact has no model or effort: NOMOS claims none for a deterministic fact. `written` are the ones the item already has, oldest first. */
-export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "sections"> & Partial<Pick<ArtifactInput, "model" | "effort">>, move: { id: string; from: string; to: string; author: string; authorId?: string; recipient?: string; /** The WorkflowVersion whose model this is. */ workflowVersion: number; written: readonly WrittenArtifact[] }): { text: string; artifact: WrittenArtifact } {
+export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "sections"> & Partial<Pick<ArtifactInput, "model" | "effort">>, move: { id: string; from: string; to: string; author: string; authorId?: string; /** The WorkflowVersion whose model this is. */ workflowVersion: number; written: readonly WrittenArtifact[] }): { text: string; artifact: WrittenArtifact } {
   const open = move.written.at(-1)?.round ?? 0;
   const round = model.startsRound ? open + 1 : Math.max(open, 1);
   const answered = model.answers.flatMap((id) => move.written.filter((w) => w.modelId === id && w.round === open).slice(-1));
@@ -76,6 +67,6 @@ export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "
   ];
   return {
     text: [header.join("\n"), ...model.sections.filter((s) => input.sections[s]?.trim()).map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
-    artifact: { id: move.id, modelId: model.id, name: model.name, round, ...(move.authorId && { author: move.authorId }), ...(move.recipient && { recipient: move.recipient }) },
+    artifact: { id: move.id, modelId: model.id, name: model.name, round, ...(move.authorId && { author: move.authorId }) },
   };
 }

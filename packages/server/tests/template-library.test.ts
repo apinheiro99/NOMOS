@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { TEMPLATE_CATALOG, headings } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, TEMPLATE_CATALOG, headings } from "@nomos/shared";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -433,4 +433,31 @@ test("#163: one workflow holds the same template at two versions, each by refere
   assert.deepEqual(stored.artifacts.filter((a: { templateId?: string }) => a.templateId === born.id).map((a: { version: string }) => a.version), [held.version, "9.0.0"]);
   const read = await use.workflows.get(project.id, draftVersion.number);
   assert.deepEqual(read.document.artifacts.filter((a) => a.templateId === born.id).map((a) => [a.version, a.name]), [[held.version, born.name], ["9.0.0", born.name]]);
+}));
+
+test("#164: a workflow stores only the reference, keeps the version it pinned, and a refused save changes nothing", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const pinned = DEFAULT_WORKFLOW.artifacts.find((a) => a.id === "implementation-blueprint")!.version;
+  const born = (await use.templates.library()).versions.find((v) => v.id === "implementation-blueprint" && v.version === pinned)!;
+  const project = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
+  const draftVersion = await use.workflows.createDraft(project.id, (await use.workflows.get(project.id)).document, 1, "x");
+  await use.templates.publish({ id: born.id, type: "artifact", name: born.name, version: "9.0.0", text: "**Newer**\nSay it." });
+
+  const stored = async () => (await pool.query("SELECT revision, document FROM workflow_versions WHERE project_id = $1 AND number = $2", [project.id, draftVersion.number])).rows[0];
+  const held = draftVersion.document.artifacts.find((a) => a.templateId === born.id)!;
+  const kept = (await stored()).document.artifacts.find((a: { id: string }) => a.id === held.id);
+  assert.deepEqual(Object.keys(kept).sort(), ["answers", "id", "templateId", "version"]);
+  assert.equal(kept.version, born.version);
+
+  // A restarted server reads the pinned version, though a newer one is in the library.
+  const { use: restarted } = await setup(pool);
+  const read = (await restarted.workflows.get(project.id, draftVersion.number)).document.artifacts.find((a) => a.id === held.id)!;
+  assert.deepEqual([read.version, read.sections, read.fieldRules], [born.version, headings(born.text), born.fieldRules]);
+
+  const before = await stored();
+  for (const [patch, code] of [[{ version: "8.0.0" }, "template-missing"], [{ templateId: "nothing" }, "template-missing"], [{ sections: ["Edited"], fieldRules: undefined }, "template-content-changed"]] as const) {
+    const artifacts = draftVersion.document.artifacts.map((a) => (a.id === held.id ? { ...a, ...patch } : a));
+    await assert.rejects(use.workflows.saveDraft(project.id, draftVersion.number, { ...draftVersion.document, artifacts }, draftVersion.revision, "x"), { code, status: 422 });
+  }
+  assert.deepEqual(await stored(), before);
 }));

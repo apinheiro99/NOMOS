@@ -247,11 +247,11 @@
       "to": "request",
       "effects": [
         {
-          "id": "in-progress--request--recipient",
-          "pill": "assign-recipient",
+          "id": "in-progress--request--receiver",
+          "pill": "assign-actor",
           "version": 1,
           "params": {
-            "artifact": "workflow-request"
+            "actor": "gpt"
           }
         }
       ],
@@ -329,11 +329,11 @@
       "to": "in-progress",
       "effects": [
         {
-          "id": "request--in-progress--author",
-          "pill": "assign-author",
+          "id": "request--in-progress--receiver",
+          "pill": "assign-actor",
           "version": 1,
           "params": {
-            "artifact": "workflow-request"
+            "actor": "default"
           }
         }
       ],

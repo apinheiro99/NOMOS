@@ -120,19 +120,11 @@
    "card": "other",
    "actor": "Claude",
    "to": "Request",
-   "expect": "DENY",
-   "artifact": true,
-   "recipient": "nobody",
-   "why": "unknown recipient"
-  },
-  {
-   "card": "other",
-   "actor": "Claude",
-   "to": "Request",
    "expect": "ALLOW",
    "artifact": true,
-   "recipient": "GPT",
-   "assigned": "GPT"
+   "recipient": "nobody",
+   "assigned": "GPT",
+   "why": "the Workflow routes, never the artifact"
   },
   {
    "card": "other",

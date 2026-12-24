@@ -145,7 +145,7 @@ function TransitionInspector({ document, actors, transition, onEdit, onSelect, o
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.from })}>{nameOf(document, transition.from)}</Button>→
         <Button weight="tertiary" onClick={() => onSelect({ type: "state", id: transition.to })}>{nameOf(document, transition.to)}</Button>
       </p>
-      <AssignTo document={document} actors={actors} transition={transition} library={library} onEdit={onEdit} />
+      <AssignTo actors={actors} transition={transition} onEdit={onEdit} />
       {(["guard", "effect"] as const).map((kind) => {
         const uses = (kind === "guard" ? transition.guards : transition.effects).filter((u) => !isAssign(u.pill));
         const coming = planned.filter((p) => p.transitionId === transition.id && p.item.slot === kind);
@@ -223,34 +223,26 @@ function attach(document: Props["document"], template: TemplateVersion, onEdit: 
     // What was written only here gives way to the library template of the same name.
     ?? document.artifacts.find((a) => a.templateId === undefined && a.name.toLowerCase() === template.name.toLowerCase());
   const id = held?.id ?? newId();
-  if (!held) onEdit({ type: "add-artifact", id });
+  if (!held) {
+    onEdit({ type: "add-artifact", id });
+    // Whoever answered this template at another version answers the new entry too.
+    for (const a of document.artifacts) if (same.some((s) => a.answers.includes(s.id))) onEdit({ type: "update-artifact", id: a.id, patch: { answers: [...a.answers, id] } });
+  }
   onEdit({ type: "update-artifact", id, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules, ...(!held && same[0] && { answers: same[0].answers }) } });
   return id;
 }
 
-function AssignTo({ document, actors, transition, library, onEdit }: Pick<Props, "document" | "actors" | "onEdit"> & { transition: Transition; library: TemplateVersion[] }) {
+function AssignTo({ actors, transition, onEdit }: Pick<Props, "actors" | "onEdit"> & { transition: Transition }) {
   const current = transition.effects.find((u) => isAssign(u.pill));
-  const value = !current ? "keep" : current.pill === "assign-actor" ? `actor:${current.params.actor ?? ""}` : current.pill;
-  const assign = (next: string) => {
-    const id = next.startsWith("actor:") ? "assign-actor" : next;
-    const params: Record<string, string> = id === "assign-actor" ? { actor: next.slice(6) } : { artifact: current?.params.artifact ?? "" };
-    onEdit({ type: "set-assign", transitionId: transition.id, use: next === "keep" ? null : { id: newId(), pill: id, version: PILLS.find((p) => p.id === id)!.version, params } });
-  };
-  const pill = current && findPill(current.pill, current.version);
+  const value = !current ? "keep" : `actor:${current.params.actor ?? ""}`;
+  const assign = (next: string) => onEdit({ type: "set-assign", transitionId: transition.id, use: next === "keep" ? null : { id: newId(), pill: "assign-actor", version: PILLS.find((p) => p.id === "assign-actor")!.version, params: { actor: next.slice(6) } } });
   return (
-    <>
-      <Field label="Assign to">{(control) => (
-        <select {...control} value={value} onChange={(e) => assign(e.target.value)}>
-          <option value="keep">Keep the assignee</option>
-          <option value={`actor:${DEFAULT_ACTOR}`}>By Execution Type (Actors)</option>
-          {actors.map((a) => <option key={a.id} value={`actor:${a.id}`}>{a.name}</option>)}
-          <option value="assign-recipient">{PILLS.find((p) => p.id === "assign-recipient")!.name}</option>
-          <option value="assign-author">{PILLS.find((p) => p.id === "assign-author")!.name}</option>
-        </select>
-      )}</Field>
-      {current && pill?.params.some((p) => p.kind === "artifact") && (
-        <TemplatePicker document={document} library={library} value={current.params.artifact ?? ""} onEdit={onEdit} onPick={(artifact) => onEdit({ type: "update-pill", transitionId: transition.id, id: current.id, params: { artifact } })} />
-      )}
-    </>
+    <Field label="Assign to">{(control) => (
+      <select {...control} value={value} onChange={(e) => assign(e.target.value)}>
+        <option value="keep">Keep the assignee</option>
+        <option value={`actor:${DEFAULT_ACTOR}`}>By Execution Type (Actors)</option>
+        {actors.map((a) => <option key={a.id} value={`actor:${a.id}`}>{a.name}</option>)}
+      </select>
+    )}</Field>
   );
 }

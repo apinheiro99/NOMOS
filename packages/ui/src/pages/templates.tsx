@@ -10,6 +10,8 @@ import { SidePane } from "../components/side-pane.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
+import { useEscape } from "../components/use-escape.ts";
+import { lineDiff } from "../line-diff.ts";
 import { newId } from "../new-id.ts";
 import { useLeaveGuard } from "../router.ts";
 
@@ -44,6 +46,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   const versions = library.versions.filter((t) => t.id === id).sort((a, b) => compareReleases(b.version, a.version));
   const current: TemplateVersion | undefined = versions.find((t) => t.version === open.version) ?? versions[0];
   const older = versions.find((v) => v.version === compare);
+  useEscape(() => setCompare(""));
   const text = draft ?? current?.text ?? "";
   const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setTyped(null); setCompare(""); };
   const dirty = draft !== null && draft !== current?.text;
@@ -109,7 +112,6 @@ function Library({ library }: { library: TemplateLibrary }) {
     .sort((a, b) => a.name.localeCompare(b.name) || compareReleases(b.version, a.version));
   const chosen = choices.find((t) => `${t.id}@${t.version}` === replacement);
   const suggested = draft && headings(draft).join() !== headings(current.text).join() ? "minor" : "patch";
-  const lines = text.split("\n"), before = older?.text.split("\n") ?? [];
   return (
     <>
       <div className="library">
@@ -122,11 +124,12 @@ function Library({ library }: { library: TemplateLibrary }) {
             <DeleteButton label="Delete version" title={`Delete version ${current.version}`} onClick={() => ask("version")} />
             <div className="row library-tools">
               {versions.length > 1 && <select aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Compare</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version} value={v.version}>vs {v.version}</option>)}</select>}
+              {older && <Button onClick={() => setCompare("")}>× Stop comparing</Button>}
               <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
             </div>
           </div>
           {older
-            ? <div className="live diff">{before.filter((l) => l && !lines.includes(l)).map((l, i) => <div key={`r${i}`} className="gone">− {l}</div>)}{lines.map((l, i) => <div key={i} className={l && !before.includes(l) ? "new" : undefined}>{l || "\u00a0"}</div>)}</div>
+            ? <div className="live diff">{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
             : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={setDraft} />}
           <PublishBar latest={versions[0].version} suggested={suggested} disabled={!draft || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: current.name, version, text })}>
             {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}

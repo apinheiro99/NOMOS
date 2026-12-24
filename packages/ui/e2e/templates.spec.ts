@@ -288,3 +288,32 @@ test("19-20/12: each group of the library is in alphabetical order, a new templa
   await expect(list.locator("ul.names").nth(0).getByRole("button")).toHaveText(["Blocker Report", "Correction Blueprint", "Execution Handoff", "Human Decision Request", "Human Decision Resolution", "Implementation Blueprint", "New template", "Request Resume", "Story Readiness", "Validation Approval", "Workflow Request"]);
   await expect(list.locator("ul.names").nth(1).getByRole("button")).toHaveText(["Story description", "Task description"]);
 });
+
+test("#165: comparing marks lines that changed places and each lost copy, where they were", async ({ page }) => {
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
+  const publish = async (lines: string[]) => {
+    await editor(page).click();
+    await page.keyboard.press("Control+a");
+    // Deleted first: typing over a selection makes Chromium write inline styles, which the content policy refuses and reports.
+    await page.keyboard.press("Delete");
+    await page.keyboard.type(lines.join("\n"));
+    await page.getByRole("button", { name: /^Publish \d/ }).click();
+    await expect(page.getByRole("button", { name: /^Publish \d/ })).toBeDisabled();
+  };
+  await publish(["**Steps**", "alpha", "beta", "same", "same"]);
+  await publish(["**Steps**", "beta", "alpha", "same"]);
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.1.0");
+  await expect(page.locator(".diff > div")).toHaveText(["**Steps**", "− alpha", "beta", "− same", "+ alpha", "same"]);
+  await expect(page.locator(".diff .gone")).toHaveText(["− alpha", "− same"]);
+  await expect(page.locator(".diff .new")).toHaveText(["+ alpha"]);
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+  await expect(page.locator(".diff")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Compare with" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible();
+
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.1.0");
+  await expect(page.locator(".diff")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".diff")).toHaveCount(0);
+});

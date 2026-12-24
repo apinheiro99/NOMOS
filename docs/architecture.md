@@ -754,9 +754,9 @@ execute(context, params, operation_id) -> EffectResult
 
 Effects externos precisam ser recuperáveis/idempotentes quando possível.
 
-Receptor da transição: cada Transition do `WorkflowDocument` declara o roteamento como Effect (`assign-actor`, `assign-recipient`, `assign-author` ou nenhum Effect para manter o responsável). Não existe matriz paralela de `receiver` em Project Template. O move autorizado grava status e responsável de forma coerente com os Effects resolvidos da própria versão ativa do Workflow.
+Receptor da transição: cada Transition do `WorkflowDocument` declara o roteamento como Effect (`assign-actor`, com um ator configurado ou `default` por Execution Type, ou nenhum Effect para manter o responsável). Não existe matriz paralela de `receiver` em Project Template. O move autorizado grava status e responsável de forma coerente com os Effects resolvidos da própria versão ativa do Workflow.
 
-Roteamento de Request: o artifact Workflow Request tem a seção `Recipient actor` (id ou nome de um ator do projeto, validado na execução). Dois effects genéricos: `assign-recipient` (In Progress → Request) atribui ao destinatário nomeado; `assign-author` (Request → In Progress) atribui ao autor autenticado do último artifact do modelo configurado (Workflow Request) no histórico do card. O autor e o destinatário ficam no `artifact` registrado da execução (`author`, `recipient`, ids de ator); execuções antigas caem para o nome do ator gravado. Sem tabela de roteamento e sem nome de ator no código.
+Somente o Workflow decide o responsável: nem o conteúdo do artifact nem o histórico do card o alteram, e quem move não escolhe. Transitions opostas têm políticas independentes. No workflow padrão, In Progress → Request vai para `gpt` e a volta segue o Execution Type. Os Effects removidos `assign-recipient` e `assign-author` são Effects desconhecidos: a validação recusa a ativação e a execução nega o movimento. A seção `Recipient actor` das versões publicadas do Workflow Request continua no template e não roteia nada.
 
 ### 5.6 Workflow inexistente / edge inexistente
 
@@ -836,7 +836,7 @@ O usuário:
 
 Agentes devem poder fazer a mesma operação por MCP.
 
-Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): no inspector, cada Transition escolhe o template e a sua versão em dois campos (`Template` e `Version`; escolhido o template, vem a versão mais nova), e a escolha vale só para aquela Transition: o mesmo template pode estar em versões diferentes em Transitions diferentes. Cada par `templateId` + `version` em uso entra uma vez no draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos; o draft guarda a cópia que está em vigor.
+Os **Artifact Models pertencem ao próprio `WorkflowDocument`**. Os textos vêm da **biblioteca de Templates** (página Templates; tabelas `template_versions`, versões que não se editam): no inspector, cada Transition escolhe o template e a sua versão em dois campos (`Template` e `Version`; escolhido o template, vem a versão mais nova), e a escolha vale só para aquela Transition: o mesmo template pode estar em versões diferentes em Transitions diferentes. Cada par `templateId` + `version` em uso entra uma vez no draft. Active/archived são imutáveis. Excluir um artifact referenciado por Transition ou por `answers` é recusado. Artifacts já escritos em cards são evidência histórica e nunca mudam quando o template muda. A biblioteca é a única origem dos textos: no banco, o workflow guarda só `templateId` + `version`, e nome, seções e regras são lidos dela. Salvar uma versão que ela não tem é recusado (`template-missing`), e texto alterado também (`template-content-changed`).
 
 ### 6.4 Catálogo de pills
 

@@ -3,6 +3,7 @@ import { expect, expectAccessible, test } from "./support.ts";
 const PAGES = ["Overview", "Projects", "Workflow", "Actors", "Notifications", "Audit", "Templates", "Connectors", "Config"];
 
 test("the menu opens every screen, each one accessible and marked as demo", async ({ page }) => {
+  test.setTimeout(90_000); // Nine full-page axe audits can exceed Playwright's 30s default under CI contention.
   await page.goto("/");
   for (const name of PAGES) {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
