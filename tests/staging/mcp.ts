@@ -11,7 +11,7 @@ const TASK_DESCRIPTION = ["Execution Type", "Purpose", "Context", "What to do", 
 const base = process.env.NOMOS_STAGING_URL!, number = process.env.NOMOS_E2E_PROJECT!;
 type Actor = { id: string; name: string; kind: string; account: string | null; permissions: string[] };
 type Directory = { revision: number; actors: Actor[]; defaults: Record<string, string | null>; executionDefaults: Record<string, string | null> };
-type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; itemType: string; connectorStatus: string | null }[] } };
+type Version = { number: number; name: string | null; status: string; revision: number; document: { settings: { maxActiveTasks: number | null }; states: { name: string; itemType: string; connectorStatus: string | null }[]; transitions: { effects: unknown[] }[] } };
 type Task = { id: number; ref: number; version: number; status: number };
 const clients: Client[] = [], created: { id: string }[] = [];
 
@@ -52,11 +52,11 @@ async function cardsGoTo(call: Call, project_id: string, accounts: Record<string
 }
 
 /** The artifact a move asks for, each section filled. */
-async function artifactFor(call: Call, project_id: string, item: number, to: string, actor: string, recipient?: string, type = "task") {
+async function artifactFor(call: Call, project_id: string, item: number, to: string, actor: string, type = "task", recipient?: string) {
   const shown = await ok<{ transitions: { to: string; artifact?: { sections: string[] } }[] }>(call, "nomos_get_transitions", { project_id, item, actor, type });
   const asked = shown.transitions.find((x) => x.to === to)?.artifact;
   assert.ok(asked, `#${item} to ${to}: no artifact is asked for`);
-  return { model: "e2e-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((s) => [s, s === "Recipient actor" ? recipient : `E2E ${s}`])) };
+  return { model: "e2e-staging", effort: "High", sections: Object.fromEntries(asked.sections.map((s) => [s, (s === "Recipient actor" && recipient) || `E2E ${s}`])) };
 }
 
 /** A new project of the template in force, with the account "claude" among the members of its Taiga project. */
@@ -312,12 +312,22 @@ test("the default workflow allows and refuses what the scenario file says", asyn
   for (const [index, step] of scenario.steps.entries()) {
     const label = `step ${index + 1}: ${step.actor} moves ${step.card} to ${step.to}${step.why ? ` (${step.why})` : ""}`;
     const call = calls[step.actor], card = cards[step.card];
-    const artifact = step.artifact ? await artifactFor(call, project.id, card.ref, step.to, step.actor, step.recipient) : undefined;
+    const artifact = step.artifact ? await artifactFor(call, project.id, card.ref, step.to, step.actor, "task", step.recipient) : undefined;
     const before = await statusOf(card);
     const answer = await call<{ decision: string; reason: string; steps: { detail: string }[] }>("nomos_execute_transition", { project_id: project.id, item: card.ref, to: step.to, idempotency_key: `e2e-${number}-flow-${index}`, artifact });
     assert.equal(answer.decision, step.expect, `${label}: ${JSON.stringify(answer)}`);
     assert.equal((await statusOf(card)) !== before, step.expect === "ALLOW", `${label}: status in Taiga`);
     if (step.assigned) assert.ok(answer.steps.some((s) => s.detail === `Assigned to ${step.assigned}.`), `${label}: ${JSON.stringify(answer.steps)}`);
+  }
+
+  // A removed assignment effect is never published, so it never comes into force and nothing reads it as "keep".
+  const draft = await ok<Version>(claude, "nomos_create_draft", { project_id: project.id });
+  for (const pill of ["assign-recipient", "assign-author"]) {
+    const [first, ...rest] = draft.document.transitions;
+    const document = { ...draft.document, transitions: [{ ...first, effects: [{ id: "removed", pill, version: 1, params: {} }] }, ...rest] };
+    const saved = await ok<Version>(claude, "nomos_save_draft", { project_id: project.id, version: draft.number, revision: draft.revision, document });
+    await refused(claude, "nomos_publish_workflow", { project_id: project.id, version: saved.number, revision: saved.revision, release: "99.0.0" }, "workflow-invalid");
+    draft.revision = saved.revision;
   }
 });
 
@@ -346,7 +356,7 @@ test("only the assignee of a card moves or comments it", async (t) => {
   const report = (step: string, card: Card, call: string, answer: Answer, before: Awaited<ReturnType<typeof read>>, after: Awaited<ReturnType<typeof read>>) =>
     t.diagnostic(`${step} #${card.ref} | ${call} | ${answer.decision ?? answer.code ?? "ok"}: ${answer.reason ?? answer.detail ?? ""} | ${seen(before)} -> ${seen(after)}`);
   const move = async (call: Call, card: Card, to: string, actor: string, key: string, type = "task") =>
-    call<Answer>("nomos_execute_transition", { project_id: project.id, item: card.ref, type, to, idempotency_key: `e2e-${number}-assignee-${key}`, artifact: await artifactFor(claude, project.id, card.ref, to, actor, undefined, type).catch(() => undefined) });
+    call<Answer>("nomos_execute_transition", { project_id: project.id, item: card.ref, type, to, idempotency_key: `e2e-${number}-assignee-${key}`, artifact: await artifactFor(claude, project.id, card.ref, to, actor, type).catch(() => undefined) });
   /** A call that must be refused and leave the card as it was. */
   const unchanged = async (step: string, card: Card, kind: "task" | "story", label: string, call: () => Promise<Answer>) => {
     const before = await read(card, kind), answer = await call(), after = await read(card, kind);

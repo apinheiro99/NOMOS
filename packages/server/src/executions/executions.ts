@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { AuditEvent, DEFAULT_ACTOR, assigneeId, defaultActorId, executionTypeOf, goneStates, requiredArtifact, simulate, recipientOf, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
+import { AuditEvent, DEFAULT_ACTOR, assigneeId, defaultActorId, executionTypeOf, goneStates, requiredArtifact, simulate, writeArtifact, type Actor, type ExecutionType, type Notification, type ArtifactInput, type ArtifactModel, type ActorDirectory, type GovernedItem, type Simulation, type WorkflowDocument, type WrittenArtifact, type WorkflowState } from "@nomos/shared";
 import type { createActors } from "../actors/actors.js";
 import { recordEvent, toEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, withProjectLock, withTransaction } from "../db/project-lock.js";
@@ -28,7 +28,6 @@ export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decisio
   /** Set on the answer of the Task that closed the last Task of its Story: what NOMOS did to the Story. */
   promotion?: { item: number; from: string; to: string; decision: "ALLOW" | "DENY" | "UNCERTAIN" };
   steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
-type History = { artifact: WrittenArtifact; actor: string }[];
 type Open = { id: string; item_type: GovernedItem; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; status: "PENDING" | "UNCERTAIN" };
 const OPEN = "SELECT id, item_type, item_ref, item_version, from_state, to_state, to_status, answer, status FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id";
 
@@ -131,33 +130,19 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
   const historyOf = async (db: pg.Pool | pg.PoolClient, projectId: string, type: GovernedItem, item: number) =>
     (await db.query<{ artifact: WrittenArtifact; actor: string }>("SELECT artifact, actor FROM transition_executions WHERE project_id = $1 AND item_type = $3 AND item_ref = $2 AND status = 'SUCCEEDED' AND artifact IS NOT NULL ORDER BY id", [projectId, item, type])).rows;
 
-  /** Who wrote the last artifact the move sends the item back to. `returnTo` is undefined when the move sends it back to nobody. */
-  function returnedAuthor(document: WorkflowDocument, directory: ActorDirectory, history: History, from: WorkflowState, to: WorkflowState) {
-    const returnTo = transitionOf(document, from, to)?.effects.find((e) => e.pill === "assign-author")?.params.artifact;
-    const last = returnTo === undefined ? undefined : history.filter((r) => r.artifact.modelId === returnTo).at(-1);
-    return { returnTo, returned: last && (directory.actors.find((a) => a.id === last.artifact.author) ?? directory.actors.find((a) => a.name === last.actor)) };
+  /** Who the Transition gives the item to. Undefined when it assigns nobody, or when the actor cannot be named. */
+  function assigneeOf(transition: WorkflowDocument["transitions"][number], directory: ActorDirectory, type: GovernedItem, executionType: ExecutionType | null | undefined) {
+    const id = transition.effects.find((e) => e.pill === "assign-actor")?.params.actor;
+    return directory.actors.find((a) => a.id === (id === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : id));
   }
 
-  /** Who the effects of a Transition give the item to: the last one that assigns. Undefined when none does, or when it cannot be named. */
-  const assigneeOf = (transition: WorkflowDocument["transitions"][number], directory: ActorDirectory, type: GovernedItem, executionType: ExecutionType | null | undefined, recipient?: Actor, returned?: Actor) =>
-    transition.effects.flatMap((e) => e.pill === "assign-actor"
-      ? [directory.actors.find((x) => x.id === (e.params.actor === DEFAULT_ACTOR ? defaultActorId(directory, type, executionType) : e.params.actor))]
-      : e.pill === "assign-recipient" ? [recipient]
-      : e.pill === "assign-author" ? [returned]
-      : []).at(-1);
-
   /** Why a move is refused, or null. The preview and the move both ask here; the preview has no artifact yet. */
-  function refusalOf({ document, directory, tasks, stories, gone }: Loaded, open: Open[], history: History, type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
+  function refusalOf({ document, tasks, stories, gone }: Loaded, open: Open[], type: GovernedItem, item: Live, from: WorkflowState, to: WorkflowState, verdict: Simulation): { reason: string; step?: { name: string; detail: string } } | null {
     if (gone.length > 0) {
       const reason = `The column linked to ${gone.join(", ")} no longer exists in ${source.name}. Cards cannot be moved until this is fixed.`;
       return { reason, step: { name: "Connector column", detail: reason } };
     }
     if (verdict.decision === "DENY") return { reason: verdict.reason };
-    const { returnTo, returned } = returnedAuthor(document, directory, history, from, to);
-    if (returnTo !== undefined && !returned) {
-      const reason = `No artifact of ${document.artifacts.find((a) => a.id === returnTo)?.name ?? returnTo} by an actor of this project is on the item, so there is nobody to send it back to.`;
-      return { reason, step: { name: "Assign Author", detail: reason } };
-    }
     const pending = open.find((o) => o.item_type === type && o.item_ref === item.ref);
     if (pending) return { reason: "The result of the previous move of this item is still unknown. Look at it in Audit before moving it again.", step: { name: "Previous move", detail: `${pending.from_state} → ${pending.to_state} is not settled.` } };
     const full = overLimit(document, tasks, open, from, to);
@@ -208,16 +193,14 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     const transition = document.transitions.find((t) => t.from === from.id && t.to === to.id)!;
     const history = await historyOf(client, id, type, item_ref);
     const before = history.map((r) => r.artifact);
-    const recipient = transition.effects.some((e) => e.pill === "assign-recipient") ? recipientOf(directory.actors, artifact as ArtifactInput | undefined) : undefined;
-    const { returned } = returnedAuthor(document, directory, history, from, to);
-    const assignee = assigneeOf(transition, directory, type, executionType, recipient, returned);
+    const assignee = assigneeOf(transition, directory, type, executionType);
     const blocked = transition.effects.find((e) => e.pill === "set-blocked")?.params.value;
     const model = requiredArtifact(document, transition);
     let written: ReturnType<typeof writeArtifact> | undefined;
     if (model) {
       const { rows: [{ uuid }] } = await client.query<{ uuid: string }>("SELECT uuidv7() AS uuid");
       const authorId = directory.actors.find((a) => a.name === author)?.id;
-      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, authorId, recipient: recipient?.id, workflowVersion: number, written: before });
+      written = writeArtifact(model, artifact!, { id: uuid, from: from.name, to: to.name, author, authorId, workflowVersion: number, written: before });
     }
     // Decided before the write and journaled with it: whoever proves the move later knows whom to tell.
     const current = directory.actors.find((a) => a.name === author);
@@ -357,11 +340,9 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const transition = transitionOf(document, from, to);
       if (!transition) return journal("fail", `The workflow has no Transition from ${from.name} to ${to.name}. Check who the item is assigned to.`);
       // A move that assigns nobody, such as into a final State, keeps the assignee it has.
-      if (!transition.effects.some((e) => ["assign-actor", "assign-recipient", "assign-author"].includes(e.pill))) return;
+      if (!transition.effects.some((e) => e.pill === "assign-actor")) return;
       const executionType = await executionTypeFor(project, document, type, item, from, to);
-      const { returned } = returnedAuthor(document, directory, await historyOf(client, projectId, type, item.ref), from, to);
-      // A recipient is named by the artifact of the move, and a manual move has none.
-      const assignee = assigneeOf(transition, directory, type, executionType, undefined, returned);
+      const assignee = assigneeOf(transition, directory, type, executionType);
       if (!assignee?.account) return journal("fail", `NOMOS cannot tell who ${to.name} is for. Assign the item in ${source.name}.`);
       if (item.owner === assignee.account) return;
       const change = { status: item.status, owner: assignee.account };
@@ -469,12 +450,11 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const found = find(live, type, item), from = stateOf(document, type, found), who = pick(directory.actors, actor, "actor");
       const { rows } = await pool.query<Open>(OPEN, [projectId]);
       const open = rows.filter((o) => (o.item_type === "story" ? live.stories : tasks).find((t) => t.ref === o.item_ref)?.status !== o.to_status);
-      const history = await historyOf(pool, projectId, type, item);
       return {
         item, subject: found.subject, state: from.name, owner: found.owner, workflowVersion: number,
         transitions: await Promise.all(destinationsOf(document, from.id).map(async (to) => {
           const verdict = judge(document, directory, type, found, tasks, from, to, who, undefined, await executionTypeFor(live.project, document, type, found, from, to));
-          const refused = refusalOf(live, open, history, type, found, from, to, verdict);
+          const refused = refusalOf(live, open, type, found, from, to, verdict);
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === from.id && t.to === to.id)!);
           return { to: to.name, ...(refused ? { decision: "DENY", reason: refused.reason } : { decision: verdict.decision, reason: verdict.reason }), ...(model && { artifact: asked(model) }) };
         })),
@@ -538,13 +518,12 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
 
           const found = find(live, type, item), from = stateOf(document, type, found);
           const to = pick(statesOf(document, type), wanted, "state"), who = pick(directory.actors, actor, "actor");
-          const history = await historyOf(client, id, type, item);
           const executionType = await executionTypeFor(live.project, document, type, found, from, to);
           const verdict = judge(document, directory, type, found, tasks, from, to, who, artifact ?? null, executionType);
           const answer = (decision: ExecutionAnswer["decision"], reason: string, steps: ExecutionAnswer["steps"]): ExecutionAnswer =>
             ({ decision, reason, item, itemType: type, from: from.name, to: to.name, workflowVersion: number, destinations: destinationsOf(document, from.id).map((s) => s.name), steps });
           const passed = verdict.steps.filter((s) => s.outcome !== "planned") as ExecutionAnswer["steps"];
-          const refused = refusalOf(live, open, history, type, found, from, to, verdict);
+          const refused = refusalOf(live, open, type, found, from, to, verdict);
           const refusal = refused && answer("DENY", refused.reason, refused.step ? [...passed, { ...refused.step, outcome: "fail" }] : passed);
           if (refusal) {
             await withTransaction(client, () => recordEvent(client, id, { actor: who.name, type: "transition", result: "deny", summary: `${type === "story" ? "Story" : "Task"} #${item}: ${from.name} → ${to.name}`, workflowVersion: number, steps: refusal.steps }));

@@ -126,6 +126,16 @@ test("the diff names the flow of each change and sees a new color", () => {
 });
 
 test("which rules assign is data of the pill", () => {
-  assert.deepEqual(PILLS.filter((p) => isAssign(p.id)).map((p) => p.id), ["assign-actor", "assign-recipient", "assign-author"]);
+  assert.deepEqual(PILLS.filter((p) => isAssign(p.id)).map((p) => p.id), ["assign-actor"]);
   assert.equal(isAssign("assign-nothing"), false);
+});
+
+test("an assignment the artifact or the history would choose is unknown: refused at validation and at run time, never read as keep", () => {
+  for (const gone of ["assign-recipient", "assign-author"]) {
+    const old = doc([state("a", { initial: true }), state("b", { terminal: true })], [edge("a", "b", { effects: [{ id: "e", pill: gone, version: 1, params: {} }] })]);
+    assert.ok(codes(old, context).includes("pill-unknown"));
+    const answer = simulate(old, directory, { stateId: "a", toId: "b", actorId: "x", itemType: "task", ownerId: "x" });
+    assert.equal(answer.decision, "DENY");
+    assert.match(answer.reason, /Unknown Effect/);
+  }
 });

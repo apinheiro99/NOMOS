@@ -37,18 +37,6 @@ test("a refused rename puts the old name back and keeps the text being written",
   await expect(body).toContainText("Unsaved words.");
 });
 
-test("Assign to offers every published template, like Require", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  await page.locator(".react-flow").first().getByLabel("Transition Validation to In Progress", { exact: true }).focus();
-  await page.keyboard.press("Enter");
-  const inspector = page.getByRole("region", { name: "Inspector" });
-  await inspector.getByLabel("Assign to").selectOption("assign-recipient");
-  const template = inspector.getByRole("combobox", { name: "Template" });
-  await template.selectOption({ label: "Story Readiness" });
-  await expect(inspector.getByRole("combobox", { name: "Version" }).locator("option:checked")).toHaveText("1.0.0 (newest)");
-  await savesInTheHeader(page);
-});
-
 for (const [what, address, act] of [
   ["a card description", "/#/templates", (page: Page) => page.getByRole("combobox", { name: "Tasks" }).selectOption({ label: "None" })],
   ["the days deleted items are kept", "/#/config", (page: Page) => page.getByRole("textbox", { name: "Keep deleted items for (days)" }).fill("7")],

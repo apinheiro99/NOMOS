@@ -19,7 +19,7 @@ const DRAWN: Record<GovernedItem, Record<string, string[]>> = {
   },
 };
 const owner = emptyDirectory().actors[0];
-const directory: ActorDirectory = { ...emptyDirectory(), defaults: { story: "agent", task: "agent", issue: null }, actors: [owner, { ...owner, id: "agent", name: "Agent", account: "agent" }, { ...owner, id: "reader", name: "Reader", account: "reader", permissions: ["read"] }] };
+const directory: ActorDirectory = { ...emptyDirectory(), defaults: { story: "agent", task: "agent", issue: null }, actors: [owner, { ...owner, id: "agent", name: "Agent", account: "agent" }, { ...owner, id: "gpt", name: "GPT", account: "gpt" }, { ...owner, id: "reader", name: "Reader", account: "reader", permissions: ["read"] }] };
 const statesOf = (type: GovernedItem) => DEFAULT_WORKFLOW.states.filter((s) => s.itemType === type);
 
 test("transition matrix: drawn moves are allowed, every other pair of States is denied, for each kind of actor and assignee", () => {

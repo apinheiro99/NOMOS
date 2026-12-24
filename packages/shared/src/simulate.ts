@@ -1,4 +1,4 @@
-import { artifactProblem, recipientOf, type ArtifactInput, type ArtifactModel } from "./artifacts.ts";
+import { artifactProblem, type ArtifactInput, type ArtifactModel } from "./artifacts.ts";
 import { DEFAULT_ACTOR, findPill } from "./pills.ts";
 import { defaultActorId, type ActorDirectory, type ExecutionType, type ItemType } from "./project.ts";
 import type { Transition, WorkflowDocument } from "./workflow.ts";
@@ -85,18 +85,6 @@ export function simulate(doc: WorkflowDocument, directory: ActorDirectory, input
     const pill = findPill(use.pill, use.version);
     if (pill?.id === "set-blocked") {
       steps.push({ name: pill.name, outcome: "planned", detail: use.params.value === "true" ? "Would block the item." : "Would unblock the item." });
-      continue;
-    }
-    if (pill?.id === "assign-recipient") {
-      if (requiredArtifact(doc, transition)?.id !== use.params.artifact) return deny(pill.name, "Assign Recipient reads the artifact this Transition asks for.");
-      if (input.artifact === undefined) { steps.push({ name: pill.name, outcome: "planned", detail: "Would assign to the actor named in Recipient actor." }); continue; }
-      const recipient = recipientOf(directory.actors, input.artifact);
-      if (!recipient) return deny(pill.name, "Recipient actor does not name an actor of this project.");
-      steps.push({ name: pill.name, outcome: "planned", detail: `Would assign to ${recipient.name}.` });
-      continue;
-    }
-    if (pill?.id === "assign-author") {
-      steps.push({ name: pill.name, outcome: "planned", detail: "Would assign to the author of the latest artifact of that model on the item." });
       continue;
     }
     if (pill?.id !== "assign-actor") return deny(pill?.name ?? use.pill, `Unknown Effect ${use.pill} v${use.version}.`);

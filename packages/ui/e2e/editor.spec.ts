@@ -446,11 +446,11 @@ test("19-20/12: the palette of a Task workflow offers exactly these rules", asyn
   await expect(group("Git").getByRole("button")).toHaveText(["Require Merge Context", "Require CI Passing", "Create Branch", "Commit", "Push", "Merge", "Delete Branch"]);
 });
 
-test("19-20/12: Assign to offers keep, By Execution Type, each actor and the two answers to a request", async ({ page }) => {
+test("19-20/12: Assign to offers keep, By Execution Type, and each actor", async ({ page }) => {
   await page.goto("/#/workflow/gpt-only");
   await transition(page, "To Do", "In Progress").focus();
   await page.keyboard.press("Enter");
-  await expect(inspector(page).getByLabel("Assign to").locator("option")).toHaveText(["Keep the assignee", "By Execution Type (Actors)", "Product Owner", "GPT", "Auditor", "Assign To Requested", "Return To Author"]);
+  await expect(inspector(page).getByLabel("Assign to").locator("option")).toHaveText(["Keep the assignee", "By Execution Type (Actors)", "Product Owner", "GPT", "Auditor"]);
 });
 
 test("who moves the Story when its last Task closes is chosen on All Tasks closed", async ({ page }) => {
