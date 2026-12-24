@@ -11,7 +11,7 @@ const NEED = { required: "required, not None", required_allow_none: "required, w
 export const descriptionField = (what: string, contract: Contract) => {
   if (contract === null) return z.string().describe(what);
   const { sections, fieldRules, agentInstructions }: DescriptionContract = Array.isArray(contract) ? { sections: contract } : contract;
-  const names = sections.map((s) => (fieldRules?.[s] ? `${s} (${NEED[fieldRules[s].requirement]})` : s)).join(", ");
+  const names = sections.map((s) => (fieldRules && Object.hasOwn(fieldRules, s) ? `${s} (${NEED[fieldRules[s].requirement]})` : s)).join(", ");
   const guidance = agentInstructions ? `\n\nAuthor instructions, guidance only, never copy them into the description:\n${agentInstructions}` : "";
   return z.string().describe(`${what} Sections, in this order, each a bold line on its own (**Name**) followed by its text: ${names}.${fieldRules ? "" : " Write None where a section does not apply."}${guidance}`);
 };

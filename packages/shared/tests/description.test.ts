@@ -73,3 +73,15 @@ test("#200: a Task keeps exactly one Execution Type under rules", () => {
   assert.match(descriptionProblem("task", body({ "Execution Type": "None", Goal: "g" }), contract)!, /Execution Type/);
   assert.match(descriptionProblem("task", body({ Goal: "g" }), contract)!, /missing: Execution Type/);
 });
+
+test("#200: an empty description is taken only when every section is optional", () => {
+  const rule = (requirement: "required" | "required_allow_none" | "optional") => ({ requirement, instructions: "x" });
+  const one = { sections: ["Notes"], fieldRules: { Notes: rule("optional") } };
+  const two = { sections: ["Notes", "More"], fieldRules: { Notes: rule("optional"), More: rule("optional") } };
+  for (const contract of [one, two]) for (const kind of ["task", "story"] as const) for (const text of ["", "   \r\n"]) assert.equal(descriptionProblem(kind, text, contract), null, JSON.stringify(text));
+  assert.match(descriptionProblem("story", "**Notes**\n", one)!, /empty: Notes/);
+  assert.match(descriptionProblem("story", "free text", one)!, /text before/);
+  for (const asked of ["required", "required_allow_none"] as const) assert.match(descriptionProblem("story", "", { sections: ["Notes", "More"], fieldRules: { Notes: rule("optional"), More: rule(asked) } })!, /A description is required/);
+  assert.match(descriptionProblem("story", "", { sections: ["Notes"] })!, /A description is required/);
+  assert.match(descriptionProblem("task", "", { sections: ["Execution Type", "Notes"], fieldRules: { "Execution Type": rule("required"), Notes: rule("optional") } })!, /A description is required/);
+});

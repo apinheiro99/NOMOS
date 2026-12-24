@@ -51,7 +51,7 @@ export function descriptionProblem(kind: DescriptionKind, text: string, contract
   const requirement = (name: string) => fieldRules?.[name]?.requirement ?? "required_allow_none";
   const asked = expected.map((n) => (requirement(n) === "optional" ? `${n} (optional)` : n)).join(", ");
   const where = `The ${kind} description must have these bold sections, once each and in this order: ${asked}.`;
-  if (!text.trim()) return `A description is required. ${where}`;
+  if (!text.trim() && expected.some((n) => requirement(n) !== "optional")) return `A description is required. ${where}`;
   const { before, found } = sectionsOf(text);
   const names = found.map((s) => s.name);
   const written = (s: (typeof found)[number]) => s.body.join("\n").trim();

@@ -539,6 +539,23 @@ test("#200: the card tools hold a Task and a Story to the rules before anything 
   }
 }));
 
+test("#200: with every section optional the card tools take an empty description", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, client } = await setup(pool);
+  const text = "**Notes**\nn";
+  const fieldRules = { Notes: { requirement: "optional" as const, instructions: "n" } };
+  for (const id of ["task-description", "story-description"]) await use.templates.publish({ ...ruled, id, name: id, text, fieldRules });
+  const mcp = new Client({ name: "test", version: "1" });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await Promise.all([createNomosServer([createTaigaConnector(client, await use.templates.cardContracts())], use).connect(far), mcp.connect(near)]);
+  for (const kind of ["tasks", "userstories"]) {
+    const made = await mcp.callTool({ name: `taiga_${kind}_create`, arguments: { project: 1, subject: "s", description: "" } });
+    assert.equal(made.isError, undefined, JSON.stringify(made));
+    const card = JSON.parse((made.content as { text: string }[])[0].text) as { id: number; version: number };
+    const update = await mcp.callTool({ name: `taiga_${kind}_update`, arguments: { id: card.id, version: card.version, description: "" } });
+    assert.equal(update.isError, undefined, JSON.stringify(update));
+  }
+}));
+
 test("#200: over HTTP a publication is 201, a taken number 409, a wrong rule 422, and two writers give one version", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
   const server = createServer((req, res) => void handleApi(use, new URL(req.url!, "http://x").pathname, req, res));

@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createNomosServer } from "../dist/server.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
+import { descriptionField } from "../dist/connectors/taiga/tools/description.js";
 
 function fakeClient() {
   const calls = [];
@@ -342,4 +343,11 @@ test("the built shared module carries the description contracts and the bootstra
   assert.deepEqual(shared.descriptionContract("story"), STORY);
   for (const name of ["library.json", "default-project-v1.0.0.json", "default-workflow-v1.0.0.json"]) assert.ok(name in files.TEMPLATE_FILES, name);
   assert.equal(shared.descriptionProblem("task", cardText()), null);
+});
+
+test("#200: the description argument announces only the rules a heading really has", () => {
+  const told = (fieldRules: Record<string, { requirement: "required" | "optional"; instructions: string }>) => descriptionField("D.", { sections: ["constructor", "toString"], fieldRules }).description!;
+  assert.match(told({}), /: constructor, toString\./);
+  assert.doesNotMatch(told({}), /undefined/);
+  assert.match(told({ constructor: { requirement: "required", instructions: "c" }, toString: { requirement: "optional", instructions: "t" } } as never), /constructor \(required, not None\), toString \(optional, may be left out\)/);
 });
