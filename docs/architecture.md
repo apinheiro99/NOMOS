@@ -1592,6 +1592,7 @@ A localização física final é decisão de deploy posterior.
 
 Credenciais de produto são administradas pela UI sempre que o NOMOS pode possuí-las com segurança; configuração operacional de arquivo tem **um único dono físico**: `nomos-private/.env`.
 
+- túnel MCP: como no REACH, produção sempre sobe `nomos`, `nomos-postgres` e `nomos-tunnel`. O host guarda `<dados>/bin/tunnel-client` e `<dados>/tunnel/` (`tunnel-client.yaml` e as credenciais), colocados uma vez; o deploy só passa com o túnel pronto. Só o staging declara `--tunnel off`, na esteira;
 - token MCP de um agente: criado em Config e mostrado uma vez; o banco guarda só o hash. Quando um cliente externo precisa reusar o valor em runtime (GPT/Claude/tunnel), a única cópia file-backed permitida fica em `nomos-private/.env`;
 - a identidade é presa ao caminho, nunca escolhida por quem chama: cada entrada local usa um só token, e o túnel de um agente impõe o `Authorization` dele, ignorando o que o chamador enviar. Isso cobre o engano e a troca pelo caminho normal; quem administra o host (root ou equivalente) lê as credenciais e é infraestrutura confiável, não há isolamento contra ele;
 - senha que o NOMOS usa para entrar em outro sistema (Taiga): fica cifrada no banco com `NOMOS_SECRET_KEY`; não volta para `.env`;
@@ -1704,6 +1705,14 @@ O tamanho do lote de integração é decisão operacional e **não deriva de `ma
 Quando um helper passa a ser parte permanente do produto ou do fluxo governado, deve migrar para capability/runner tipado em TypeScript, com owner, contrato e testes claros. Helpers temporários devem ser removidos quando sua função for absorvida. Não criar uma camada permanente de automação paralela em `.mjs`.
 
 ---
+
+### Branch `staging`: testar no servidor sem produção
+
+- `staging` é protegida, com *force push* liberado. Push nela roda a esteira até o E2E do staging; nunca gera release tag, publicação no GitHub, deploy de produção nem rollback. Nas demais branches o push só valida.
+- Usar: `git push --force origin <branch>:staging` (a branch precisa partir da `main` atualizada). Se aquele commit já passou nos testes, eles não repetem.
+- Correção feita direto na `staging` volta por MR para a branch de origem, sem "delete source branch", antes de sobrescrever a `staging` de novo.
+- A `staging` usa as mesmas chaves da `main`: quem integra revisa antes qualquer mudança em `.gitlab-ci.yml`, `scripts/git-ci` ou `deploy/prod`.
+- O banco do staging é persistente. Migration testada que não vá para a `main`: rodar o job manual `Reset Staging` e depois repetir `Deploy Staging`.
 
 ## 18. Estado da migração e composition root atual
 
