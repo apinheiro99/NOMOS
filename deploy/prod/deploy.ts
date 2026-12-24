@@ -1,7 +1,7 @@
 // The deploy transaction. It runs ON the target host (scripts/git-ci/remote-deploy.ts brings it there) and needs only Node 26 and Docker Compose.
 //   node deploy/prod/deploy.ts deploy   --image <registry image@sha256> --order <pipeline iid> [--release <tag>] --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
 //   node deploy/prod/deploy.ts rollback --root <dir> --private <dir> --bind <address> --admin-allow-from <list>
-//   both also take: --allowed-hosts <list>  --tunnel on|off (default off)  and, for a rehearsal beside a real stack, --stack <name> --port <n>
+//   both also take: --allowed-hosts <list>  --tunnel off (only for an installation without the tunnel, such as staging)  and, for a rehearsal beside a real stack, --stack <name> --port <n>
 // <root>/state/state.json names two known-good deployments, `current` and `previous`. A candidate becomes `current` only after /readyz answers with
 // its exact build and commit. Otherwise the current image comes back. Only images are exchanged: no rollback touches the schema or restores a dump.
 // The result is one JSON object on stdout; everything else goes to stderr. Exit: 0 done, 1 candidate failed, 2 refused before any change.
@@ -257,10 +257,10 @@ export function parseArgs(argv: string[]) {
     flags[name] = rest[i + 1];
   }
   const need = (name: string) => flags[name] || (() => { throw new Error(`missing --${name}`); })();
-  if (!["on", "off", undefined].includes(flags.tunnel)) throw new Error("--tunnel is on or off");
+  if (flags.tunnel !== undefined && flags.tunnel !== "off") throw new Error("--tunnel only accepts off");
   const target: Target = {
     root: path.resolve(need("root")), private: path.resolve(need("private")), bind: need("bind"), adminAllowFrom: need("admin-allow-from"),
-    allowedHosts: flags["allowed-hosts"] ?? "", tunnel: flags.tunnel === "on", stack: flags.stack ?? "nomos", port: Number(flags.port ?? 8800), attempts: 60,
+    allowedHosts: flags["allowed-hosts"] ?? "", tunnel: flags.tunnel !== "off", stack: flags.stack ?? "nomos", port: Number(flags.port ?? 8800), attempts: 60,
   };
   if (command === "rollback") return { command, target } as const;
   const order = Number(need("order"));

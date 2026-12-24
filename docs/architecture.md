@@ -1349,9 +1349,29 @@ O server decide **quem** deve ser acordado; cada cliente decide **qual endpoint 
 
 #### Claude Code
 
-O wake de Claude reutiliza somente o mecanismo comprovado no Bridge legado: descoberta exata da sessão conectada e entrega nativa por `SendMessage`.
+Há dois clientes para o mesmo contrato de inbox. **Use um por chat**: os dois juntos acordam a sessão em dobro.
 
-Esse código pertence ao **`client/runner` local**, não a `packages/notifier`: o notifier é browser-safe e sua arquitetura proíbe dependências Node como `child_process`.
+##### Mod `/nomos` (instalado pelo próprio NOMOS)
+
+Plugin do Claude Code em `packages/client/mod`. `/nomos` lista os projetos do agente, `/nomos <projeto>` liga **aquele chat** a um projeto e `/nomos off` desliga.
+
+Pulsação: o mod e a extensão do Chrome consultam o NOMOS a cada 30 s com o próprio token de aviso. Abaixo do prompt o mod escreve `● Wake-up on: <projeto>` (verde) ou `off` (vermelho); a extensão põe o ponto da mesma cor no ícone e a mesma frase no popup, com os projetos que atende. Vermelho vale para servidor sem resposta e para token recusado.
+
+Atualização do mod: ao abrir o chat e a cada 10 min ele baixa `/claude-plugin.zip` com o token de aviso, compara com `~/.nomos-plugin`, grava o que mudou (primeiro ao lado, depois renomeia) e pede `/reload-plugins`. NOMOS fora ou download incompleto não mexe na cópia em uso. Nenhum modelo é chamado.
+
+Atualização da extensão: a pessoa escolhe uma vez, numa janelinha aberta pelo popup, a pasta de onde o Chrome a carregou. A cada 10 min ela compara com `/chrome-extension.zip` (rede de administração), grava o que mudou e se recarrega. Usa o mesmo atualizador do mod (`packages/notifier/src/update.ts`).
+
+- o timer roda dentro da sessão: esperar não chama o modelo; só o wake vira um prompt;
+- a ligação vive em memória e é do chat: cada chat é acordado apenas pelo seu projeto, sem registry de sessões nem socket;
+- as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;
+- distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, nas mesmas condições de `/chrome-extension.zip`, ou de qualquer rede com um notifier token válido (a máquina do agente raramente é de administrador); a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
+- o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
+
+##### Runner local
+
+O wake pelo runner reutiliza somente o mecanismo comprovado no Bridge legado: descoberta exata da sessão conectada e entrega nativa por `SendMessage`.
+
+Esse código pertence ao **runner local**, não a `packages/notifier`: o notifier é browser-safe e sua arquitetura proíbe dependências Node como `child_process`.
 
 Contrato do runner:
 
@@ -1572,6 +1592,7 @@ A localização física final é decisão de deploy posterior.
 
 Credenciais de produto são administradas pela UI sempre que o NOMOS pode possuí-las com segurança; configuração operacional de arquivo tem **um único dono físico**: `nomos-private/.env`.
 
+- túnel MCP: como no REACH, produção sempre sobe `nomos`, `nomos-postgres` e `nomos-tunnel`. O host guarda `<dados>/bin/tunnel-client` e `<dados>/tunnel/` (`tunnel-client.yaml` e as credenciais), colocados uma vez; o deploy só passa com o túnel pronto. Só o staging declara `--tunnel off`, na esteira;
 - token MCP de um agente: criado em Config e mostrado uma vez; o banco guarda só o hash. Quando um cliente externo precisa reusar o valor em runtime (GPT/Claude/tunnel), a única cópia file-backed permitida fica em `nomos-private/.env`;
 - a identidade é presa ao caminho, nunca escolhida por quem chama: cada entrada local usa um só token, e o túnel de um agente impõe o `Authorization` dele, ignorando o que o chamador enviar. Isso cobre o engano e a troca pelo caminho normal; quem administra o host (root ou equivalente) lê as credenciais e é infraestrutura confiável, não há isolamento contra ele;
 - senha que o NOMOS usa para entrar em outro sistema (Taiga): fica cifrada no banco com `NOMOS_SECRET_KEY`; não volta para `.env`;
@@ -1685,6 +1706,14 @@ Quando um helper passa a ser parte permanente do produto ou do fluxo governado, 
 
 ---
 
+### Branch `staging`: testar no servidor sem produção
+
+- `staging` é protegida, com *force push* liberado. Push nela roda a esteira até o E2E do staging; nunca gera release tag, publicação no GitHub, deploy de produção nem rollback. Nas demais branches o push só valida.
+- Usar: `git push --force origin <branch>:staging` (a branch precisa partir da `main` atualizada). Se aquele commit já passou nos testes, eles não repetem.
+- Correção feita direto na `staging` volta por MR para a branch de origem, sem "delete source branch", antes de sobrescrever a `staging` de novo.
+- A `staging` usa as mesmas chaves da `main`: quem integra revisa antes qualquer mudança em `.gitlab-ci.yml`, `scripts/git-ci` ou `deploy/prod`.
+- O banco do staging é persistente. Migration testada que não vá para a `main`: rodar o job manual `Reset Staging` e depois repetir `Deploy Staging`.
+
 ## 18. Estado da migração e composition root atual
 
 A migração estrutural para NOMOS já ocorreu. O produto atual usa um composition root pequeno em `packages/server/src/compose.ts`, que liga PostgreSQL, migrations, settings/login do Connector, Taiga Connector, use cases e a mesma superfície MCP sobre HTTP/stdio. Código e testes permanecem a autoridade da implementação concreta.
@@ -1709,7 +1738,7 @@ Tudo que for deletado continua recuperável no histórico até eventual decisão
 
 ## 18A. Workspace modular, Client/Runner e Git Capability
 
-O NOMOS adota um **modular monolith no server + runner local**, inspirado na separação já comprovada no REACH:
+O NOMOS adota um **modular monolith no server + runner local**:
 
 ```text
 packages/
@@ -1728,7 +1757,7 @@ packages/
 - `git`: capability coesa de Git — contratos tipados, validação mecânica/planner e executor seguro reutilizado pelo client; **não** armazena regras/configuração de projeto;
 - `shared`: somente contratos realmente transversais da plataforma; não é depósito genérico de lógica de domínio.
 
-Git **não** é um serviço separado no desenho alvo e não pertence ao Engine. A função antes exercida pelo GitGate vira uma capability modular:
+Git **não** é um serviço separado no desenho alvo e não pertence ao Engine. O Git é uma capability modular:
 
 ```text
 Transition / Effect
@@ -1787,7 +1816,7 @@ Templates Git (commit/branch/merge quando necessários) são oficiais, versionad
 
 ### KISS/YAGNI
 
-Não criar `packages/gitgate` como cópia do produto/serviço antigo. Criar `packages/git` como capability interna coesa é permitido e aprovado; ele não possui DB/configuração própria. Não criar serviço remoto adicional, protocolo de receipts próprio ou segunda camada de autenticação NOMOS↔GitGate sem driver real. Se no futuro houver necessidade operacional concreta de separar o executor Git, a fronteira tipada permite extração posterior.
+Não criar uma cópia de um serviço Git separado. Criar `packages/git` como capability interna coesa é permitido e aprovado; ele não possui DB/configuração própria. Não criar serviço remoto adicional, protocolo de receipts próprio ou segunda camada de autenticação sem driver real. Se no futuro houver necessidade operacional concreta de separar o executor Git, a fronteira tipada permite extração posterior.
 
 ---
 
@@ -1877,7 +1906,7 @@ Regras operacionais:
 13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
 14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Depois do cutover, o transporte apenas acorda; o agente drena a inbox, relê o contexto autoritativo e marca os ponteiros consumidos como lidos.
 
-O padrão de referência é o que funcionou no REACH: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
+O padrão é: Story representa um objetivo coerente; Task é a unidade executável; cada transição relevante carrega artefato tipado; assignee mostra quem age agora. O NOMOS **não** herda a Story final de engineering review nem qualquer cerimônia que não tenha driver atual.
 
 ---
 

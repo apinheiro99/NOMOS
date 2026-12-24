@@ -16,6 +16,8 @@ export type State = {
   lastSendAt?: number;
   lastFailAt?: number;
   status?: string;
+  /** Whether NOMOS answered the last heartbeat. */
+  up?: boolean;
 };
 
 export type Delivery = {
