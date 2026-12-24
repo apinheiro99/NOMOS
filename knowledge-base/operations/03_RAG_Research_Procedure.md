@@ -1,7 +1,7 @@
 ---
 title: NOMOS RAG Research Procedure
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-23
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -29,6 +29,10 @@ Use the project RAG as engineering evidence without confusing literature with NO
 Example:
 
 `How should TDD verify asynchronous retry, bounded backoff and idempotency using deterministic time without flaky sleeps?`
+
+## Mandatory research gates
+
+GPT performs 15-20 distinct English RAG queries without collection filters and relevant external web research for each Implementation Blueprint and independent implementation validation. Cover architecture, contracts, test design, failure modes, code quality, single ownership, KISS and YAGNI. Record material findings and any unavailable source honestly. Do not delegate this research to Claude Code.
 
 ## Evidence rule
 

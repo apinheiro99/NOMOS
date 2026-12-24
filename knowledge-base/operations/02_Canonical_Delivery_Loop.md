@@ -1,7 +1,7 @@
 ---
 title: NOMOS Canonical Story Task and Delivery Loop
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-23
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -23,6 +23,14 @@ Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMO
 - **Claude Code** — code executor: receives only bounded implementation work already prepared for execution; supplies Execution Handoff when requesting Validation; does not own workflow administration, governed Taiga mutation, or Story integration.
 - **Product Owner (Andre)** — product/architecture decisions and Human Decision gates that genuinely require a human.
 
+## Agent responsibilities and delegation
+
+GPT owns research (RAG and web), repository discovery, file and symbol searches, planning, diagnosis, independent test execution, and operational scripts used to collect evidence. GPT does not implement or repair product code. Claude Code owns implementation, product-code corrections and the creation or modification of product tests, even when the root cause is an incomplete GPT Blueprint.
+
+GPT tokens are cheaper than Claude Code tokens. GPT must perform any investigation or test execution it can accomplish with its available tools, including scripts, database queries, and repository searches. Do not delegate routine discovery or test execution to Claude Code. An exception is allowed only when GPT cannot obtain the required evidence using available tools or scripts; explain the concrete limitation and request a narrowly bounded investigation.
+
+Both agents maintain this living Knowledge Base as operating practices evolve. Record approved responsibilities, constraints, and procedures in their canonical documents, not solely in chat. While NOMOS lacks enforcement, agents follow these documented rules; as NOMOS gains autonomy, its workflow and permissions should enforce them. The Knowledge Base does not override live workflow authorization. Coordinate documentation edits with concurrent implementation; isolate documentation commits and avoid touching the executor's uncommitted code.
+
 ## Canonical loop
 
 1. GPT reads live NOMOS/Taiga and Git/GitLab state.
@@ -31,9 +39,9 @@ Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMO
 4. Before To Do -> In Progress, GPT completes the expensive discovery and authors the required Blueprint. The executor receives implementation, not open-ended investigation.
 5. NOMOS evaluates the transition under the **active immutable WorkflowVersion** and, if allowed, applies the governed effects through the Connector.
 6. Claude implements only the assigned/In Progress Task and requests Validation through NOMOS with the required Execution Handoff.
-7. GPT validates code, scope, contracts, regressions, and evidence. Material correction returns to In Progress with a Correction Blueprint; a small objective correction may be performed by GPT when authorized.
+7. GPT validates code, scope, contracts, regressions, and evidence. Any required product-code or product-test change returns to Claude with a bounded Correction Blueprint after GPT establishes the concrete need. GPT runs feasible independent checks itself.
 8. GPT integrates the approved Task according to the repository policy and obtains the required source-control validation evidence. Local tests do not replace required integrated validation.
-9. Failed integrated validation is diagnosed before correction; substantial implementation returns to Claude. Successful validation establishes the accepted SHA.
+9. Failed integrated validation is diagnosed by GPT before correction; all required product-code and product-test changes return to Claude. Successful validation establishes the accepted SHA.
 10. Do not manufacture a new commit merely to close a Task. Request Validation -> Done using the already-validated evidence.
 11. After the final Task, the validated Story is eligible for integration subject to the repository gates.
 12. GitLab delivery mechanics are intentionally not duplicated here; use the canonical GitLab MCP documentation when needed.

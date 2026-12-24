@@ -1,6 +1,6 @@
 ---
 title: NOMOS Handoff and Validation Gates
-version: 1.1.0
+version: 1.2.0
 updated: 2026-12-23
 status: active
 doc_type: procedure
@@ -29,7 +29,7 @@ Before To Do/Request -> In Progress, GPT must verify against the same exact base
 - consumers, dependencies, interfaces, versioned contracts, fixtures, and data;
 - product/architecture decisions already resolved;
 - concrete TDD RED/GREEN/REFACTOR plan and commands;
-- material RAG/external evidence when relevant;
+- RAG and external research evidence, following the canonical research procedure;
 - unchanged boundaries and prohibited actions.
 
 GPT authors every required non-code input before handoff: schemas, business fixtures, identifiers, configuration data, templates, decisions, and acceptance examples.
@@ -67,7 +67,9 @@ When Claude requests Validation, GPT independently verifies:
 7. required local evidence;
 8. Story-branch CI after integration/push.
 
-A substantial defect returns to In Progress with a bounded Correction Blueprint. A small deterministic correction may be made by GPT when authorized.
+GPT executes feasible independent tests and investigations before returning work. A missing test result is not by itself a code defect: inspect existing coverage, run the relevant checks, and identify the root cause and responsibility (GPT planning, Claude implementation, or GPT validation). If product code or product tests need changes, return to In Progress with a bounded Correction Blueprint, regardless of who caused the problem. GPT does not repair product code or write product tests. If a required external gate cannot run yet, record the blocker rather than inventing a defect or delegating routine test execution. Claude may investigate only a concrete evidence gap that GPT cannot resolve with available tools or scripts.
+
+See [[../operations/02_Canonical_Delivery_Loop|Agent responsibilities and delegation]] for the canonical division of work.
 
 ## Closing gate
 
