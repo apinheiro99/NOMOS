@@ -1,3 +1,5 @@
+> **Installing with an AI agent** (Claude Code, Codex, Copilot CLI...)? There is a ready-made prompt: [copy and paste it](#install-with-an-ai-agent).
+
 <div align="center">
 
 <img src="docs/assets/logo.svg" alt="NOMOS logo" width="120" height="120">
@@ -341,6 +343,29 @@ Live work, order and execution evidence live in the NOMOS project in Taiga; arch
 
 ## Running it
 
+### Server install (one command)
+
+On a Debian or Ubuntu host with `git`:
+
+```bash
+sudo ./install.sh
+```
+
+It installs Docker and Node when missing, builds the image from this checkout, starts NOMOS with its PostgreSQL and waits until the server reports ready. Running it again updates the installation, with a database backup first. The UI answers only on the machine itself (`http://127.0.0.1:8800`); to open it to a network, set `NOMOS_BIND` and `NOMOS_ADMIN_ALLOW_FROM` on the first install.
+
+Everything private lives in `/projects/nomos-private`: reused when it exists, created with new random secrets when it does not. Back up that folder and you can rebuild the host.
+
+### Install with an AI agent
+
+```text
+Install NOMOS from this repository on this machine.
+1. Read README.md and install.sh before running anything.
+2. Run: sudo ./install.sh
+3. If /projects/nomos-private exists, reuse it: do not delete, overwrite or print its contents.
+4. Check that http://127.0.0.1:8800/readyz answers and give me the address.
+Never print passwords, keys or tokens. Ask me before changing anything outside this project.
+```
+
 Needs Node 26 or newer.
 
 ```bash
@@ -351,7 +376,7 @@ npm test                  # unit, contract, server and repository tests
 npm run test:ui           # Playwright against the production build
 ```
 
-With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it.
+With `DATABASE_URL` set, the server applies its PostgreSQL migrations before it opens the port; the UI then works on real projects. Without it, the UI opens with demo data. The database tests also need `DATABASE_URL` and are skipped without it. That includes `packages/ui/e2e/database.spec.ts`, which drives Workflow and Templates in the browser against a throwaway database (Taiga in memory); the other browser tests use demo data.
 
 A new NOMOS opens in a short guide, with the same forms as Connectors, Config and Projects: connect Taiga, create the token of the first agent (the command to add NOMOS to Claude Code is shown with it), then create or import the first project. Nothing is stored about the guide: it reads what exists, so after leaving it continues at the first missing step, and it never appears once the three exist.
 
@@ -464,3 +489,15 @@ The name reflects the product goal: govern execution of a methodology without bi
 ## License
 
 A final project license has not yet been selected. Until a license is added, all rights are reserved.
+
+## Claude Code: `/nomos`
+
+Wakes a chat when NOMOS has work for the agent. In NOMOS, open Notifications, press **Install in Claude Code** and paste the command in a terminal: it downloads the plugin from your own NOMOS, installs it for your user (valid in every folder) and configures address and token. Running it again updates. From this repository instead:
+
+```bash
+claude plugin marketplace add <git URL of this repository>
+claude plugin install nomos@nomos --config url=<NOMOS URL> --config token=<notification token>
+```
+
+In a chat: `/nomos` lists the projects, `/nomos <project>` connects this chat to one, `/nomos off` disconnects.
+The chat polls without calling the model; only a wake starts a turn. Use one chat per project: two chats on the same project are both woken.

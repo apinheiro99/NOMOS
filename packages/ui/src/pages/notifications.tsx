@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WAKE_VARIABLES, type AgentToken, type NotificationSettings } from "@nomos/shared";
 import { useEffect, useRef, useState } from "react";
 import { keys, useApi } from "../api/context.ts";
+import { Dialog } from "../components/dialog.tsx";
 import { SaveProblem } from "../components/save-status.tsx";
 import { useSaving } from "../components/saving.tsx";
 import { Badge, Button, EmptyState, ErrorState, Field, LinkButton, Loaded, Panel, When, messageOf } from "../components/ui.tsx";
@@ -68,16 +69,23 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   );
 }
 
+/** One line that downloads the plugin from this NOMOS and installs it for the user, already configured. Running it again updates. */
+const installCommand = (origin: string, token: string) =>
+  `curl -fsS -H "authorization: Bearer ${token}" ${origin}/claude-plugin.zip -o ~/.nomos-plugin.zip && unzip -qo ~/.nomos-plugin.zip -d ~/.nomos-plugin && claude plugin marketplace add ~/.nomos-plugin && claude plugin install nomos@nomos --config url=${origin} --config token=${token}`;
+
 function Tokens() {
   const api = useApi();
   const queries = useQueryClient();
   const agents = useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
   const [shown, setShown] = useState<{ agent: string; token: string }>();
+  const [installing, setInstalling] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: keys.agents });
+  // The mod is Claude Code's: an agent woken as GPT cannot install it. Agents made before the wake kind existed are all stored as claude, so a GPT name leaves too.
+  const claudes = (agents.data ?? []).filter((a) => (a.wakeKind ?? "claude") === "claude" && !/gpt/i.test(a.name));
   const create = useMutation({ mutationFn: (agent: AgentToken) => api.agents.createNotifier(agent.id).then((c) => ({ agent: agent.name, token: c.token })), onSuccess: (made) => { setShown(made); void refresh(); } });
   const revoke = useMutation({ mutationFn: (agent: AgentToken) => api.agents.revokeNotifier(agent.id), onSuccess: () => { setShown(undefined); void refresh(); } });
   return (
-    <Panel title="Notifier tokens" actions={<><span className="muted small">One per agent. It only lists what is waiting and cannot move work.</span><LinkButton href="/chrome-extension.zip">Download Chrome extension</LinkButton></>}>
+    <Panel title="Notifier tokens" actions={<><span className="muted small">One per agent. It only lists what is waiting and cannot move work.</span><LinkButton href="/chrome-extension.zip">Download Chrome extension</LinkButton><Button weight="secondary" onClick={() => setInstalling(true)}>Install in Claude Code</Button></>}>
       <Loaded query={agents}>{(list) => list.length === 0 ? (
         <EmptyState title="No agents yet">Add an agent on the Actors page, then make its token here.</EmptyState>
       ) : (
@@ -102,6 +110,25 @@ function Tokens() {
           <p className="small warn">Token of {shown.agent}. Shown once: paste it in the extension or the runner now. NOMOS keeps only a fingerprint.</p>
           <CopyField label="Notifier token" value={shown.token} />
         </div>
+      )}
+      {installing && (
+        <Dialog title="Install in Claude Code" onClose={() => setInstalling(false)}>
+          <div className="body">
+            {shown && claudes.some((a) => a.name === shown.agent) ? (
+              <>
+                <p>Paste this once in a terminal of the machine (Linux or macOS). It carries the token of {shown.agent}. Then, in any chat: <code>/nomos project</code>.</p>
+                <CopyField label="Install command" value={installCommand(location.origin, shown.token)} />
+              </>
+            ) : (
+              <>
+                <p>Choose the agent. A new token replaces its previous one, so clients using the old one stop.</p>
+                <p className="row">{claudes.map((a) => <Button key={a.id} weight="secondary" disabled={create.isPending} onClick={() => create.mutate(a)}>Command for {a.name}</Button>)}</p>
+              </>
+            )}
+            {create.isError && <p role="alert">{messageOf(create.error)}</p>}
+            <footer><Button weight="primary" onClick={() => setInstalling(false)}>Close</Button></footer>
+          </div>
+        </Dialog>
       )}
     </Panel>
   );

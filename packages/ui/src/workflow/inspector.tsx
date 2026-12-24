@@ -223,7 +223,11 @@ function attach(document: Props["document"], template: TemplateVersion, onEdit: 
     // What was written only here gives way to the library template of the same name.
     ?? document.artifacts.find((a) => a.templateId === undefined && a.name.toLowerCase() === template.name.toLowerCase());
   const id = held?.id ?? newId();
-  if (!held) onEdit({ type: "add-artifact", id });
+  if (!held) {
+    onEdit({ type: "add-artifact", id });
+    // Whoever answered this template at another version answers the new entry too.
+    for (const a of document.artifacts) if (same.some((s) => a.answers.includes(s.id))) onEdit({ type: "update-artifact", id: a.id, patch: { answers: [...a.answers, id] } });
+  }
   onEdit({ type: "update-artifact", id, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules, ...(!held && same[0] && { answers: same[0].answers }) } });
   return id;
 }

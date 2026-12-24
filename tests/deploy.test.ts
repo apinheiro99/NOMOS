@@ -102,7 +102,7 @@ test("deploy: a first deployment that fails is stopped, not left restarting", as
   assert.equal(readState(h.target).current, null);
 });
 
-test("deploy: with the tunnel on, a tunnel that does not connect fails the candidate", async () => {
+test("deploy: a tunnel that does not connect fails the candidate", async () => {
   const h = host({ tunnel: true, tunnelReady: false });
   await assert.rejects(deploy(h.target, image(1), 1, h.deps), /tunnel-client is missing/);
   assert.equal(h.calls.length, 0);
@@ -183,7 +183,10 @@ test("rollback: goes to the previous image without touching the database; older 
 
 test("deploy arguments: deployment policy has no default and typos are refused", () => {
   const base = ["--root", "/srv/nomos", "--private", "/srv/nomos/private", "--bind", "127.0.0.1", "--admin-allow-from", "127.0.0.1"];
-  assert.equal(parseArgs(["rollback", ...base]).target.tunnel, false);
+  // Like REACH: the tunnel is part of the installation; only an installation that says so runs without it.
+  assert.equal(parseArgs(["rollback", ...base]).target.tunnel, true);
+  assert.equal(parseArgs(["rollback", ...base, "--tunnel", "off"]).target.tunnel, false);
+  assert.throws(() => parseArgs(["rollback", ...base, "--tunnel", "on"]), /--tunnel only accepts off/);
   assert.throws(() => parseArgs(["rollback", ...base.slice(0, -1), ""]), /missing --admin-allow-from/);
   assert.throws(() => parseArgs(["deploy", ...base, "--image", "r", "--order", "x"]), /--order/);
   assert.throws(() => parseArgs(["rollback", ...base, "--tunel", "on"]), /bad argument/);
@@ -243,6 +246,7 @@ test("remote deploy: a missing variable or an unexpected character stops before 
   assert.throws(() => remoteDeploy({ command: "deploy", target: "staging", evidence: "x" }, { ...sshEnv, RELEASE_IMAGE: "x; reboot" }, r.run), /unexpected characters/);
   assert.equal(r.all.length, 0);
   assert.throws(() => parseRequest(["deploy", "--evidence", "x"]), /usage/);
+  assert.throws(() => parseRequest(["deploy", "--target", "staging", "--evidence", "x", "--tunnel", "on"]), /usage/);
 });
 
 test("remote deploy: the test Taiga is started and removed on staging", () => {
@@ -276,4 +280,18 @@ test("staging gate: passes the exact release and names what is wrong otherwise",
   assert.deepEqual(await failures(await serve({ ...good, build: buildId(2) })), ["build"]);
   assert.deepEqual(await failures(await serve({ ...good, database: "down" }, 503)), ["ready", "database"]);
   assert.deepEqual(await failures(await serve(good, 200, 200)), ["mcp refuses a caller without a token"]);
+});
+
+test("remote deploy: only staging can be reset", () => {
+  assert.throws(() => parseRequest(["reset", "--target", "production"]), /usage/);
+  const r = sshRecorder(0, "");
+  assert.equal(remoteDeploy(parseRequest(["reset", "--target", "staging"]), sshEnv, r.run), 0);
+  assert.match(r.all[0].args.at(-1)!, /nomos-deploy reset$/);
+});
+
+test("remote deploy: only an installation declared without tunnel says so to the host", () => {
+  const evidence = path.join(mkdtempSync(path.join(tmpdir(), "nomos-evidence-")), "staging.json");
+  const r = sshRecorder(0, "{}");
+  remoteDeploy(parseRequest(["deploy", "--target", "staging", "--evidence", evidence, "--tunnel", "off"]), sshEnv, r.run);
+  assert.match(r.all[0].args.at(-1)!, /nomos-deploy deploy \S+ 42 gitlab-ci-token --tunnel off$/);
 });

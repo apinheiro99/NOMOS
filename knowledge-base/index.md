@@ -32,6 +32,7 @@ The KB contains durable operational knowledge. **Live work state never belongs h
 2. [[operations/01_Agent_Startup_and_Context_Recovery|Agent startup and context recovery]]
 3. [[operations/05_Taiga_Dogfood_Workflow|Taiga dogfood workflow]]
 4. [[operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
+   - [[operations/06_Staging_Branch|Staging branch]]
 5. [[workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
 6. [[workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
 7. [[mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]

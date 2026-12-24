@@ -397,6 +397,10 @@ test("Notifications: the wake messages save by themselves, a variable that does 
   const row = page.getByRole("row", { name: /Claude/ });
   await row.getByRole("button", { name: "Generate token" }).click();
   await expect(page.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
+  await page.getByRole("button", { name: "Install in Claude Code" }).click();
+  const install = page.getByRole("dialog", { name: "Install in Claude Code" });
+  await expect(install.getByRole("textbox", { name: "Install command" })).toHaveValue(/authorization: .*claude-plugin\.zip .*claude plugin install nomos@nomos .*nomos_notify_/);
+  await install.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("heading", { name: "Wake log" })).toBeVisible();
   await expect(page.getByText("No wakes yet")).toBeVisible();
 });

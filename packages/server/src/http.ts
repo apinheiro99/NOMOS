@@ -8,7 +8,7 @@ import { handleApi, readBody } from "./api.js";
 import type { UseCases } from "./use-cases.js";
 import { isLoopback, isTrustedHost, parseAllowlist } from "./network.js";
 import { Problem } from "./problem.js";
-import { extensionFiles, zip } from "./extension-zip.js";
+import { claudePluginFiles, extensionFiles, zip } from "./extension-zip.js";
 import { handleTaigaWebhook, parseWebhookDir } from "./webhook.js";
 import { refuseForgedWrite, sendJson, sendProblem, serveUi } from "./web.js";
 
@@ -33,6 +33,7 @@ export type NomosHttpConfig = {
 };
 
 const DEFAULT_UI_ROOT = path.resolve(import.meta.dirname, "../../ui/dist");
+const PLUGIN_ROOT = path.resolve(import.meta.dirname, "../../..");
 const DEFAULT_EXTENSION_ROOT = path.resolve(import.meta.dirname, "../../notifier");
 const list = (raw: string | undefined) => (raw ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -96,6 +97,30 @@ const bearer = (header: string | undefined): string | undefined => /^Bearer (.+)
 
 const text = (res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) =>
   void res.writeHead(status, { "content-type": "text/plain", ...headers }).end(body);
+
+const PLUGIN_ZIP = "nomos-claude-plugin.zip";
+
+function sendZip(req: IncomingMessage, res: ServerResponse, name: string, files: () => [string, Buffer][]): void {
+  if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
+  try {
+    const body = zip(files());
+    res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="${name}"`, "content-length": body.length, "cache-control": "no-store" });
+    res.end(body);
+  } catch {
+    text(res, 404, "This download is not built on this server");
+  }
+}
+
+async function handlePluginDownload(config: NomosHttpConfig, use: Inbox | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (isLoopback(config.host) && !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
+  try {
+    const sent = bearer(req.headers.authorization);
+    if (!sent || !(await use?.agents.notifierHolder(sent))) return text(res, 401, "Unauthorized", { "www-authenticate": "Bearer" });
+  } catch {
+    return text(res, 500, "Internal error");
+  }
+  sendZip(req, res, PLUGIN_ZIP, () => claudePluginFiles(PLUGIN_ROOT));
+}
 
 /** The read-only door of the notifiers: the credential says who asks, the project says where, and nothing here can write. */
 async function handleNotifications(config: NomosHttpConfig, pathname: string, use: Inbox | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -187,22 +212,17 @@ export function startNomosHttpServer(
     // NOMOS publishes no OAuth metadata: discovery gets the plain not-found of an unsupported feature, from any network.
     if (pathname === "/.well-known/oauth-protected-resource" || pathname === `/.well-known/oauth-protected-resource${config.path}`) return text(res, 404, "Not found");
 
+    // The machine that installs the plugin is rarely an admin one: a notifier token opens that one download.
+    if (pathname === "/claude-plugin.zip" && req.headers.authorization !== undefined) return void handlePluginDownload(config, useCases, req, res);
+
     // Everything else is for people: only listed networks, judged by the socket address (forwarding headers can be forged).
     if (!isAdmin(req.socket.remoteAddress) || !isTrustedHost(req.headers.host, config.allowedHosts)) return text(res, 403, "Forbidden");
     if (pathname.startsWith("/api/v1/")) {
       if (refuseForgedWrite(req, res)) return;
       return void handleApi(useCases, pathname, req, res);
     }
-    if (pathname === "/chrome-extension.zip") {
-      if (req.method !== "GET") return text(res, 405, "Method not allowed", { allow: "GET" });
-      try {
-        const body = zip(extensionFiles(config.extensionRoot));
-        res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="nomos-chrome-extension.zip"', "content-length": body.length, "cache-control": "no-store" });
-        return void res.end(body);
-      } catch {
-        return text(res, 404, "The extension is not built on this server");
-      }
-    }
+    if (pathname === "/chrome-extension.zip") return sendZip(req, res, "nomos-chrome-extension.zip", () => extensionFiles(config.extensionRoot));
+    if (pathname === "/claude-plugin.zip") return sendZip(req, res, PLUGIN_ZIP, () => claudePluginFiles(PLUGIN_ROOT));
     void serveUi(config.uiRoot, pathname, req, res);
   });
 
