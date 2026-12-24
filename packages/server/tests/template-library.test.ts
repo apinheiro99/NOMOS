@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { DEFAULT_WORKFLOW, TEMPLATE_CATALOG, headings } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, TEMPLATE_CATALOG, headings, seedLibrary } from "@nomos/shared";
 import { createConnectorSettings } from "../dist/connectors/settings.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -460,4 +460,119 @@ test("#164: a workflow stores only the reference, keeps the version it pinned, a
     await assert.rejects(use.workflows.saveDraft(project.id, draftVersion.number, { ...draftVersion.document, artifacts }, draftVersion.revision, "x"), { code, status: 422 });
   }
   assert.deepEqual(await stored(), before);
+}));
+
+const rules = { Goal: { requirement: "required" as const, instructions: "Say it." }, Proof: { requirement: "required_allow_none" as const, instructions: "Show it." }, Notes: { requirement: "optional" as const, instructions: "Explain." } };
+const ruled = { ...draft, text: "**Goal**\nSay it.\n\n**Proof**\nShow it.\n\n**Notes**\nExplain.", fieldRules: rules, agentInstructions: "AUTHOR_ONLY_200" };
+const COLUMNS_0026 = "id, version, type, name, body, field_rules, published_at";
+
+test("#200: 0027 recovers the author instructions of the exact rows 0022 wrote, and changes nothing else", needsDatabase, () => withDatabase(async (pool) => {
+  const before = await mkdtemp(path.join(tmpdir(), "nomos-mig-"));
+  const all = path.join(import.meta.dirname, "..", "migrations");
+  for (const file of await readdir(all)) if (file < "0027") await copyFile(path.join(all, file), path.join(before, file));
+  await migrate(pool, before);
+  await rm(before, { recursive: true });
+  const rows = async () => (await pool.query(`SELECT ${COLUMNS_0026} FROM template_versions ORDER BY id, version`)).rows;
+  await pool.query("UPDATE template_versions SET name = 'Renamed' WHERE id = 'implementation-blueprint'");
+  await pool.query("UPDATE template_versions SET body = body || ' edited' WHERE id = 'validation-approval'");
+  await pool.query("DELETE FROM template_versions WHERE id = 'story-readiness'");
+  await pool.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) VALUES ('mine', '1.0.0', 'artifact', 'Mine', '**One**\nx', '{}')");
+  const old = await rows();
+  await migrate(pool);
+  await migrate(pool);
+  assert.deepEqual(await rows(), old);
+  const found = (await pool.query<{ id: string; version: string; text: string | null }>("SELECT id, version, agent_instructions AS text FROM template_versions")).rows;
+  assert.deepEqual(found.filter((r) => r.text === null).map((r) => r.id).sort(), ["mine", "validation-approval"]);
+  assert.equal(found.length, 21);
+  assert.equal(found.filter((r) => r.text !== null).length, 19);
+  assert.match(found.find((r) => r.id === "implementation-blueprint" && r.version === "1.4.2")!.text!, /Mandatory GPT preflight checklist/);
+}));
+
+test("#200: a new database holds what the shipped catalog says, instruction by instruction", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const born = (await use.templates.library()).versions;
+  assert.deepEqual(born.map((v) => [v.id, v.version, v.agentInstructions]).sort(), seedLibrary().versions.map((v) => [v.id, v.version, v.agentInstructions]).sort());
+  assert.equal(born.filter((v) => v.agentInstructions).length, 21);
+}));
+
+test("#200: rules and instructions are published with the version, leave the older one alone and come back after a delete", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const of = async (version: string) => (await use.templates.library()).versions.find((v) => v.id === draft.id && v.version === version)!;
+  await use.templates.publish(ruled);
+  const first = await of("2.0.0");
+  assert.deepEqual([first.fieldRules, first.agentInstructions], [rules, "AUTHOR_ONLY_200"]);
+  // An older client sends only the text: nothing it does not know about is lost.
+  await use.templates.publish({ ...draft, version: "2.0.1", text: ruled.text });
+  assert.deepEqual([(await of("2.0.1")).fieldRules, (await of("2.0.1")).agentInstructions], [rules, "AUTHOR_ONLY_200"]);
+  await use.templates.publish({ ...ruled, version: "2.0.2", agentInstructions: "" });
+  await use.templates.publish({ ...ruled, version: "2.0.3", agentInstructions: null });
+  assert.deepEqual([(await of("2.0.2")).agentInstructions, (await of("2.0.3")).agentInstructions], ["", null]);
+  assert.deepEqual(await of("2.0.0"), first);
+  await assert.rejects(use.templates.publish({ ...ruled, version: "3.0.0", fieldRules: { Goal: rules.Goal } }), { code: "invalid-template" });
+  assert.equal((await use.templates.library()).versions.filter((v) => v.id === draft.id && v.version === "3.0.0").length, 0);
+  await use.templates.remove(draft.id, "2.0.0");
+  const [item] = (await use.retention.get()).items;
+  await use.retention.restore(item.key);
+  assert.deepEqual(await of("2.0.0"), first);
+}));
+
+test("#200: the card tools hold a Task and a Story to the rules before anything is written", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, client } = await setup(pool);
+  await use.templates.publish(ruled);
+  await use.templates.publish({ ...ruled, id: "story-description", name: "Story Description" });
+  const mcp = new Client({ name: "test", version: "1" });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await Promise.all([createNomosServer([createTaigaConnector(client, await use.templates.cardContracts())], use).connect(far), mcp.connect(near)]);
+  const good = "**Goal**\nreal\n\n**Proof**\nNone";
+  const tools = (await mcp.listTools()).tools;
+  for (const kind of ["tasks", "userstories"]) {
+    const told = JSON.stringify(tools.find((t) => t.name === `taiga_${kind}_create`)!.inputSchema);
+    assert.match(told, /Goal \(required, not None\).*Notes \(optional, may be left out\).*AUTHOR_ONLY_200/);
+    const refused = await mcp.callTool({ name: `taiga_${kind}_create`, arguments: { project: 1, subject: "s", description: "**Goal**\nNone\n\n**Proof**\np" } });
+    assert.match(JSON.stringify(refused), /cannot be None: Goal/);
+    const made = await mcp.callTool({ name: `taiga_${kind}_create`, arguments: { project: 1, subject: "s", description: good } });
+    assert.equal(made.isError, undefined, JSON.stringify(made));
+    // A description update is held to the same rules, and a refused one changes nothing.
+    const card = JSON.parse((made.content as { text: string }[])[0].text) as { id: number; version: number };
+    const update = await mcp.callTool({ name: `taiga_${kind}_update`, arguments: { id: card.id, version: card.version, description: "**Goal**\nNone\n\n**Proof**\np" } });
+    assert.match(JSON.stringify(update), /cannot be None: Goal/);
+  }
+}));
+
+test("#200: over HTTP a publication is 201, a taken number 409, a wrong rule 422, and two writers give one version", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const server = createServer((req, res) => void handleApi(use, new URL(req.url!, "http://x").pathname, req, res));
+  await new Promise<void>((done) => server.listen(0, done));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/v1/templates`;
+  const post = async (body: unknown) => (await fetch(url, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } })).status;
+  const count = async (version: string) => (await pool.query("SELECT 1 FROM template_versions WHERE id = $1 AND version = $2", [draft.id, version])).rowCount;
+  try {
+    assert.equal(await post(ruled), 201);
+    const read = await (await fetch(url)).json() as { versions: { id: string; version: string; agentInstructions: string | null; fieldRules: unknown }[] };
+    const found = read.versions.find((v) => v.id === draft.id && v.version === "2.0.0")!;
+    assert.deepEqual([found.agentInstructions, found.fieldRules], ["AUTHOR_ONLY_200", rules]);
+    assert.equal(await post(ruled), 409);
+    assert.equal(await post({ ...ruled, version: "3.0.0", fieldRules: { ...rules, Extra: rules.Goal } }), 422);
+    assert.equal(await count("3.0.0"), 0);
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      const fieldRules = JSON.parse(JSON.stringify({ ...rules, x: rules.Goal }).replace('"x":', `"${name}":`));
+      assert.equal(await post({ ...ruled, version: "3.0.0", fieldRules }), 422, name);
+    }
+    assert.equal(await count("3.0.0"), 0);
+    assert.deepEqual((await Promise.all([post({ ...ruled, version: "4.0.0" }), post({ ...ruled, version: "4.0.0" })])).sort(), [201, 409]);
+    assert.equal(await count("4.0.0"), 1);
+    assert.equal(await post({ ...ruled, version: "5.0.0", text: "**constructor**\nSay it.", fieldRules: { constructor: { requirement: "optional", instructions: "Say it." } } }), 201);
+    assert.equal(await count("5.0.0"), 1);
+  } finally {
+    server.close();
+  }
+}));
+
+test("#200: a template deleted before the instructions existed comes back with them unknown", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.publish(ruled);
+  await use.templates.remove(draft.id, "2.0.0");
+  await pool.query("UPDATE deleted_items SET data = jsonb_set(data, '{versions,0}', (data->'versions'->0) - 'agent_instructions')");
+  await use.retention.restore((await use.retention.get()).items[0].key);
+  assert.equal((await use.templates.library()).versions.find((v) => v.id === draft.id && v.version === "2.0.0")!.agentInstructions, null);
 }));

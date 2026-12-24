@@ -224,6 +224,18 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 }
 .live { flex: 1; min-height: 120px; overflow: hidden; border: 1px solid var(--c-control); border-radius: var(--radius-s); background: var(--c-elevated); }
 .live .cm-editor { height: 100%; }
+.box { flex: none; border: 1px solid var(--c-border); border-radius: var(--radius-s); padding: var(--s-2) var(--s-3); }
+.box > summary { cursor: pointer; font-weight: 700; }
+.box[open] { display: flex; flex: 1 1 0; flex-direction: column; min-height: 120px; }
+.box[open]::details-content { display: flex; flex: 1; flex-direction: column; min-height: 0; padding-top: var(--s-2); }
+.settings-body { display: flex; flex: 1; flex-direction: column; gap: var(--s-3); min-height: 0; overflow: auto; padding: var(--s-1) 2px 2px; }
+.settings dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin: 0; }
+.settings dt { color: var(--c-muted); }
+.settings dd { margin: 0; overflow-wrap: anywhere; }
+.settings fieldset { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0; border: 0; }
+.settings legend { padding: 0; margin-bottom: var(--s-2); font-weight: 700; }
+.settings .rule { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: var(--s-3); }
+.settings textarea { width: 100%; resize: vertical; }
 .live .cm-editor.cm-focused { outline: 0; }
 .live .cm-scroller { overflow: auto; font: inherit; line-height: 1.6; }
 .live .cm-content { padding: var(--s-3); caret-color: var(--c-text); white-space: pre-wrap; word-break: break-word; outline: 0; }

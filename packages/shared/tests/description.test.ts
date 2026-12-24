@@ -49,3 +49,27 @@ test("headings inside fenced code are ignored, and an unclosed fence runs to the
   const hidden = make(TASK.slice(0, 5)) + "\n```\n" + make(TASK.slice(5));
   assert.match(descriptionProblem("task", hidden)!, /missing: TDD Strategy/);
 });
+
+const RULES = { sections: ["Goal", "Proof", "Notes"], fieldRules: { Goal: { requirement: "required", instructions: "g" }, Proof: { requirement: "required_allow_none", instructions: "p" }, Notes: { requirement: "optional", instructions: "n" } } } as const;
+const body = (parts: Record<string, string>) => Object.entries(parts).map(([s, t]) => `**${s}**\n${t}`).join("\n\n");
+
+test("#200: each requirement of the chosen version is checked", () => {
+  const problem = (parts: Record<string, string>) => descriptionProblem("story", body(parts), RULES);
+  for (const ok of [{ Goal: "real", Proof: "None" }, { Goal: "real", Proof: "p", Notes: "None" }, { Goal: "real", Proof: "p", Notes: "n" }]) assert.equal(problem(ok), null, JSON.stringify(ok));
+  const refused: [Record<string, string>, RegExp][] = [
+    [{ Goal: "None", Proof: "p" }, /cannot be None: Goal/], [{ Goal: " nOnE ", Proof: "p" }, /cannot be None: Goal/], [{ Goal: "", Proof: "p" }, /empty: Goal/],
+    [{ Goal: "g", Proof: "p", Notes: "" }, /empty: Notes/], [{ Goal: "g" }, /missing: Proof/], [{ Goal: "g", Proof: "p", Other: "o" }, /not in the contract: Other/],
+    [{ Proof: "p", Goal: "g" }, /out of order/], [{ Goal: "g", Notes: "n", Proof: "p" }, /out of order/],
+  ];
+  for (const [parts, why] of refused) assert.match(problem(parts)!, why, JSON.stringify(parts));
+  assert.match(descriptionProblem("story", `intro\n${body({ Goal: "g", Proof: "p" })}`, RULES)!, /text before/);
+  assert.match(descriptionProblem("story", `${body({ Goal: "g", Proof: "p" })}\n\n${body({ Goal: "g" })}`, RULES)!, /twice: Goal/);
+  assert.match(descriptionProblem("story", "**Goal**\ng\n```\n**Proof**\np\n```", RULES)!, /missing: Proof/);
+});
+
+test("#200: a Task keeps exactly one Execution Type under rules", () => {
+  const contract = { sections: ["Execution Type", "Goal"], fieldRules: { "Execution Type": { requirement: "required", instructions: "e" }, Goal: { requirement: "required", instructions: "g" } } } as const;
+  assert.equal(descriptionProblem("task", body({ "Execution Type": "Implementation", Goal: "g" }), contract), null);
+  assert.match(descriptionProblem("task", body({ "Execution Type": "None", Goal: "g" }), contract)!, /Execution Type/);
+  assert.match(descriptionProblem("task", body({ Goal: "g" }), contract)!, /missing: Execution Type/);
+});

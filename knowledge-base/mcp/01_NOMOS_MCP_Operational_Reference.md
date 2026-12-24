@@ -75,3 +75,9 @@ Edit source templates only under `templates/` and bootstrap seeds under `default
 ## Source traceability
 
 The executable tool registration is in `packages/server/src/tools.ts`. When this reference and runtime disagree, inspect current source/runtime and correct this KB rather than trusting stale prose.
+
+## Template metadata, field rules and author instructions
+
+The versioned template library stores body, `fieldRules` and nullable `agentInstructions` separately. `NULL` means unknown historical guidance; an empty string means explicitly cleared. Migration `0027` recovers guidance for 21 exact-matching historical versions only. The Templates editor separates collapsible Template Settings (metadata, per-heading Required / Required with None / Optional, agent guidance) from Template Text. Publishing creates a new immutable version; older versions are read-only. Per-heading instructions derive from the template body, not an independent editor. `Execution Type` remains required when present. New `__proto__` headings are rejected; `constructor` and `toString` are valid own-key names.
+
+`nomos_get_card_contract`, `nomos_get_task_context` and transition introspection advertise the selected rules and author guidance. Required rejects `None`; required-allow-none accepts it; optional sections can be omitted. Task/Story description writes are validated before the Taiga connector and are never silently repaired. Referenced workflow artifacts hydrate the exact pinned template version. Neither general agent instructions nor per-heading instructions are inserted into authored card descriptions or transition artifacts.

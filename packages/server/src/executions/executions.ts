@@ -44,7 +44,7 @@ const openTasksOf = (document: WorkflowDocument, tasks: ConnectorTask[], story: 
 
 /** Moves work items in the Connector under the active workflow. Everything that decides is read again under the project lock. */
 /** What the version in force asks of the author. */
-const asked = ({ name, version, sections, fieldRules }: ArtifactModel) => ({ name, version, sections, fieldRules });
+const asked = ({ name, version, sections, fieldRules, agentInstructions }: ArtifactModel) => ({ name, version, sections, fieldRules, agentInstructions });
 
 const busy = () => new Problem(409, "busy", "Another move is running", "NOMOS moves one item of a project at a time. Repeat the same request in a moment.");
 
@@ -464,8 +464,11 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     /** The sections every card of the project is written with. Read before creating a card. */
     async contract(projectId: string) {
       const { number } = await load(projectId);
-      const cards = await templates.cardSections();
-      return { workflowVersion: number, sections: cards.task ?? [], storySections: cards.story ?? [] };
+      const { task, story } = await templates.cardContracts();
+      return {
+        workflowVersion: number, sections: task?.sections ?? [], storySections: story?.sections ?? [],
+        fieldRules: task?.fieldRules, agentInstructions: task?.agentInstructions, storyFieldRules: story?.fieldRules, storyAgentInstructions: story?.agentInstructions,
+      };
     },
 
     /** Everything an agent needs to act on a Task from a pointer: the stable card, the live state and the Execution Packet of the open round. All of it is read now from the Connector and NOMOS; nothing here is stored or copied. */
@@ -481,7 +484,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const text = starts && comments.find((c) => c.includes(`Artifact: ${starts.id}`));
       return {
         item, subject: task.subject, state: state.name, owner: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.name ?? task.owner, version: task.version, workflowVersion: number,
-        card: { sections: (await templates.cardSections()).task ?? [], description },
+        card: { sections: [], ...(await templates.cardContracts()).task, description },
         artifacts: destinationsOf(document, state.id).flatMap((to) => {
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === state.id && t.to === to.id)!);
           return model ? [{ to: to.name, ...asked(model) }] : [];

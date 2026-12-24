@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
@@ -55,7 +55,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   ];
   /** Puts `to` wherever one of `gone` was. A workflow that already has `to` keeps one of the two. */
   const replace = (gone: TemplateLibrary["versions"], to: TemplateLibrary["versions"][number]) => {
-    const content = { name: to.name, version: to.version, startsRound: to.startsRound, sections: headings(to.text), fieldRules: to.fieldRules };
+    const content = { name: to.name, version: to.version, startsRound: to.startsRound, sections: headings(to.text), fieldRules: to.fieldRules, agentInstructions: to.agentInstructions };
     for (const p of data.values()) for (const w of p.versions) {
       const old = w.document.artifacts.find((a) => gone.some((g) => lower(g.name) === lower(a.name) && g.version === a.version));
       if (!old) continue;
@@ -163,7 +163,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         const latest = latestVersions(library.versions.filter((v) => v.id === draft.id))[0];
         if (latest && compareReleases(draft.version, latest.version) <= 0) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
         if (latestVersions(library.versions).some((v) => v.id !== draft.id && v.name.toLowerCase() === draft.name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
-        library.versions.push({ ...draft, fieldRules: sectionRules(draft.text, latest?.fieldRules), startsRound: latest?.startsRound ?? false });
+        library.versions.push({ ...draft, ...resolveDraft(draft, latest), startsRound: latest?.startsRound ?? false });
         return library;
       }),
       rename: (id, wanted, from) => answer(() => {
