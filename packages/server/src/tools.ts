@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, GovernedItem, ItemType, NewProject, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, TemplateDraft, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -24,15 +24,31 @@ const version = z.number().int().positive();
 const governed = GovernedItem.default("task").describe("Whether the number is of a Task or of a Story");
 const acting = z.string().optional().describe("Who you are: name of an agent of the project. Leave it out when you have your own token");
 
-export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate, notifications }: UseCases, caller?: string, agent?: string): void {
-  /** The agent that acts: the holder of the token. Only the shared token leaves it to the request. */
-  const me = async (projectId: string, named: string | undefined, permission?: Permission) => {
+export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate, notifications, templates, retention, agents, audit, system }: UseCases, caller?: string, agent?: string): void {
+  /** Who calls: the holder of the token. Only the shared token leaves it to the request. */
+  const nameOf = (named: string | undefined) => {
     const name = caller ?? named;
     if (!name) throw new Problem(422, "actor-required", "Who are you?", "The shared token does not say who calls. Send actor with your name, or use your own token.");
+    return name;
+  };
+  const me = async (projectId: string, named: string | undefined, permission?: Permission) => {
+    const name = nameOf(named);
     const actor = await actors.agent(projectId, name, permission);
     if (named && (await actors.agent(projectId, named)).id !== actor.id) throw new Problem(403, "not-you", "This is not you", `Your token is the one of ${actor.name}. Leave actor out: you act as ${actor.name}.`);
     return actor;
   };
+  /** The same for a setting of the whole of NOMOS, which no project owns. */
+  const anyAdministrator = async (named: string | undefined) => {
+    const name = nameOf(named);
+    if (caller && named && named.trim().toLowerCase() !== caller.toLowerCase()) throw new Problem(403, "not-you", "This is not you", `Your token is the one of ${caller}. Leave actor out.`);
+    return actors.administrator(name);
+  };
+  const read = (name: string, description: string, work: () => Promise<unknown>) => server.tool(name, description, {}, () => answer(work));
+  const projectRead = (name: string, description: string, work: (projectId: string) => Promise<unknown>) =>
+    server.tool(name, description, { project_id, actor: acting }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return work(a.project_id); }));
+  const setting = <S extends z.ZodRawShape>(name: string, description: string, shape: S, work: (args: z.output<z.ZodObject<S>>) => Promise<unknown>) =>
+    server.tool(name, `${description} It belongs to the whole of NOMOS: you need the administrator permission in some project.`, { ...shape, actor: acting } as z.ZodRawShape,
+      (a) => answer(async () => { await anyAdministrator(a.actor as string | undefined); return work(a as z.output<z.ZodObject<S>>); }));
 
   server.tool("nomos_list_projects", "List the projects governed by NOMOS.", {}, () => answer(() => projects.list()));
   server.tool("nomos_get_project", "Get one project governed by NOMOS, with the statuses the Connector has right now.", { project_id }, (a) => answer(async () => ({ ...(await projects.get(a.project_id)), statuses: await projects.liveStatuses(a.project_id) })));
@@ -86,4 +102,45 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_save_actors", "Replace the list of people and agents of a project, with their permissions, the default actor of each item type and the default actor of each Task Execution Type. Read it with nomos_list_actors, change what you need and send everything back. It fails if the list changed after the revision you read.",
     { project_id, actor: acting, revision: version.describe("Revision you read"), actors: ActorDirectory.shape.actors, defaults: ActorDirectory.shape.defaults, executionDefaults: ActorDirectory.shape.executionDefaults },
     (a) => answer(async () => actors.save(a.project_id, { actors: a.actors, defaults: a.defaults, executionDefaults: a.executionDefaults }, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
+
+  read("nomos_list_connector_projects", "List the projects of the Connector, to choose one to put under NOMOS.", () => projects.available());
+  read("nomos_get_system_status", "Whether the database and the Connector are working. No password is ever in the answer.", () => system.status());
+  read("nomos_list_agents", "List the agents registered in NOMOS and the projects each takes part in. No token or password is ever in the answer.", () => agents.list());
+  read("nomos_list_templates", "The template library: every version of every template, and the card types that follow one.", () => templates.library());
+  read("nomos_get_template_usage", "Where each template version is used.", () => templates.usage());
+  read("nomos_get_retention", "How long deleted items are kept, and the ones that can still be restored.", () => retention.get());
+  read("nomos_get_project_template", "The template new projects are created with, and its revision.", () => templates.get());
+  read("nomos_get_default_workflow", "The workflow version new projects start with. null: the built-in one.", () => workflows.getDefault());
+  read("nomos_get_notification_settings", "The wake texts and intervals.", () => notifications.settings());
+  read("nomos_list_wakes", "The latest wakes reported by the clients, newest first.", () => notifications.wakes());
+  projectRead("nomos_list_workflow_versions", "Every workflow version of a project, newest first, with status and revision.", (id) => workflows.versions(id));
+  projectRead("nomos_list_story_statuses", "The Story statuses the Connector has right now.", (id) => projects.liveStoryStatuses(id));
+  projectRead("nomos_get_drift", "How the Connector differs from the workflow in force. null: nothing is in force.", (id) => activations.drift(id));
+  server.tool("nomos_get_activation_plan", "What putting a workflow version in force would change and what blocks it. It writes nothing.",
+    { project_id, actor: acting, version }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return activations.plan(a.project_id, a.version); }));
+  server.tool("nomos_list_audit_events", "The history of a project, newest first. cursor: nextCursor of the page before.",
+    { project_id, actor: acting, ...AuditFilter.shape }, (a) => answer(async () => {
+      await me(a.project_id, a.actor, "read");
+      return audit.list(a.project_id, AuditFilter.parse(a));
+    }));
+
+  setting("nomos_publish_template", "Publish a new version of a template, or the first one of a new template.", { template: TemplateDraft }, (a) => templates.publish(a.template));
+  setting("nomos_rename_template", "Rename a template, on every version. from: the name you read.", { id: z.string(), name: z.string(), from: z.string() }, ({ id, name, from }) => templates.rename(id as string, { name, from }));
+  setting("nomos_set_template_starts_round", "Say whether writing this template starts a new round.", { id: z.string(), starts_round: z.boolean() }, (a) => templates.setStartsRound(a.id as string, { startsRound: a.starts_round }));
+  setting("nomos_delete_template", "Delete one version of a template, or the whole template when version is left out. It can be restored while retention keeps it. A template in use needs a replacement.",
+    { id: z.string(), version: z.string().optional(), replacement: z.object({ id: z.string(), version: z.string() }).optional() }, (a) => templates.remove(a.id as string, a.version as string | undefined, a.replacement));
+  setting("nomos_set_card_templates", "Choose the description template of each card type. null: none.", { cards: CardTemplates }, (a) => templates.setCards(a.cards));
+  setting("nomos_save_project_template", "Replace the template new projects are created with. It fails if it changed after the revision you read.",
+    { revision: version.describe("Revision you read"), template: ProjectTemplate }, (a) => templates.save(a.template, a.revision as number));
+  setting("nomos_set_retention", "Set for how many days deleted items are kept.", { days: z.number().int().min(0).max(3650) }, (a) => retention.setDays({ days: a.days }));
+  setting("nomos_restore_deleted_item", "Restore a deleted item, by the key nomos_get_retention lists.", { key: z.string() }, (a) => retention.restore(a.key as string));
+  setting("nomos_clear_default_workflow", "New projects start with the built-in workflow again.", {}, () => workflows.clearDefault());
+  setting("nomos_save_notification_settings", "Replace the wake texts and intervals.", { settings: NotificationSettings }, (a) => notifications.saveSettings(a.settings));
+  setting("nomos_send_test_wake", "Send one test wake to an agent that has a notifier token.", { agent_id: z.string().min(1) }, (a) => notifications.test({ agentId: a.agent_id }));
+
+  server.tool("nomos_set_default_workflow", "Make a workflow version of this project the one new projects start with. It needs the administrator permission in this project.",
+    { project_id, actor: acting, version }, (a) => answer(async () => workflows.setDefault(a.project_id, a.version, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_settle_execution", "Settle an UNCERTAIN move after looking at the Connector, once. It never writes in the Connector. It needs the administrator permission in this project.",
+    { project_id, actor: acting, event_id: z.string().describe("Id of the audit event with result uncertain"), outcome: z.enum(["succeeded", "failed"]), note: z.string().describe("What you saw"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") },
+    (a) => answer(async () => executions.resolve(a.project_id, a.event_id, { outcome: a.outcome, note: a.note }, a.idempotency_key, (await me(a.project_id, a.actor, "administrator")).name)));
 }
