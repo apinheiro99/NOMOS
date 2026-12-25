@@ -29,9 +29,9 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
   test(`${name}: the wake texts are global, a variable that does not exist is refused, and no wake is logged until a client reports one`, options, async () => {
     const api = await create();
     const before = await api.notifications.settings();
-    await rejectsWith(422, () => api.notifications.saveSettings({ claudeText: "Hi {nobody}", gptText: "ok" }));
+    await rejectsWith(422, () => api.notifications.saveSettings({ text: "Hi {nobody}" }));
     assert.deepEqual(await api.notifications.settings(), before);
-    const saved = await api.notifications.saveSettings({ claudeText: "{card} moved from {from} to {to}", gptText: "{project}: {title} by {by}" });
+    const saved = await api.notifications.saveSettings({ text: "{card} moved from {from} to {to}" });
     assert.deepEqual(await api.notifications.settings(), saved);
     assert.deepEqual(await api.notifications.wakes(), []);
     await api.notifications.saveSettings(before);
@@ -131,10 +131,10 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
     const { id } = await project(api, "blank");
     const before = await api.actors.get(id);
-    await rejectsWith(412, () => api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: before.revision + 5 }));
+    await rejectsWith(412, () => api.agents.create("Claude", "<agent-password>", { projectId: id, revision: before.revision + 5 }));
     assert.deepEqual(await api.agents.list(), []);
     assert.equal((await api.actors.get(id)).actors.length, before.actors.length);
-    await api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: before.revision });
+    await api.agents.create("Claude", "<agent-password>", { projectId: id, revision: before.revision });
     const after = await api.actors.get(id);
     assert.equal(after.actors.length, before.actors.length + 1);
     assert.equal(after.revision, before.revision + 1);
@@ -146,8 +146,8 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
     const { id } = await project(api, "blank");
     const start = await api.actors.get(id);
-    const claude = await api.agents.create("Claude", "<agent-password>", "claude", { projectId: id, revision: start.revision });
-    const gpt = await api.agents.create("GPT", "<agent-password>", "claude", { projectId: id, revision: start.revision + 1 });
+    const claude = await api.agents.create("Claude", "<agent-password>", { projectId: id, revision: start.revision });
+    const gpt = await api.agents.create("GPT", "<agent-password>", { projectId: id, revision: start.revision + 1 });
     const joined = await api.actors.get(id);
     const actorOf = (account: string) => joined.actors.find((a) => a.account === account)!;
     await rejectsWith(412, () => api.agents.leave(claude.id, { projectId: id, actorId: actorOf("Claude").id, revision: joined.revision - 1 }));
@@ -159,16 +159,6 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal(after.revision, joined.revision + 1);
     assert.equal(after.actors.length, joined.actors.length - 1);
     assert.deepEqual((await api.agents.list()).map((a) => a.id), [gpt.id]);
-  });
-
-  test(`${name}: the message an agent is woken with is chosen when it is made and can be changed`, options, async () => {
-    const api = await create();
-    await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
-    assert.equal((await api.agents.create("Claude", "<agent-password>")).wakeKind, "claude");
-    const gpt = await api.agents.create("Reviewer", "<agent-password>", "gpt");
-    assert.equal(gpt.wakeKind, "gpt");
-    assert.equal((await api.agents.setWakeKind(gpt.id, "claude")).wakeKind, "claude");
-    await rejectsWith(404, () => api.agents.setWakeKind("00000000-0000-7000-8000-000000000000", "gpt"));
   });
 
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {

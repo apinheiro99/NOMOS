@@ -74,3 +74,26 @@ test.describe("with a real Taiga", () => {
     await publishAndActivate(page);
   });
 });
+
+// An agent of any name is notified by its token, and by nothing else. The agent and the token are thrown away at the end.
+test("an agent of any name is added, given a notifier token, loses it and leaves", async ({ page, request }) => {
+  const name = `XPTO ${process.env.NOMOS_E2E_PROJECT}`;
+  const headers = { origin: process.env.NOMOS_STAGING_URL!, "content-type": "application/json" };
+  const made = await page.request.post("/api/v1/agents", { data: { name }, headers });
+  expect(made.ok()).toBe(true);
+  const { id } = await made.json() as { id: string };
+  try {
+    await page.goto("/#/notifications");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/\S/);
+    const row = page.getByRole("row", { name: new RegExp(name) });
+    await row.getByRole("button", { name: "Generate token" }).click();
+    const token = await page.getByLabel("Notifier token", { exact: true }).inputValue();
+    const inbox = () => request.get("/notifications/projects", { headers: { authorization: `Bearer ${token}` } });
+    expect((await inbox()).status()).toBe(200);
+    await row.getByRole("button", { name: "Revoke" }).click();
+    await expect.poll(async () => (await inbox()).status()).toBe(401);
+  } finally {
+    const gone = await page.request.delete(`/api/v1/agents/${id}`, { headers });
+    expect(gone.status(), await gone.text()).toBe(200);
+  }
+});

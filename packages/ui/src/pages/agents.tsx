@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus, type WakeKind } from "@nomos/shared";
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type SelectHTMLAttributes } from "react";
+import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -21,7 +21,6 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
             <li key={a.id}>
               <div><strong>{a.name}</strong><div className="muted small">Token created <When at={a.createdAt} /></div>
                 <div className="muted small">{a.account ? <>Acts in {connector.name} as <strong>{a.account}</strong></> : <>Acts in {connector.name} as <strong>{connector.username ?? "the Connector account"}</strong>, the account of the Connector</>}</div></div>
-              <AgentWakeKind agent={a} />
               <Button weight="tertiary" aria-label={`Login of ${a.name}`} onClick={() => setLogging(a)}>Login</Button>
               <Button weight="tertiary" aria-label={`Revoke the token of ${a.name}`} onClick={() => setRevoking(a)}>Revoke</Button>
             </li>
@@ -107,7 +106,6 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
   const [kind, setKind] = useState<"person" | "agent">(onPerson ? "person" : "agent");
   const [login, setLogin] = useState({ username: "", password: "" });
   const [submitted, setSubmitted] = useState(false);
-  const [wakeKind, setWakeKind] = useState<WakeKind>("claude");
   const account = login.username.trim();
   const same = (name: string) => name.toLowerCase() === account.toLowerCase();
   // An agent is one for all projects: one that exists already only joins.
@@ -115,7 +113,7 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
   const create = useMutation({
     mutationFn: async () => {
       // One request: a refused login leaves nothing behind.
-      return api.agents.create(account, login.password, wakeKind, join);
+      return api.agents.create(account, login.password, join);
     },
     onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name, true); },
   });
@@ -136,6 +134,7 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
       <div className="body">
         <p>Taiga account validated. The token is not shown again. The agent sends it as the Bearer token of MCP.</p>
         <CopyField label="Token" value={create.data.token} now />
+        <CopyField label="MCP address" value={`${location.origin}/mcp`} />
         <CopyField label="Command for Claude Code" value={`claude mcp add --scope user --transport http nomos ${location.origin}/mcp --header "Authorization: Bearer ${create.data.token}"`} />
         <footer><Button weight="primary" onClick={onClose}>Done</Button></footer>
       </div>
@@ -152,7 +151,6 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
         )}
         <Field label="Taiga account" error={submitted ? error.account : undefined}>{(c) => <input {...c} autoFocus autoComplete="off" maxLength={60} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>
         {kind === "agent" && !existing && <Field label="Password" error={submitted ? error.password : undefined}>{(c) => <input {...c} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />}</Field>}
-        {kind === "agent" && !existing && <Field label="Wakes with the message for">{(c) => <WakeKindSelect {...c} value={wakeKind} onChange={setWakeKind} />}</Field>}
         {create.isError && <p role="alert">{messageOf(create.error)}</p>}
         <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>{kind === "agent" && !existing ? "Validate and create token" : "Add actor"}</Button></footer>
       </form>
@@ -208,18 +206,4 @@ export function CopyField({ label, value, now = false }: { label: string; value:
       </div>
     </div>
   );
-}
-
-const WAKE_KINDS: { value: WakeKind; label: string }[] = [{ value: "claude", label: "Claude" }, { value: "gpt", label: "GPT" }];
-
-/** The two messages of the Notifications page: which one this agent is woken with. */
-function WakeKindSelect({ value, onChange, ...field }: { value: WakeKind; onChange: (kind: WakeKind) => void } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange">) {
-  return <select {...field} value={value} onChange={(e) => onChange(e.target.value as WakeKind)}>{WAKE_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>;
-}
-
-function AgentWakeKind({ agent }: { agent: AgentToken }) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const save = useMutation({ mutationFn: (kind: WakeKind) => api.agents.setWakeKind(agent.id, kind), onSuccess: () => queries.invalidateQueries({ queryKey: keys.agents }) });
-  return <WakeKindSelect aria-label={`Message ${agent.name} is woken with`} value={agent.wakeKind ?? "claude"} onChange={(kind) => save.mutate(kind)} />;
 }

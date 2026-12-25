@@ -30,14 +30,13 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   const [status, setStatus] = useState<SaveStatus>("saved");
   useSaving(status === "saving");
   const [error, setError] = useState<string>();
-  const last = useRef<"claudeText" | "gptText">("claudeText");
-  const boxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const box = useRef<HTMLTextAreaElement>(null);
   const save = useMutation({
     mutationFn: (next: NotificationSettings) => api.notifications.saveSettings(next),
     onSuccess: () => { setStatus("saved"); setError(undefined); },
     onError: (e) => { setStatus("conflict"); setError(messageOf(e)); },
   });
-  const edit = (field: "claudeText" | "gptText", value: string) => { setText((t) => ({ ...t, [field]: value })); setStatus("saving"); };
+  const edit = (value: string) => { setText({ text: value }); setStatus("saving"); };
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -45,23 +44,16 @@ function Messages({ saved }: { saved: NotificationSettings }) {
     return () => clearTimeout(timer);
   }, [text]);
   const insert = (variable: string) => {
-    const box = boxes.current[last.current];
-    const at = box?.selectionStart ?? text[last.current].length;
-    const end = box?.selectionEnd ?? at;
-    edit(last.current, text[last.current].slice(0, at) + variable + text[last.current].slice(end));
-    requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + variable.length, at + variable.length); });
+    const at = box.current?.selectionStart ?? text.text.length;
+    const end = box.current?.selectionEnd ?? at;
+    edit(text.text.slice(0, at) + variable + text.text.slice(end));
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(at + variable.length, at + variable.length); });
   };
   return (
-    <Panel title="Wake messages" actions={<SaveProblem status={status} />}>
-      <div className="two">
-        {(["claudeText", "gptText"] as const).map((field) => (
-          <Field key={field} label={field === "claudeText" ? "Message to Claude" : "Message to GPT"}>{(c) => (
-            <textarea {...c} ref={(el) => { boxes.current[field] = el; }} rows={4} value={text[field]} onFocus={() => { last.current = field; }} onChange={(e) => edit(field, e.target.value)} />
-          )}</Field>
-        ))}
-      </div>
+    <Panel title="Wake message" actions={<SaveProblem status={status} />}>
+      <Field label="Message">{(c) => <textarea {...c} ref={box} rows={4} value={text.text} onChange={(e) => edit(e.target.value)} />}</Field>
       {error && <p role="alert" className="error">{error}</p>}
-      <p className="muted small">Click a field below to add it to the message you are editing. Saved as you type.</p>
+      <p className="muted small">Click a variable below to add it to the message. Every agent with a notifier token is woken with it. Saved as you type.</p>
       <div className="vars" role="group" aria-label="Variables">
         {Object.entries(WAKE_VARIABLES).map(([variable, meaning]) => <Button key={variable} weight="secondary" title={meaning} onClick={() => insert(variable)}><code>{variable}</code></Button>)}
       </div>
@@ -80,8 +72,6 @@ function Tokens() {
   const [shown, setShown] = useState<{ agent: string; token: string }>();
   const [installing, setInstalling] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: keys.agents });
-  // The mod is Claude Code's: an agent woken as GPT cannot install it. Agents made before the wake kind existed are all stored as claude, so a GPT name leaves too.
-  const claudes = (agents.data ?? []).filter((a) => (a.wakeKind ?? "claude") === "claude" && !/gpt/i.test(a.name));
   const create = useMutation({ mutationFn: (agent: AgentToken) => api.agents.createNotifier(agent.id).then((c) => ({ agent: agent.name, token: c.token })), onSuccess: (made) => { setShown(made); void refresh(); } });
   const revoke = useMutation({ mutationFn: (agent: AgentToken) => api.agents.revokeNotifier(agent.id), onSuccess: () => { setShown(undefined); void refresh(); } });
   return (
@@ -114,7 +104,7 @@ function Tokens() {
       {installing && (
         <Dialog title="Install in Claude Code" onClose={() => setInstalling(false)}>
           <div className="body">
-            {shown && claudes.some((a) => a.name === shown.agent) ? (
+            {shown && (agents.data ?? []).some((a) => a.name === shown.agent) ? (
               <>
                 <p>Paste this once in a terminal of the machine (Linux or macOS). It carries the token of {shown.agent}. Then, in any chat: <code>/nomos project</code>.</p>
                 <CopyField label="Install command" value={installCommand(location.origin, shown.token)} />
@@ -122,7 +112,7 @@ function Tokens() {
             ) : (
               <>
                 <p>Choose the agent. A new token replaces its previous one, so clients using the old one stop.</p>
-                <p className="row">{claudes.map((a) => <Button key={a.id} weight="secondary" disabled={create.isPending} onClick={() => create.mutate(a)}>Command for {a.name}</Button>)}</p>
+                <p className="row">{(agents.data ?? []).map((a) => <Button key={a.id} weight="secondary" disabled={create.isPending} onClick={() => create.mutate(a)}>Command for {a.name}</Button>)}</p>
               </>
             )}
             {create.isError && <p role="alert">{messageOf(create.error)}</p>}

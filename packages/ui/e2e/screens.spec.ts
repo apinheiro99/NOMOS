@@ -381,18 +381,18 @@ test("the notifier token of an agent is shown once, apart from the MCP token, an
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
 });
 
-test("Notifications: the wake messages save by themselves, a variable that does not exist is refused, a token is shown once and the extension can be downloaded", async ({ page }) => {
+test("Notifications: the wake message saves by itself, a variable that does not exist is refused, a token is shown once and the extension can be downloaded", async ({ page }) => {
   await page.goto("/#/notifications");
   await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
   await expectAccessible(page);
-  const claude = page.getByLabel("Message to Claude");
-  await claude.fill("{card} of {project} moved from {from} to {to}");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("{card} of {project} moved from {from} to {to}");
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
-  await claude.fill("{card} by {nobody}");
+  await message.fill("{card} by {nobody}");
   await expect(page.getByRole("alert")).toContainText("{nobody}");
-  await claude.fill("");
+  await message.fill("");
   await page.getByRole("button", { name: "{title}" }).click();
-  await expect(claude).toHaveValue("{title}");
+  await expect(message).toHaveValue("{title}");
   await expect(page.getByRole("link", { name: "Download Chrome extension" })).toHaveAttribute("href", "/chrome-extension.zip");
   const row = page.getByRole("row", { name: /Claude/ });
   await row.getByRole("button", { name: "Generate token" }).click();
