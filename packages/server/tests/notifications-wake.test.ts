@@ -32,10 +32,11 @@ test("a pointer keeps the facts of its move, and the server renders the text of 
   const { use, server, project, tokens, call } = await setup(pool, db);
   try {
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 88, fromActor: "g", toActor: "c", itemTitle: "Chrome wake", fromState: "Request", toState: "In Progress", movedBy: "GPT" });
-    await use.notifications.saveSettings({ text: "C {card} {title} of {project}: {from} to {to} by {by}", assignedText: "W {card}" });
+    await use.notifications.saveSettings({ text: "C {card} {title} of {project}: {from} to {to} by {by}", assignedText: "W {card}", textWait: 1, assignedEvery: 1 });
     const forClaude = await (await call(`/notifications?project_id=${project}`, tokens.claude)).json();
     assert.equal(forClaude.length, 1);
     assert.equal(forClaude[0].renderedText, "C #88 Chrome wake of Atlas: Request to In Progress by GPT");
+    assert.equal(forClaude[0].waitMinutes, 1);
     // A later rename or move changes nothing: the pointer holds what happened.
     assert.deepEqual([forClaude[0].projectName, forClaude[0].itemTitle, forClaude[0].fromState, forClaude[0].toState, forClaude[0].movedBy], ["Atlas", "Chrome wake", "Request", "In Progress", "GPT"]);
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 90, fromActor: "c", toActor: "g", itemTitle: "T", fromState: "A", toState: "B", movedBy: "Claude" });
@@ -50,7 +51,7 @@ test("every agent with a notifier token reads the one message, whatever its name
   const { use, server, project, call } = await setup(pool, db);
   try {
     await pool.query("UPDATE actor_directories SET directory = jsonb_set(directory, '{actors}', directory->'actors' || $2::jsonb) WHERE project_id = $1", [project, JSON.stringify([actor("o", "OpenCode")])]);
-    await use.notifications.saveSettings({ text: "ONE {card}", assignedText: "WAIT {card}" });
+    await use.notifications.saveSettings({ text: "ONE {card}", assignedText: "WAIT {card}", textWait: 1, assignedEvery: 1 });
     const agent = await use.agents.create({ name: "OpenCode" });
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 1, fromActor: "c", toActor: "o", itemTitle: "T", fromState: "A", toState: "B", movedBy: "Claude" });
     const { token } = await use.agents.createNotifier(agent.id);
@@ -67,12 +68,12 @@ test("the settings are global, refuse a variable that does not exist, and no not
   try {
     const defaults = await use.notifications.settings();
     for (const v of ["{card}", "{project}", "{title}", "{from}", "{to}", "{by}"]) assert.ok(defaults.text.includes(v), v);
-    await assert.rejects(use.notifications.saveSettings({ text: "Hi {nobody}", assignedText: "ok" }), { code: "unknown-variable" });
-    await assert.rejects(use.notifications.saveSettings({ text: "", assignedText: "ok" }), { code: "invalid-notification-settings" });
+    await assert.rejects(use.notifications.saveSettings({ text: "Hi {nobody}", assignedText: "ok", textWait: 1, assignedEvery: 1 }), { code: "unknown-variable" });
+    await assert.rejects(use.notifications.saveSettings({ text: "", assignedText: "ok", textWait: 1, assignedEvery: 1 }), { code: "invalid-notification-settings" });
     assert.deepEqual(await use.notifications.settings(), defaults);
     assert.match(defaults.assignedText, /is assigned to you/);
-    assert.deepEqual(await use.notifications.saveSettings({ text: "  {card} moved  ", assignedText: " {card} waits in {project} " }), { text: "{card} moved", assignedText: "{card} waits in {project}" });
-    await assert.rejects(use.notifications.saveSettings({ text: "ok", assignedText: "{from}" }), { code: "unknown-variable" });
+    assert.deepEqual(await use.notifications.saveSettings({ text: "  {card} moved  ", assignedText: " {card} waits in {project} ", textWait: 1, assignedEvery: 1 }), { text: "{card} moved", assignedText: "{card} waits in {project}", textWait: 1, assignedEvery: 1 });
+    await assert.rejects(use.notifications.saveSettings({ text: "ok", assignedText: "{from}", textWait: 1, assignedEvery: 1 }), { code: "unknown-variable" });
     const [waiting] = await use.notifications.render([{ eventType: "assigned", itemRef: 7, projectName: "Atlas" } as Notification]);
     assert.equal(waiting.renderedText, "#7 waits in Atlas");
     // What an older release left in gpt_text is a text of a move: the default is used instead.
@@ -121,6 +122,7 @@ test("the test message goes once, only to the agent chosen, is logged when sent 
     const read = async (token: string) => (await call(`/notifications?project_id=${project}`, token)).json() as Promise<Notification[]>;
     const [mine, ...others] = await read(tokens.claude);
     assert.equal(mine.renderedText, "NOMOS: test message. No action needed.");
+    assert.equal(mine.waitMinutes, 0);
     assert.equal(others.length, 0);
     assert.deepEqual((await read(tokens.gpt)).filter((n) => n.renderedText === mine.renderedText), []); // only the agent chosen gets it
     const wake = (token: string, result: string) => call(`/notifications/${mine.id}/wakes`, token, { method: "POST", body: JSON.stringify({ attemptId: crypto.randomUUID(), result }) });

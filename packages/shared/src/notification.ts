@@ -19,6 +19,8 @@ export const Notification = z.object({
   movedBy: z.string().nullable().optional(),
   /** The wake text for this reader, filled in by the server from the settings. Clients send it unchanged. */
   renderedText: z.string().optional(),
+  /** The time of the message this pointer wakes with, filled in by the server: between messages for a move, between reminders for a waiting card. */
+  waitMinutes: z.number().int().min(0).optional(),
 });
 export type Notification = z.infer<typeof Notification>;
 
@@ -33,7 +35,11 @@ export const WAKE_VARIABLES = { "{project}": "Project name", "{card}": "Card num
 export const ASSIGNED_VARIABLES: readonly string[] = ["{project}", "{card}"];
 
 /** The wake texts, the same for every agent and every project: `text` for a card that moved, `assignedText` for one that is waiting on the agent. */
-export const NotificationSettings = z.object({ text: z.string().trim().min(1).max(500), assignedText: z.string().trim().min(1).max(500) });
+export const NotificationSettings = z.object({
+  text: z.string().trim().min(1).max(500), assignedText: z.string().trim().min(1).max(500),
+  /** Minutes: the shortest time between two messages about moves (0: at once), and how often a waiting card is said again. */
+  textWait: z.number().int().min(0).max(1440), assignedEvery: z.number().int().min(1).max(1440),
+});
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 /** One wake a client reported. No text of the wake is kept. */

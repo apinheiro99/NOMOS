@@ -1367,6 +1367,7 @@ Atualização da extensão: a pessoa escolhe uma vez, numa janelinha aberta pelo
 - distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, nas mesmas condições de `/chrome-extension.zip`, ou de qualquer rede com um notifier token válido (a máquina do agente raramente é de administrador); a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
 - o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
 - teste (**Send test** em Notifications): texto fixo para o agente escolhido em **Test to** (entre os que têm notifier token), pelo caminho do aviso real. Vive só em memória por 5 min, não é ponteiro de card e aparece no wake log com card 0.
+- tempos (Notifications, ao lado de cada mensagem, em minutos): **Card moved** é o intervalo mínimo entre avisos de movimento (0 manda na próxima checagem; o não lido repete no mínimo a cada 1 min, dobrando até 8x); **Card waiting** repete nesse intervalo enquanto o card seguir atribuído (mínimo 1). O padrão dos dois é 1. Vão no próprio ponteiro (`waitMinutes`); o teste sai sempre na hora.
 
 ##### Runner local
 

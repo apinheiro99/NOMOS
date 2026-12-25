@@ -21,7 +21,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", assignedText: "NOMOS: {card} of project {project} is assigned to you. Read your notifications in NOMOS before acting, and mark them read." };
+  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", assignedText: "NOMOS: {card} of project {project} is assigned to you. Read your notifications in NOMOS before acting, and mark them read.", textWait: 1, assignedEvery: 1 };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
   const projectsOf = (name: string) => [...data.values()].filter((p) => p.directory.actors.some((a) => a.kind === "agent" && a.account.toLowerCase() === name.toLowerCase())).map((p) => p.project.id);

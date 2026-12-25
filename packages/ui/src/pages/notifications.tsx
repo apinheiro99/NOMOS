@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { WAKE_VARIABLES, type AgentToken, type NotificationSettings } from "@nomos/shared";
+import { NotificationSettings, WAKE_VARIABLES, type AgentToken } from "@nomos/shared";
 import { useEffect, useRef, useState } from "react";
 import { keys, useApi } from "../api/context.ts";
 import { Dialog } from "../components/dialog.tsx";
@@ -30,10 +30,14 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   const [status, setStatus] = useState<SaveStatus>("saved");
   useSaving(status === "saving");
   const [error, setError] = useState<string>();
-  const boxes = useRef<Partial<Record<keyof NotificationSettings, HTMLTextAreaElement | null>>>({});
-  const last = useRef<keyof NotificationSettings>("text");
+  const boxes = useRef<Partial<Record<"text" | "assignedText", HTMLTextAreaElement | null>>>({});
+  const last = useRef<"text" | "assignedText">("text");
   const agents = useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
   const [sent, setSent] = useState(false);
+  const minutes = (key: "textWait" | "assignedEvery") => ({
+    type: "number", step: 1, value: Number.isNaN(text[key]) ? "" : text[key],
+    onChange: (e: { target: { value: string } }) => edit(key, e.target.value === "" ? NaN : Number(e.target.value)),
+  });
   const ready = (agents.data ?? []).filter((a) => a.notifierCreatedAt);
   const [picked, setPicked] = useState<string>();
   const target = ready.find((a) => a.id === picked) ?? ready[0];
@@ -46,10 +50,13 @@ function Messages({ saved }: { saved: NotificationSettings }) {
     onSuccess: () => { setStatus("saved"); setError(undefined); },
     onError: (e) => { setStatus("conflict"); setError(messageOf(e)); },
   });
-  const edit = (field: keyof NotificationSettings, value: string) => { setText((t) => ({ ...t, [field]: value })); setStatus("saving"); };
+  const edit = (field: keyof NotificationSettings, value: string | number) => { setText((t) => ({ ...t, [field]: value })); setStatus("saving"); };
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
+    // A number being typed (empty, or out of range) is not sent: the status stays "saving" until it is one.
+    const numbers = NotificationSettings.pick({ textWait: true, assignedEvery: true }).safeParse(text);
+    if (!numbers.success) return;
     const timer = setTimeout(() => save.mutate(text), AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [text]);
@@ -62,8 +69,20 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   };
   return (
     <Panel title="Wake messages" actions={<><SaveProblem status={status} /><span className="test-to"><label className="muted" htmlFor="test-to">Test to</label><select id="test-to" className="level" disabled={!target} value={target?.id ?? ""} onChange={(e) => setPicked(e.target.value)}>{ready.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select><Button weight="secondary" disabled={test.isPending || !target} onClick={() => test.mutate(target!.id)}>{sent ? "Test sent" : "Send test"}</Button></span></>}>
-      <Field label="Card moved">{(c) => <textarea {...c} ref={(el) => { boxes.current.text = el; }} rows={4} value={text.text} onFocus={() => { last.current = "text"; }} onChange={(e) => edit("text", e.target.value)} />}</Field>
-      <Field label="Card waiting">{(c) => <textarea {...c} ref={(el) => { boxes.current.assignedText = el; }} rows={3} value={text.assignedText} onFocus={() => { last.current = "assignedText"; }} onChange={(e) => edit("assignedText", e.target.value)} />}</Field>
+      <div className="wake-row">
+        <Field label="Card moved">{(c) => <textarea {...c} ref={(el) => { boxes.current.text = el; }} rows={4} value={text.text} onFocus={() => { last.current = "text"; }} onChange={(e) => edit("text", e.target.value)} />}</Field>
+        <div className="wait">
+          <Field label="Wait (min)">{(c) => <input {...c} min={0} {...minutes("textWait")} />}</Field>
+          <p className="muted small">0 sends it on the next check, within 30 s.</p>
+        </div>
+      </div>
+      <div className="wake-row">
+        <Field label="Card waiting">{(c) => <textarea {...c} ref={(el) => { boxes.current.assignedText = el; }} rows={3} value={text.assignedText} onFocus={() => { last.current = "assignedText"; }} onChange={(e) => edit("assignedText", e.target.value)} />}</Field>
+        <div className="wait">
+          <Field label="Every (min)">{(c) => <input {...c} min={1} {...minutes("assignedEvery")} />}</Field>
+          <p className="muted small">Sent again while the card stays stopped. Minimum 1.</p>
+        </div>
+      </div>
       {(error || test.isError) && <p role="alert" className="error">{error ?? messageOf(test.error)}</p>}
       <p className="muted small">Card waiting is for work found assigned to the agent with no move to tell, so it takes only {'{project}'} and {'{card}'}. Click a variable to add it to the message you are editing. Saved as you type.</p>
       <div className="vars" role="group" aria-label="Variables">

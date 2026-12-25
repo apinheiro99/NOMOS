@@ -189,3 +189,20 @@ test("the inbox client reports a wake with one POST: the pointer in the path, a 
   assert.deepEqual(Object.keys(calls[0]!.body).sort(), ["attemptId", "result"]);
   await assert.doesNotReject(createInbox({ baseUrl: "http://nomos.invalid", token: "t", fetcher: (async () => { throw new Error("down"); }) as typeof fetch }).wake("0192f1a0-0000-7000-8000-000000000009", "failed"));
 });
+
+test("the times of the pointer rule: a new move waits, or goes at once with 0; a waiting card is said again, also by a client that restarted", async () => {
+  let clock = 0;
+  const wait = 2;
+  const owed = [{ ...pointer("n1", "A", "claude", 1), waitMinutes: wait }];
+  const memory = new Map();
+  const make = () => createDispatcher<string>({ inbox: inboxOf(owed), projects: () => ["A"], route: () => "s", memory, now: () => clock, send: async () => {} });
+  const at = async (minutes: number) => { clock = minutes * 60_000; return (await make().tick()).woken; };
+  assert.equal(await at(0), 1);
+  owed[0] = { ...pointer("n2", "A", "claude", 2), waitMinutes: wait };
+  assert.deepEqual([await at(1), await at(2)], [0, 1]);
+  owed[0] = { ...pointer("n3", "A", "claude", 3), waitMinutes: 0 };
+  assert.equal(await at(2.1), 1);
+  assert.deepEqual([await at(2.5), await at(3.1)], [0, 1]);
+  owed[0] = { ...pointer("assigned:3", "A", "claude", 3), eventType: "assigned" as const, waitMinutes: 5 };
+  assert.deepEqual([await at(8), await at(8.1), await at(13), await at(13.1)], [0, 1, 0, 1]);
+});

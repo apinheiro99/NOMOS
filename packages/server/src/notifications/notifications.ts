@@ -55,7 +55,7 @@ export const createNotifications = (pool: pg.Pool) => {
     const test = waiting(agent);
     if (!test) return undefined;
     test.projectId = projectId;
-    return { id: test.id, projectId, eventType: "transition", itemKind: "task", itemRef: 1, fromActor: "nomos", toActor: actorId, createdAt: test.at.toISOString(), renderedText: TEST_TEXT };
+    return { id: test.id, projectId, eventType: "transition", itemKind: "task", itemRef: 1, fromActor: "nomos", toActor: actorId, createdAt: test.at.toISOString(), renderedText: TEST_TEXT, waitMinutes: 0 };
   },
 
   isTest: (agent: string, id: string): boolean => waiting(agent)?.id === id,
@@ -80,8 +80,8 @@ export const createNotifications = (pool: pg.Pool) => {
 
   /** The wake texts of NOMOS, kept in `claude_text` and `gpt_text`. What `gpt_text` held before is a text of a move: it is not a waiting-card text, so the default is used until one is saved. */
   async settings(): Promise<NotificationSettings> {
-    const { rows: [row] } = await pool.query("SELECT claude_text, gpt_text FROM notification_settings");
-    return { text: row.claude_text, assignedText: variablesOf(row.gpt_text).every((v) => ASSIGNED_VARIABLES.includes(v)) ? row.gpt_text : ASSIGNED_TEXT };
+    const { rows: [row] } = await pool.query("SELECT claude_text, gpt_text, text_wait, assigned_every FROM notification_settings");
+    return { text: row.claude_text, assignedText: variablesOf(row.gpt_text).every((v) => ASSIGNED_VARIABLES.includes(v)) ? row.gpt_text : ASSIGNED_TEXT, textWait: row.text_wait, assignedEvery: row.assigned_every };
   },
 
   /** A variable that does not exist is refused, so a typo is seen when it is typed and not when a wake goes out. */
@@ -89,14 +89,17 @@ export const createNotifications = (pool: pg.Pool) => {
     const next = parseInput(NotificationSettings, input, "notification-settings");
     const unknown = variablesOf(next.text).find((v) => !(v in WAKE_VARIABLES)) ?? variablesOf(next.assignedText).find((v) => !ASSIGNED_VARIABLES.includes(v));
     if (unknown) throw new Problem(422, "unknown-variable", "That variable cannot be used there", `${unknown} cannot be used in this message.`);
-    await pool.query("UPDATE notification_settings SET claude_text = $1, gpt_text = $2, updated_at = now()", [next.text, next.assignedText]);
+    await pool.query("UPDATE notification_settings SET claude_text = $1, gpt_text = $2, text_wait = $3, assigned_every = $4, updated_at = now()", [next.text, next.assignedText, next.textWait, next.assignedEvery]);
     return next;
   },
 
   /** The pointers with the text each one wakes with. A waiting card has its own text. */
   async render(pointers: Notification[]): Promise<Notification[]> {
-    const { text, assignedText } = await this.settings();
-    return pointers.map((n) => ({ ...n, renderedText: renderWake(n.eventType === "assigned" ? assignedText : text, n) }));
+    const { text, assignedText, textWait, assignedEvery } = await this.settings();
+    return pointers.map((n) => {
+      const waiting = n.eventType === "assigned";
+      return { ...n, renderedText: renderWake(waiting ? assignedText : text, n), waitMinutes: waiting ? assignedEvery : textWait };
+    });
   },
 
   /** A client says it sent a wake for this pointer. Once per attempt: saying it again changes nothing. It marks nothing as read. */
