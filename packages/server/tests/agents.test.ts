@@ -215,7 +215,7 @@ test("an agent in two projects leaves one and keeps its token, its login and its
   assert.deepEqual(agent.projects, [first]);
   await use.agents.createNotifier(agent.id);
   const there = await use.actors.get(second);
-  await use.actors.save(second, { ...there, revision: undefined, actors: [{ id: "0192f1a0-0000-7000-8000-0000000000dd", name: "OpenCode", kind: "agent", account: "opencode", permissions: ["read"] }] }, 1, "UI");
+  await use.actors.save(second, { ...there, revision: undefined, actors: [{ id: "7694da7afc8e71f83e4a", name: "OpenCode", kind: "agent", account: "opencode", permissions: ["read"] }] }, 1, "UI");
   assert.deepEqual((await use.agents.list())[0].projects?.sort(), [first, second].sort());
 
   const out = async (projectId: string, revoke?: boolean) => {

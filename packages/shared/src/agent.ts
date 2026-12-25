@@ -19,7 +19,7 @@ export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: 
   join: z.object({ projectId: z.string().min(1), revision: z.number().int().min(1) }).optional() });
 
 /** An agent leaves a project. The token is one for all projects: it is revoked only when this was the last one, and only with `revoke`. Nothing is deduced. */
-export const AgentLeave = z.object({ projectId: z.string().uuid(), actorId: z.string().uuid(), revision: z.number().int().min(1), revoke: z.boolean().optional() });
+export const AgentLeave = z.object({ projectId: z.string().uuid(), actorId: z.string().min(1), revision: z.number().int().min(1), revoke: z.boolean().optional() });
 
 /** The test wake goes to one agent. */
 export const TestWake = z.object({ agentId: z.string().min(1) });
