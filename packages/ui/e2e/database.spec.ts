@@ -153,3 +153,42 @@ test("the version put in force keeps the pinned template", async ({ page }) => {
   const move = await useCases.simulate(projectId, { from: "To Do", to: "In Progress", actor: "gpt", owner: "gpt", itemType: "task", version: 1 });
   expect(JSON.stringify(move)).toContain(`Needs the artifact Delivery Blueprint ${held.version}.`);
 });
+
+test("#200: rules and instructions published from the screen are read back from the database", async ({ page }) => {
+  await page.goto(`${base}/#/templates`);
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  const title = page.getByRole("heading", { level: 2, name: "Delivery Blueprint copy" });
+  await expect(title).toBeVisible();
+  const own = async () => rows("SELECT version, field_rules, agent_instructions FROM template_versions WHERE name = 'Delivery Blueprint copy' ORDER BY published_at");
+  await expect.poll(async () => (await own()).length).toBe(1);
+  await page.getByText("Template Settings").click();
+  await page.getByRole("combobox", { name: "Risks / traps", exact: true }).selectOption({ label: "Required" });
+  await page.getByRole("textbox", { name: "Agent Instructions" }).fill("AUTHOR_ONLY_200");
+  // A publication that fails keeps what was written. The answer is unreadable, so the browser logs nothing of its own.
+  await page.route("**/api/v1/templates", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : route.continue()));
+  await page.getByRole("button", { name: "Publish 1.0.1" }).click();
+  await expect(page.getByRole("button", { name: "Publish 1.0.1" })).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("AUTHOR_ONLY_200");
+  expect((await own()).length).toBe(1);
+  await page.unroute("**/api/v1/templates");
+  await page.getByRole("button", { name: "Publish 1.0.1" }).click();
+  await expect.poll(async () => (await own()).map((r) => r.version)).toEqual(["1.0.0", "1.0.1"]);
+  const [first, second] = await own();
+  expect(first.field_rules["Risks / traps"].requirement).toBe("required_allow_none");
+  expect(second.field_rules["Risks / traps"].requirement).toBe("required");
+  expect(second.agent_instructions).toBe("AUTHOR_ONLY_200");
+
+  await page.reload();
+  await page.getByRole("button", { name: "Delivery Blueprint copy", exact: true }).click();
+  await page.getByText("Template Settings").click();
+  await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("AUTHOR_ONLY_200");
+  await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.0.0");
+  await expect(page.locator(".live.diff")).toBeVisible();
+  await page.getByRole("button", { name: "× Stop comparing" }).click();
+  await page.getByRole("button", { name: /^1\.0\.0/ }).click();
+  await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveAttribute("readonly", "");
+
+  await page.getByRole("button", { name: "Delete template" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete template" }).click();
+  await expect.poll(async () => (await own()).length).toBe(0);
+});

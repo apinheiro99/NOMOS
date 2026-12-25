@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { ARTIFACT_TEMPLATES, DEFAULT_WORKFLOW, TEMPLATE_CATALOG, LATEST_ARTIFACT_TEMPLATES, latestVersions, readTemplates } from "../src/index.ts";
+import { TEMPLATE_FILES } from "../src/templates.gen.ts";
 
 const seeds = {
   "library.json": JSON.stringify([{ type: "artifact", id: "a", name: "N", version: "1.0.0", sections: ["One"], fieldRules: {} }]),
@@ -41,4 +42,18 @@ test("the selector offers one version of each shipped artifact template, the new
   assert.deepEqual([...ids].sort(), [...new Set(ARTIFACT_TEMPLATES.map((t) => t.id))].sort());
   assert.equal(LATEST_ARTIFACT_TEMPLATES.find((t) => t.id === "implementation-blueprint")?.version, "1.4.2");
   assert.equal(LATEST_ARTIFACT_TEMPLATES.find((t) => t.id === "execution-handoff")?.version, "1.2.0");
+});
+
+test("#200: recovered instructions go only to the exact contract they were written for", () => {
+  type Entry = { id: string; version: string; agentInstructions?: string | null; fieldRules: Record<string, { requirement: string; instructions: string }> };
+  const of = (change: (t: Entry) => void) => {
+    const library = JSON.parse(TEMPLATE_FILES["library.json"]) as Entry[];
+    change(library.find((t) => t.id === "implementation-blueprint" && t.version === "1.4.2")!);
+    return readTemplates({ ...TEMPLATE_FILES, "library.json": JSON.stringify(library) }).catalog.find((t) => t.id === "implementation-blueprint" && t.version === "1.4.2")!.agentInstructions;
+  };
+  assert.equal(readTemplates(TEMPLATE_FILES).catalog.filter((t) => t.agentInstructions).length, 21);
+  assert.equal(of((t) => { t.fieldRules.Objective.requirement = "optional"; }), undefined);
+  assert.equal(of((t) => { t.fieldRules.Extra = { requirement: "optional", instructions: "x" }; }), undefined);
+  assert.equal(of((t) => { t.fieldRules.Objective.instructions += " "; }), undefined);
+  assert.ok(of((t) => { t.fieldRules = Object.fromEntries(Object.entries(t.fieldRules).reverse().map(([name, r]) => [name, { instructions: r.instructions, requirement: r.requirement }])); }));
 });

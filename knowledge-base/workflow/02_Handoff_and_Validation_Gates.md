@@ -79,3 +79,7 @@ Do not manufacture a new commit just to close the card. A green validated SHA re
 
 - [[01_Governed_Transitions_and_Admission|Governed transitions and admission]]
 - [[../operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
+
+## Template guidance versus authored evidence
+
+Workflow artifact models may expose nullable `agentInstructions` from the exact pinned library template. This is guidance for the executor, not part of the transition comment or Execution Handoff. Per-section `fieldRules` enforce `required` (nonblank, not `None`), `required_allow_none` (nonblank, `None` permitted), or `optional` (omittable, nonblank when supplied). Legacy models without rules retain their prior compatibility. Validators must inspect the actual blueprint, all task comments and the complete Execution Handoff before independently auditing source, contracts, failure paths and evidence; do not rerun the executor's suites without a concrete verification need.

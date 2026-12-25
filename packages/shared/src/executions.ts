@@ -6,7 +6,7 @@ export const ItemTransitions = z.object({
   item: z.number(), subject: z.string(), state: z.string(), owner: z.string().nullable(), workflowVersion: z.number(),
   transitions: z.array(z.object({
     to: z.string(), decision: z.enum(["ALLOW", "DENY"]), reason: z.string(),
-    artifact: ArtifactModel.pick({ name: true, version: true, sections: true, fieldRules: true }).optional(),
+    artifact: ArtifactModel.pick({ name: true, version: true, sections: true, fieldRules: true, agentInstructions: true }).optional(),
   })),
 });
 export type ItemTransitions = z.infer<typeof ItemTransitions>;

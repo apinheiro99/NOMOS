@@ -76,7 +76,7 @@ function Destination({ project, view, t, memory, locked, onUncertain }: { projec
     <form className="stack" onSubmit={submit} noValidate aria-label={`Move to ${t.to}`}>
       <div><strong>{t.to}</strong> <Badge tone={t.decision === "ALLOW" ? "ok" : "bad"}>{t.decision === "ALLOW" ? "Allowed" : "Denied"}</Badge><div className="muted small">{t.reason}</div></div>
       {t.decision === "ALLOW" && t.artifact && t.artifact.sections.map((s) => (
-        <Field key={s} label={s}>{(c) => <textarea {...c} rows={3} value={sections[s] ?? ""} onChange={(e) => setSections({ ...sections, [s]: e.target.value })} />}</Field>
+        <Field key={s} label={s}>{(c) => <textarea {...c} rows={3} value={Object.hasOwn(sections, s) ? sections[s] : ""} onChange={(e) => setSections({ ...sections, [s]: e.target.value })} />}</Field>
       ))}
       {run.isError && <p role="alert">{messageOf(run.error)}</p>}
       {answer && <p role="status"><Badge tone={answer.decision === "ALLOW" ? "ok" : answer.decision === "DENY" ? "bad" : "warn"}>{answer.decision}</Badge> {answer.reason}</p>}

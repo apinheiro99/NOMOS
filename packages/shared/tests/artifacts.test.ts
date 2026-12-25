@@ -102,3 +102,24 @@ test("the artifact a Transition asks for is the one it points to, whatever the S
   assert.equal(ask(Object.fromEntries(DEFAULT_WORKFLOW.artifacts[0].sections.map((s) => [s, "x"]))).decision, "DENY");
   assert.equal(ask({ Goal: "x" }).decision, "ALLOW");
 });
+
+test("#200: agent instructions and section instructions are never written into an artifact", () => {
+  const model = ArtifactModel.parse({ id: "m", name: "M", version: "1.0.0", startsRound: false, answers: [], sections: ["Goal", "Proof"], agentInstructions: "AUTHOR_ONLY_200", fieldRules: { Goal: { requirement: "required", instructions: "SECTION_ONLY_200" }, Proof: { requirement: "optional", instructions: "p" } } });
+  assert.equal(model.agentInstructions, "AUTHOR_ONLY_200");
+  const { text } = writeArtifact(model, { model: "x", effort: "low", sections: { Goal: "g", Proof: "p" } }, { id: "a", from: "A", to: "B", author: "C", workflowVersion: 1, written: [] });
+  assert.doesNotMatch(text, /AUTHOR_ONLY_200|SECTION_ONLY_200/);
+  assert.match(text, /\*\*Goal\*\*\ng\n\n\*\*Proof\*\*\np$/);
+});
+
+test("#200: a section named like an inherited property is supplied only by its own key", () => {
+  for (const name of ["constructor", "toString"]) {
+    const ruled = (requirement: "required" | "required_allow_none" | "optional") => model("a", { sections: [name], fieldRules: { [name]: { requirement, instructions: "Say it." } } });
+    const given = (value: string) => input(JSON.parse(`{"${name}":"${value}"}`));
+    assert.match(artifactProblem(ruled("required"), input({}))!, new RegExp(`misses: ${name}\\.`));
+    assert.equal(artifactProblem(ruled("optional"), input({})), null);
+    assert.match(artifactProblem(ruled("required"), given("None"))!, /cannot be None/);
+    assert.equal(artifactProblem(ruled("required"), given("present")), null);
+    assert.doesNotMatch(writeArtifact(ruled("optional"), input({}), move()).text, /\*\*/);
+    assert.equal(writeArtifact(ruled("required"), given("present"), move()).text.split(`**${name}**\npresent`).length, 2);
+  }
+});
