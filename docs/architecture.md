@@ -1432,6 +1432,8 @@ Regras:
 - default OFF;
 - uma rota nunca envia wake de projeto A para a conversa de projeto B;
 - mudar/fechar a conversa invalida somente aquela rota;
+- a rota acompanha a aba: se o Chrome trocar o id (aba descartada), ela muda para o id novo só se for a mesma conversa; depois de reiniciar o Chrome, ela se religa só quando há exatamente uma aba aberta no mesmo caminho de conversa (nunca por título, proximidade ou chat novo); sem isso nada é enviado e a pessoa registra de novo;
+- a aba atendida fica fora do descarte automático (`autoDiscardable: false`); se mesmo assim estiver descartada, é recarregada e o aviso vai na rodada seguinte, sem contar como falha;
 - HTTP ou HTTPS seguem o endpoint NOMOS realmente implantado; TLS não é dependência inventada desta arquitetura;
 - o release deve produzir um artefato instalável da extensão contendo `manifest`, popup, scripts e assets necessários.
 

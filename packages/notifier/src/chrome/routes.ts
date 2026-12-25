@@ -2,7 +2,7 @@ import { createRouteTable } from "../routes.ts";
 
 /** Where a project is served: one ChatGPT conversation in one tab. Local to this browser; NOMOS never sees it. */
 export type TabRoute = { tabId: number; windowId: number; conversationPath: string };
-export type Tab = { id?: number; windowId: number; url?: string };
+export type Tab = { id?: number; windowId: number; url?: string; discarded?: boolean };
 
 /** The path of a ChatGPT conversation, or undefined for any other address. */
 export function pathOf(url: string | undefined): string | undefined {
@@ -31,6 +31,19 @@ export function createTabRoutes(saved: (readonly [string, TabRoute])[] = []) {
       return table.register(projectId, { tabId: tab.id, windowId: tab.windowId, conversationPath });
     },
     get: table.get,
+    /** Chrome put another tab in the place of this one (a discarded tab gets a new id): the route follows only the same conversation. */
+    replaced: (removedTabId: number, tab: Tab | undefined) => {
+      for (const [, r] of all()) if (r.tabId === removedTabId && tab?.id !== undefined && sameConversation(r.conversationPath, tab.url)) Object.assign(r, { tabId: tab.id, windowId: tab.windowId });
+      return table.invalidate((r) => r.tabId === removedTabId);
+    },
+    /** The tab id no longer serves (Chrome restarted): take the one open tab on exactly this conversation. None, several, a new chat or a tab of another project change nothing. */
+    rebind: (projectId: string, tabs: Tab[]): TabRoute | undefined => {
+      const route = table.get(projectId);
+      if (!route || route.conversationPath === "/") return;
+      const [found, other] = tabs.filter((t) => t.id !== undefined && pathOf(t.url) === route.conversationPath);
+      if (!found || other || all().some(([key, r]) => key !== projectId && r.tabId === found.id)) return;
+      return Object.assign(route, { tabId: found.id!, windowId: found.windowId });
+    },
     /** The tab closed: only its routes go. */
     stopped: (projectId: string) => table.invalidate((_r, key) => key === projectId),
     closed: (tabId: number) => table.invalidate((r) => r.tabId === tabId),

@@ -7,9 +7,12 @@ declare const chrome: {
   scripting: { executeScript<A extends unknown[], R>(injection: { target: { tabId: number }; func: (...args: A) => R; args: A }): Promise<{ result?: Awaited<R> }[]> };
   windows: { create(info: { url: string; type: "popup"; width: number; height: number }): Promise<unknown> };
   tabs: {
-    query(info: { active: boolean; currentWindow: boolean }): Promise<{ id?: number; windowId: number; url?: string; title?: string }[]>;
-    get(tabId: number): Promise<{ id?: number; windowId: number; url?: string; title?: string }>;
+    query(info: { active?: boolean; currentWindow?: boolean; url?: string }): Promise<{ id?: number; windowId: number; url?: string; title?: string }[]>;
+    get(tabId: number): Promise<{ id?: number; windowId: number; url?: string; title?: string; discarded?: boolean }>;
+    update(tabId: number, properties: { autoDiscardable: boolean }): Promise<unknown>;
+    reload(tabId: number): Promise<void>;
     onRemoved: { addListener(fn: (tabId: number) => void): void };
+    onReplaced: { addListener(fn: (addedTabId: number, removedTabId: number) => void): void };
     onUpdated: { addListener(fn: (tabId: number, change: { url?: string }) => void): void };
   };
   alarms: { get(name: string): Promise<unknown>; create(name: string, info: { periodInMinutes: number }): void; onAlarm: { addListener(fn: (alarm: { name: string }) => void): void } };

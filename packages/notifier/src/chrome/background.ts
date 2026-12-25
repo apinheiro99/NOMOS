@@ -13,6 +13,9 @@ const load = async () => (await chrome.storage["local"].get(["enabled", "routes"
 const save = (changes: State) => chrome.storage["local"].set(changes);
 const mark = async (tabId: number, on: boolean) => { await chrome.scripting.executeScript({ target: { tabId }, func: pageMark, args: [on] }).catch(() => {}); };
 
+/** A tab being served is not discarded by Chrome's memory saver; released, it is like any other again. */
+const keep = async (tabId: number, on: boolean) => { await chrome.tabs.update(tabId, { autoDiscardable: !on }).catch(() => {}); };
+
 // One change of the stored state at a time, so a poll and a tab event never overwrite each other.
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(job: () => Promise<T>): Promise<T> => {
@@ -23,7 +26,10 @@ const serial = <T>(job: () => Promise<T>): Promise<T> => {
 
 const tick = () => serial(async () => {
   const { enabled, routes } = await load();
-  for (const [, route] of routes ?? []) await mark(route.tabId, enabled === true); // again after a page reload
+  for (const [, route] of routes ?? []) {
+    await keep(route.tabId, enabled === true);
+    await mark(route.tabId, enabled === true); // again after a page reload
+  }
   const { baseUrl, token } = (await chrome.storage["local"].get(["baseUrl", "token"])) as { baseUrl?: string; token?: string };
   const inbox = baseUrl && token ? createInbox({ baseUrl, token }) : undefined;
   const on = enabled === true && !!inbox;
@@ -36,6 +42,8 @@ const tick = () => serial(async () => {
     load, save,
     inbox,
     tab: (tabId) => chrome.tabs.get(tabId),
+    tabs: () => chrome.tabs.query({ url: "https://chatgpt.com/*" }),
+    reload: (tabId) => chrome.tabs.reload(tabId),
     run: async (tabId, text) => {
       const [injected] = await chrome.scripting.executeScript({ target: { tabId }, func: sendTrigger, args: [text] });
       return injected?.result ?? { success: false, reason: "no_result" };
@@ -68,16 +76,21 @@ const connect = () => serial(async () => {
 
 chrome.permissions.onAdded.addListener(() => void chrome.storage["local"].get(["pending"]).then(async ({ pending }) => { if (pending) { await connect(); await tick(); } }));
 
-const changeRoutes = (change: (routes: ReturnType<typeof createTabRoutes>) => void) => serial(async () => {
+const changeRoutes = (change: (routes: ReturnType<typeof createTabRoutes>) => unknown) => serial(async () => {
   const before = (await load()).routes ?? [];
-  const routes = createTabRoutes(before);
-  change(routes);
+  // A copy: the change edits routes in place, and the old tab ids are still needed below.
+  const routes = createTabRoutes(structuredClone(before));
+  await change(routes);
   const after = routes.all();
   await save({ routes: after });
-  for (const [, old] of before) if (!after.some(([, r]) => r.tabId === old.tabId)) await mark(old.tabId, false);
+  for (const [, old] of before) if (!after.some(([, r]) => r.tabId === old.tabId)) {
+    await keep(old.tabId, false);
+    await mark(old.tabId, false);
+  }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => void changeRoutes((routes) => routes.closed(tabId)));
+chrome.tabs.onReplaced.addListener((added, removed) => void changeRoutes(async (routes) => { routes.replaced(removed, await chrome.tabs.get(added).catch(() => undefined)); }));
 chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) void changeRoutes((routes) => routes.navigated(tabId, change.url)); });
 // Creating an alarm again restarts its period, so only create the missing one.
 void chrome.alarms.get("nomos-poll").then((alarm) => { if (!alarm) chrome.alarms.create("nomos-poll", { periodInMinutes: 0.5 }); });
