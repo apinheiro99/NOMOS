@@ -143,8 +143,8 @@ test("a template keeps its field rules and agent instructions, and the card neve
   const id = `e2e-200-${process.env.NOMOS_E2E_PROJECT}`;
   const headers = { origin: process.env.NOMOS_STAGING_URL! };
   const fieldRules = { Goal: { requirement: "optional", instructions: "Say it." } };
-  const published = await page.request.post("/api/v1/templates", { headers, data: { id, name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact", version: "1.0.0", text: "**Goal**\\nSay it.", fieldRules, agentInstructions: "E2E author only." } });
-  expect(published.status()).toBe(201);
+  const published = await page.request.post("/api/v1/templates", { headers, data: { id, name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact", version: "1.0.0", text: "**Goal**\nSay it.", fieldRules, agentInstructions: "E2E author only." } });
+  expect(published.status(), await published.text()).toBe(201);
   try {
     await page.goto("/#/templates");
     await page.getByRole("button", { name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, exact: true }).click();
