@@ -30,13 +30,20 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   const [status, setStatus] = useState<SaveStatus>("saved");
   useSaving(status === "saving");
   const [error, setError] = useState<string>();
-  const box = useRef<HTMLTextAreaElement>(null);
+  const boxes = useRef<Partial<Record<keyof NotificationSettings, HTMLTextAreaElement | null>>>({});
+  const last = useRef<keyof NotificationSettings>("text");
+  const agents = useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
+  const [sent, setSent] = useState(false);
+  const test = useMutation({
+    mutationFn: () => api.notifications.test(),
+    onSuccess: () => { setSent(true); setTimeout(() => setSent(false), 1000); },
+  });
   const save = useMutation({
     mutationFn: (next: NotificationSettings) => api.notifications.saveSettings(next),
     onSuccess: () => { setStatus("saved"); setError(undefined); },
     onError: (e) => { setStatus("conflict"); setError(messageOf(e)); },
   });
-  const edit = (value: string) => { setText({ text: value }); setStatus("saving"); };
+  const edit = (field: keyof NotificationSettings, value: string) => { setText((t) => ({ ...t, [field]: value })); setStatus("saving"); };
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -44,16 +51,18 @@ function Messages({ saved }: { saved: NotificationSettings }) {
     return () => clearTimeout(timer);
   }, [text]);
   const insert = (variable: string) => {
-    const at = box.current?.selectionStart ?? text.text.length;
-    const end = box.current?.selectionEnd ?? at;
-    edit(text.text.slice(0, at) + variable + text.text.slice(end));
-    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(at + variable.length, at + variable.length); });
+    const field = last.current, box = boxes.current[field];
+    const at = box?.selectionStart ?? text[field].length;
+    const end = box?.selectionEnd ?? at;
+    edit(field, text[field].slice(0, at) + variable + text[field].slice(end));
+    requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + variable.length, at + variable.length); });
   };
   return (
-    <Panel title="Wake message" actions={<SaveProblem status={status} />}>
-      <Field label="Message">{(c) => <textarea {...c} ref={box} rows={4} value={text.text} onChange={(e) => edit(e.target.value)} />}</Field>
-      {error && <p role="alert" className="error">{error}</p>}
-      <p className="muted small">Click a variable below to add it to the message. Every agent with a notifier token is woken with it. Saved as you type.</p>
+    <Panel title="Wake messages" actions={<><SaveProblem status={status} /><Button weight="secondary" disabled={test.isPending || !(agents.data ?? []).some((a) => a.notifierCreatedAt)} onClick={() => test.mutate()}>{sent ? "Test sent" : "Send test"}</Button></>}>
+      <Field label="Card moved">{(c) => <textarea {...c} ref={(el) => { boxes.current.text = el; }} rows={4} value={text.text} onFocus={() => { last.current = "text"; }} onChange={(e) => edit("text", e.target.value)} />}</Field>
+      <Field label="Card waiting">{(c) => <textarea {...c} ref={(el) => { boxes.current.assignedText = el; }} rows={3} value={text.assignedText} onFocus={() => { last.current = "assignedText"; }} onChange={(e) => edit("assignedText", e.target.value)} />}</Field>
+      {(error || test.isError) && <p role="alert" className="error">{error ?? messageOf(test.error)}</p>}
+      <p className="muted small">Card waiting is for work found assigned to the agent with no move to tell, so it takes only {'{project}'} and {'{card}'}. Click a variable to add it to the message you are editing. Saved as you type.</p>
       <div className="vars" role="group" aria-label="Variables">
         {Object.entries(WAKE_VARIABLES).map(([variable, meaning]) => <Button key={variable} weight="secondary" title={meaning} onClick={() => insert(variable)}><code>{variable}</code></Button>)}
       </div>
@@ -139,8 +148,8 @@ function Wakes() {
             <div className="h" role="row"><span role="columnheader">When</span><span role="columnheader">Project</span><span role="columnheader">Agent</span><span role="columnheader">Card</span><span role="columnheader">Moved</span><span role="columnheader">Result</span></div>
             {list.map((w) => (
               <div key={w.id} role="row">
-                <span role="cell"><When at={w.at} /></span><span role="cell">{w.projectName ?? "Unknown"}</span><span role="cell">{w.agent}</span><span role="cell">#{w.itemRef}</span>
-                <span role="cell">{w.fromState && w.toState ? `${w.fromState} → ${w.toState}` : "Assigned work"}</span>
+                <span role="cell"><When at={w.at} /></span><span role="cell">{w.projectName ?? "Unknown"}</span><span role="cell">{w.agent}</span><span role="cell">{w.itemRef === 0 ? "Test" : `#${w.itemRef}`}</span>
+                <span role="cell">{w.itemRef === 0 ? "Test message" : w.fromState && w.toState ? `${w.fromState} → ${w.toState}` : "Assigned work"}</span>
                 <span role="cell"><Badge tone={RESULT[w.result][0]}>{RESULT[w.result][1]}</Badge></span>
               </div>
             ))}

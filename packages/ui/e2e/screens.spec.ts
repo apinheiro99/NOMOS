@@ -385,7 +385,7 @@ test("Notifications: the wake message saves by itself, a variable that does not 
   await page.goto("/#/notifications");
   await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
   await expectAccessible(page);
-  const message = page.getByRole("textbox", { name: "Message" });
+  const message = page.getByRole("textbox", { name: "Card moved" });
   await message.fill("{card} of {project} moved from {from} to {to}");
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
   await message.fill("{card} by {nobody}");
@@ -393,6 +393,14 @@ test("Notifications: the wake message saves by itself, a variable that does not 
   await message.fill("");
   await page.getByRole("button", { name: "{title}" }).click();
   await expect(message).toHaveValue("{title}");
+  const waiting = page.getByRole("textbox", { name: "Card waiting" });
+  await waiting.fill("{card} of {project} is waiting");
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
+  await waiting.fill("{card} from {from}");
+  await expect(page.getByRole("alert")).toContainText("{from}");
+  await waiting.fill("");
+  await page.getByRole("button", { name: "{card}" }).click();
+  await expect(waiting).toHaveValue("{card}");
   await expect(page.getByRole("link", { name: "Download Chrome extension" })).toHaveAttribute("href", "/chrome-extension.zip");
   const row = page.getByRole("row", { name: /Claude/ });
   await row.getByRole("button", { name: "Generate token" }).click();

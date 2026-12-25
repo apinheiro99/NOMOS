@@ -2,7 +2,7 @@ import {
   ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, sectionRules, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
-import { WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
+import { ASSIGNED_VARIABLES, WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
 import { ApiError, RETENTION_DAYS, type NomosApi } from "./nomos-api.ts";
@@ -21,7 +21,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read." };
+  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", assignedText: "NOMOS: {card} of project {project} is assigned to you. Read your notifications in NOMOS before acting, and mark them read." };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
   // how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
@@ -269,12 +269,13 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     notifications: {
       settings: () => answer(() => wakeTexts),
       saveSettings: (next) => answer(() => {
-        const unknown = (next.text.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
-        if (unknown) throw problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
+        const unknown = [...(next.text.match(/\{[^{}]*\}/g) ?? []).filter((v) => !(v in WAKE_VARIABLES)), ...(next.assignedText.match(/\{[^{}]*\}/g) ?? []).filter((v) => !ASSIGNED_VARIABLES.includes(v))][0];
+        if (unknown) throw problem(422, "unknown-variable", "That variable cannot be used there", `${unknown} cannot be used in this message.`);
         wakeTexts = next;
         return wakeTexts;
       }),
       wakes: () => answer(() => []),
+      test: () => answer(() => undefined),
     },
     agents: {
       list: () => answer(() => agents),

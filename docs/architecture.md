@@ -1366,6 +1366,7 @@ Atualização da extensão: a pessoa escolhe uma vez, numa janelinha aberta pelo
 - as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;
 - distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, nas mesmas condições de `/chrome-extension.zip`, ou de qualquer rede com um notifier token válido (a máquina do agente raramente é de administrador); a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
 - o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
+- teste (**Send test** em Notifications): o mesmo texto fixo para todo agente com notifier token, pelo caminho do aviso real. Vive só em memória por 5 min, não é ponteiro de card e aparece no wake log com card 0.
 
 ##### Runner local
 

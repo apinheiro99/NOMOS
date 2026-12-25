@@ -135,6 +135,10 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     if (pathname === "/notifications/health") return sendJson(res, 200, { status: "ok" });
     // The one thing a notifier token may write: that it sent a wake. It marks nothing as read.
     if (wake) {
+      if (use.notifications.isTest(holder.name, wake[1])) {
+        await use.notifications.recordTest(holder.name, await readBody(req));
+        return void res.writeHead(204).end();
+      }
       const { rows } = await use.notifications.pointer(wake[1]);
       if (rows.length === 0) throw new Problem(404, "pointer-not-found", "No such pointer", "This pointer is not waiting for this agent.");
       const actor = await use.actors.agent(rows[0].project_id, holder.name).catch(() => undefined);
@@ -157,7 +161,10 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
     const live = assigned.filter((a) => !pending.some((p) => p.itemKind === a.itemKind && p.itemRef === a.itemRef));
     const projectName = live.length > 0 ? (await use.projects.get(projectId)).name : null;
-    sendJson(res, 200, await use.notifications.render([...pending, ...live.map((a) => ({ ...a, projectName }))]));
+    // A test goes first and without the stored pointers, so none of them counts as woken by it; they come on the next read.
+    const test = use.notifications.testFor(holder.name, projectId, actor.id);
+    const rendered = await use.notifications.render([...(test ? [] : pending), ...live.map((a) => ({ ...a, projectName }))]);
+    sendJson(res, 200, test ? [test, ...rendered] : rendered);
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");
