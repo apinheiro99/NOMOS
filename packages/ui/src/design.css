@@ -152,7 +152,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .list input[type="color"] { width: 48px; padding: var(--s-1); }
 .note-soon { color: var(--c-soon-text); }
 .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
-.diff .new { background: var(--c-added); } .diff .gone { background: var(--c-removed); }
+.diff .new, .setting-changes .new { background: var(--c-added); } .diff .gone, .setting-changes .gone { background: var(--c-removed); }
+.setting-changes { flex: none; max-height: 30%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.setting-changes p, .setting-changes ul { margin: var(--s-1) 0; }
 .editor:not(.listing) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .history { display: flex; align-items: center; gap: var(--s-1); }
 .flowbar .tabs { gap: 0; }

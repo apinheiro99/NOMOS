@@ -452,3 +452,80 @@ test("#200: a published choice does not come back with a heading that was remove
   await expect(publish).toBeDisabled();
   await expect(rule("constructor")).toHaveValue("required_allow_none");
 });
+
+const changes = (page: Page) => page.getByRole("region", { name: "Changes in settings" });
+const compareWith = (page: Page, number: string) => page.getByRole("combobox", { name: "Compare with" }).selectOption(number);
+
+test("#200: comparing shows a rule and instructions that changed while the text did not", async ({ page }) => {
+  const { rule, notes } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  await compareWith(page, "1.4.1");
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+  await rule("Risks / traps").selectOption({ label: "Required" });
+  await publish.click();
+  await expect(version(page, "1.4.3")).toHaveAttribute("aria-current", "true");
+
+  await compareWith(page, "1.4.2");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["Risks / traps: Required, None allowed → Required"]);
+  await expect(page.locator(".diff .new, .diff .gone")).toHaveCount(0);
+  await expectAccessible(page);
+
+  await notes.fill("ONLY_THE_AUTHOR");
+  await publish.click();
+  await expect(version(page, "1.4.4")).toHaveAttribute("aria-current", "true");
+  await compareWith(page, "1.4.3");
+  await expect(changes(page).getByRole("listitem")).toHaveCount(0);
+  await expect(changes(page).locator(".new")).toHaveText(["+ ONLY_THE_AUTHOR"]);
+  await expect(changes(page).locator(".gone").first()).toBeVisible();
+
+  // An older version is compared the same way, and stays read only.
+  await version(page, "1.4.2").click();
+  await compareWith(page, "1.4.3");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["Risks / traps: Required → Required, None allowed"]);
+  await expect(rule("Risks / traps")).toBeDisabled();
+});
+
+test("#200: comparing tells added and removed headings, and no instructions from unknown ones", async ({ page }) => {
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
+  const { rule, notes } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  await editor(page).click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await page.keyboard.type("**constructor**\na");
+  await rule("constructor").selectOption({ label: "Optional" });
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await compareWith(page, "1.0.0");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["constructor: added, Optional", "First heading: removed, was Required, None allowed"]);
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+
+  // Not known and none are two different things.
+  await notes.fill("x");
+  await notes.fill("");
+  await expect(publish).toBeDisabled();
+  await notes.fill("Say it");
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await notes.fill("");
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await compareWith(page, "1.1.0");
+  await expect(changes(page)).toContainText("Agent Instructions: not available → none");
+  await compareWith(page, "1.1.1");
+  await expect(changes(page).locator(".gone")).toHaveText(["− Say it"]);
+  await expect(changes(page).locator(".new")).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test("#200: comparing equal settings says so", async ({ page }) => {
+  await toEnd(page);
+  await page.keyboard.type(" More words.");
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  await expect(version(page, "1.4.3")).toHaveAttribute("aria-current", "true");
+  await compareWith(page, "1.4.2");
+  await expect(changes(page)).toContainText("Field rules and Agent Instructions are the same.");
+  await expect(changes(page).getByRole("listitem")).toHaveCount(0);
+});

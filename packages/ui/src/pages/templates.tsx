@@ -15,9 +15,11 @@ import { lineDiff } from "../line-diff.ts";
 import { newId } from "../new-id.ts";
 import { useLeaveGuard } from "../router.ts";
 
+const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
+
+const labelOf = (requirement: Requirement) => REQUIREMENTS.find(([value]) => value === requirement)![1];
 const usedBy = (n: number) => (n === 0 ? "Not used" : `Used by ${n}`);
 const KINDS = { artifact: "For moves", description: "For cards" } as const;
-const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
 type Requirement = (typeof REQUIREMENTS)[number][0];
 
 /** The rule of each heading of a text: the requirement comes from the choice made, the instructions from the text itself. */
@@ -63,12 +65,21 @@ function Library({ library }: { library: TemplateLibrary }) {
   // Only the newest version is written on: a new one is published from it.
   const readOnly = current !== versions[0];
   const fixed = (name: string) => current?.type === "description" && name === "Execution Type";
-  const saved = (name: string): Requirement => (fixed(name) ? "required" : (current?.fieldRules[name]?.requirement ?? "required_allow_none"));
+  const saved = (name: string): Requirement => (current ? savedIn(current, name) : "required_allow_none");
   const requirement = (name: string): Requirement => (fixed(name) ? "required" : Object.hasOwn(chosenRules, name) ? chosenRules[name] : saved(name));
+  const savedIn = (v: TemplateVersion, name: string): Requirement => (fixed(name) ? "required" : Object.hasOwn(v.fieldRules, name) ? v.fieldRules[name].requirement : "required_allow_none");
   // Typing and erasing where nothing was ever written is no change: not known stays apart from none.
   const written = notes === null || (notes === "" && current?.agentInstructions === null) ? (current?.agentInstructions ?? null) : notes;
   const sections = [...new Set(headings(text))];
   const dirty = (draft !== null && draft !== current?.text) || sections.some((n) => requirement(n) !== saved(n)) || written !== (current?.agentInstructions ?? null);
+  // What the compared version asked differently, apart from its text.
+  const before = older ? [...new Set(headings(older.text))] : [];
+  const ruleChanges = older ? [
+    ...sections.flatMap((n) => (!before.includes(n) ? [`${n}: added, ${labelOf(requirement(n))}`] : savedIn(older, n) !== requirement(n) ? [`${n}: ${labelOf(savedIn(older, n))} → ${labelOf(requirement(n))}`] : [])),
+    ...before.filter((n) => !sections.includes(n)).map((n) => `${n}: removed, was ${labelOf(savedIn(older, n))}`),
+  ] : [];
+  const notesChanged = older !== undefined && older.agentInstructions !== written;
+  const known = (notes: string | null) => (notes === null ? "not available" : notes === "" ? "none" : "written");
   // A heading that leaves the text takes its rule with it: written again, it starts as a new one.
   const write = (next: string) => {
     const kept = new Set(headings(next));
@@ -181,8 +192,18 @@ function Library({ library }: { library: TemplateLibrary }) {
           </details>
           <details className="box text-box" open>
             <summary>Template Text</summary>
+            {older && (
+              <section className="setting-changes" aria-label="Changes in settings" tabIndex={0}>
+                {ruleChanges.length === 0 && !notesChanged && <p className="muted small">Field rules and Agent Instructions are the same.</p>}
+                {ruleChanges.length > 0 && <ul>{ruleChanges.map((change) => <li key={change}>{change}</li>)}</ul>}
+                {notesChanged && <>
+                  <p className="small">Agent Instructions: {known(older.agentInstructions) === known(written) ? "changed" : `${known(older.agentInstructions)} → ${known(written)}`}</p>
+                  {lineDiff(older.agentInstructions ?? "", written ?? "").filter((l) => l.change !== "same" && l.text !== "").map((l, i) => <div key={i} className={l.change}>{l.change === "gone" ? "−" : "+"} {l.text}</div>)}
+                </>}
+              </section>
+            )}
             {older
-              ? <div className="live diff">{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
+              ? <div className="live diff" tabIndex={0}>{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
               : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={write} readOnly={readOnly} />}
           </details>
           {readOnly
