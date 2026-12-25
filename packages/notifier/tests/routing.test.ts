@@ -206,3 +206,17 @@ test("the times of the pointer rule: a new move waits, or goes at once with 0; a
   owed[0] = { ...pointer("assigned:3", "A", "claude", 3), eventType: "assigned" as const, waitMinutes: 5 };
   assert.deepEqual([await at(8), await at(8.1), await at(13), await at(13.1)], [0, 1, 0, 1]);
 });
+
+test("a replaced tab keeps its route only when the new tab shows the same conversation", () => {
+  const routes = createTabRoutes();
+  routes.register("A", { id: 1, windowId: 10, url: "https://chatgpt.com/c/aaa" });
+  routes.register("B", { id: 2, windowId: 10, url: "https://chatgpt.com/c/bbb" });
+  assert.deepEqual(routes.replaced(1, { id: 5, windowId: 11, url: "https://chatgpt.com/c/aaa" }), []);
+  assert.deepEqual(routes.get("A"), { tabId: 5, windowId: 11, conversationPath: "/c/aaa" });
+  assert.deepEqual(routes.closed(1), []); // the old id closing late changes nothing
+  for (const tab of [{ id: 6, windowId: 10, url: "https://chatgpt.com/c/other" }, { id: 6, windowId: 10, url: "https://example.invalid/c/aaa" }, { id: 6, windowId: 10 }, undefined]) {
+    routes.register("A", { id: 5, windowId: 10, url: "https://chatgpt.com/c/aaa" });
+    assert.deepEqual(routes.replaced(5, tab), ["A"]);
+    assert.deepEqual(routes.projects(), ["B"]);
+  }
+});

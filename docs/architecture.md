@@ -1432,6 +1432,8 @@ Regras:
 - default OFF;
 - uma rota nunca envia wake de projeto A para a conversa de projeto B;
 - mudar/fechar a conversa invalida somente aquela rota;
+- a rota acompanha a aba: se o Chrome trocar o id (aba descartada), ela muda para o id novo só se for a mesma conversa; depois de reiniciar o Chrome, ela se religa só quando há exatamente uma aba aberta no mesmo caminho de conversa (nunca por título, proximidade ou chat novo); sem isso nada é enviado e a pessoa registra de novo;
+- a aba atendida fica fora do descarte automático (`autoDiscardable: false`); se mesmo assim estiver descartada, é recarregada e o aviso vai na rodada seguinte, sem contar como falha;
 - HTTP ou HTTPS seguem o endpoint NOMOS realmente implantado; TLS não é dependência inventada desta arquitetura;
 - o release deve produzir um artefato instalável da extensão contendo `manifest`, popup, scripts e assets necessários.
 
@@ -1689,20 +1691,14 @@ Os nomes e scripts podem mudar; os invariantes não.
 
 ### 17.1 Fluxo Git/CI dogfood durante a transição
 
-Enquanto `packages/git` e o Client/Runner ainda não executam Git de forma tipada, o fluxo operacional usa **branch de trabalho acumuladora + branch curta por Task**, sem worktree no caminho normal:
+Enquanto `packages/git` e o Client/Runner ainda não executam Git de forma tipada, quem faz cada etapa é definido pelo Workflow e pela atribuição do card, nunca pelo nome do agente:
 
-1. GPT cria/usa uma branch de trabalho para o lote de integração;
-2. para cada Task, cria uma branch curta a partir da branch de trabalho;
-3. Claude implementa somente na branch atribuída e entrega commit limpo;
-4. GPT valida independentemente; se aprovada, integra a branch curta de volta na branch de trabalho e a remove;
-5. a Task aprovada pode permanecer em `Validation` até o gate integrado do lote;
-6. feature branches podem validar, mas não criam tag, release, publicação nem deploy;
-7. somente merge/push em `main`, após gate integrado, habilita release/staging/E2E/produção;
-8. a tag pertence ao SHA testado pela pipeline de `main`; nenhum agente cria tag manual como atalho;
-9. após pipeline/deploy exigidos verdes, GPT fecha `Done` para as Tasks incluídas;
-10. worktree é exceção para concorrência real de checkout, nunca requisito do fluxo normal.
-
-O tamanho do lote de integração é decisão operacional e **não deriva de `maxActiveTasks`**. `maxActiveTasks` limita trabalho ativo no workflow; não define quantas Tasks aprovadas compartilham um push consolidado.
+1. quem implementa não faz commit, branch, merge ou push: entrega as mudanças, os testes focados e a lista de arquivos no Handoff;
+2. exceções: ordem do Product Owner, ou necessidade real de rodar a suíte completa no GitLab ou de provar algo no staging E2E (branch `staging`);
+3. quem valida integra: branch de trabalho, merge request para `main` com `--no-ff`, uma entrega por vez; a suíte completa roda no GitLab, nunca localmente;
+4. só `main` cria versão, tag e deploy; nenhum agente cria tag manual como atalho;
+5. `Done` só depois da pipeline verde e da mudança vista em produção;
+6. worktree é exceção para concorrência real de checkout.
 
 ### 17.2 Tooling transitório
 
@@ -1866,13 +1862,13 @@ O dogfood começa quando o próprio trabalho do NOMOS deixa de depender de lista
 ```mermaid
 flowchart LR
   PO[Product Owner] -->|decisão real| T[Taiga: Epic / Story / Task]
-  GPT[ChatGPT] -->|planeja, cria, ordena, valida| T
-  T -->|Blueprint + assignment| C[Claude Code]
+  P[Agente atribuído ao planejamento] -->|Blueprint| T
+  T -->|Blueprint + assignment| C[Agente atribuído à implementação]
   C -->|implementa + Handoff| T
-  T -->|Validation| GPT
-  GPT -->|Approval / Correction| T
+  T -->|Validation| V[Agente atribuído à validação]
+  V -->|Approval / Correction| T
   T -->|current work state| N[NOMOS Engine]
-  A[architecture.md] -->|invariantes e boundaries| GPT
+  A[architecture.md] -->|invariantes e boundaries| P
   A --> C
   R[repo + tests + CI] -->|evidência de implementação| T
 ```
@@ -1902,12 +1898,12 @@ Regras operacionais:
 4. Connector direto é permitido para CRUD administrativo; mudança de propriedade governada passa pelo Engine;
 5. Human Decision recebe somente uma pergunta que realmente exige o Product Owner. Bloqueio técnico, falta de implementação e validação pertencem aos estados normais; o Product Owner executa a saída por uma superfície humana governada do NOMOS, usando o mesmo Engine/guards/artifacts/effects dos agentes. Uma alteração direta no Taiga pode existir como intervenção administrativa externa, mas não satisfaz a transição governada porque não produz os artifacts/effects do NOMOS;
    - Superfície humana (transitória, sem login): `GET|POST /api/v1/projects/:id/items/:item/transitions` chama `executions.transitions`/`execute`, o único Engine. O ator é resolvido no servidor: exatamente uma pessoa do diretório com `execute` e `administrator`; zero ou várias recusam com `ambiguous-human-identity`. Um ator enviado pelo navegador nunca tem efeito. A fronteira de confiança é o canal admin existente (`NOMOS_ADMIN_ALLOW_FROM` e mesma origem). Válida só enquanto um humano administra o projeto; vários humanos exigem login real antes de manter ativa a execução governada de pessoa. O MCP continua recusando atores pessoa. A UI mostra o formulário (seções do artifact) no Overview, em "Move a Task".
-6. GPT pode manter até `maxActiveTasks` Tasks independentes em execução quando o workflow do projeto permitir; o limite pertence à versão ativa do workflow e paralelismo nunca substitui dependências explícitas;
-7. Claude é executor caro: pesquisa, decomposição, auditoria, arquitetura e validação ficam preferencialmente com GPT; Claude recebe Blueprint suficientemente fechado para implementar;
-8. implementação de comportamento testável segue TDD. Antes de `To Do -> In Progress` — e também antes de uma correção voltar de `Validation -> In Progress` — GPT consulta o RAG global, sem filtro de coleção, sobre TDD/test design aplicável à Task concreta e grava no Blueprint as conclusões úteis e o plano de testes: nível(s) de teste, comportamento provado, primeiro RED e falha esperada, boundaries/edge cases, doubles necessários e comandos focados. O executor então escreve/ajusta primeiro o teste que expressa o contrato, observa RED pelo motivo esperado, implementa o mínimo para GREEN e só então refatora mantendo GREEN; o Execution Handoff registra RED/GREEN/REFACTOR e a verificação final. Testes preferem comportamento público/contratos, determinismo e o menor nível que dê confiança; mocks são mínimos e integração/E2E entra quando a boundary real exige. Claude não repete a pesquisa RAG por padrão: o Blueprint já deve ser suficiente; consulta adicional só ocorre se o próprio Blueprint pedir ou se surgir uma lacuna real de implementação. Não é obrigatório commitar o estado RED. Mudança sem comportamento executável pode declarar `N/A` com justificativa em vez de criar teste artificial;
+6. várias Tasks independentes podem estar em execução até `maxActiveTasks`; o limite pertence à versão ativa do workflow e paralelismo nunca substitui dependências explícitas;
+7. nenhum papel pertence a um agente pelo nome: o Workflow e a atribuição do card definem quem pesquisa, escreve o Blueprint, implementa, valida e fecha, e os papéis podem ser trocados sem mudar esta arquitetura;
+8. implementação de comportamento testável segue TDD. Antes de `To Do -> In Progress` — e também antes de uma correção voltar de `Validation -> In Progress` — quem escreve o Blueprint consulta o RAG global, sem filtro de coleção, sobre TDD/test design aplicável à Task concreta e grava no Blueprint as conclusões úteis e o plano de testes: nível(s) de teste, comportamento provado, primeiro RED e falha esperada, boundaries/edge cases, doubles necessários e comandos focados. O executor então escreve/ajusta primeiro o teste que expressa o contrato, observa RED pelo motivo esperado, implementa o mínimo para GREEN e só então refatora mantendo GREEN; o Execution Handoff registra RED/GREEN/REFACTOR e a verificação final. Testes preferem comportamento público/contratos, determinismo e o menor nível que dê confiança; mocks são mínimos e integração/E2E entra quando a boundary real exige. quem implementa não repete a pesquisa RAG por padrão: o Blueprint já deve ser suficiente; consulta adicional só ocorre se o próprio Blueprint pedir ou se surgir uma lacuna real de implementação. Não é obrigatório commitar o estado RED. Mudança sem comportamento executável pode declarar `N/A` com justificativa em vez de criar teste artificial;
 9. só criar nova Pill/capability quando um caso real exigir.
-10. no projeto NOMOS dogfood atual, GPT é o administrador operacional: cria/ordena trabalho, administra permissões de atores quando necessário, move To Do -> In Progress com Blueprint completo, valida, corrige, integra Git e fecha Done; Claude não é administrador e atua somente como executor das Tasks atribuídas; Human Decision pertence ao Product Owner.
-11. o fluxo é dinâmico: quando GPT confirma uma necessidade operacional real (Git, CI/CD, wake transport, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
+10. administração do projeto é permissão configurada em Actors; Human Decision pertence ao Product Owner.
+11. o fluxo é dinâmico: quando se confirma uma necessidade operacional real (Git, CI/CD, wake transport, config, auth, tooling ou outra capability), cria/ajusta imediatamente o card dono em Taiga em vez de carregar dívida implícita em conversa.
 12. a instrução mínima ao executor é suficiente: **“Execute as tasks atribuídas a você.”** Tudo necessário para agir deve ser reidratável do card, estado vivo e artifact tipado atual.
 13. `Request` é dúvida operacional entre atores do projeto, nunca substitui `Human Decision`. Quem abre escolhe o destinatário; a resposta retorna à identidade autenticada que abriu o Request. Pergunta, destinatário, autor e resposta ficam vinculados ao histórico tipado do próprio card; não existe tabela paralela de roteamento nem nome de agente hardcoded no workflow.
 14. enquanto o wake-up E2E não estiver operacionalmente comprovado, polling explícito da inbox/cards é fallback aceitável. Depois do cutover, o transporte apenas acorda; o agente drena a inbox, relê o contexto autoritativo e marca os ponteiros consumidos como lidos.
