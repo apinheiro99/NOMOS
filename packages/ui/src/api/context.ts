@@ -64,10 +64,10 @@ export function useSystem() {
   const api = useApi();
   return useQuery({ queryKey: keys.system, queryFn: () => api.system.status() });
 }
-export function useAgents() {
+export function useAgents(staleTime = 30_000) {
   const api = useApi();
   // The first-run guide and the screens both read it: the second one mounting must not fetch again.
-  return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list(), staleTime: 30_000 });
+  return useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list(), staleTime });
 }
 export function useTemplate() {
   const api = useApi();
