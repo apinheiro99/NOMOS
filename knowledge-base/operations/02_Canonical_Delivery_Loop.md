@@ -1,7 +1,7 @@
 ---
 title: NOMOS Canonical Story Task and Delivery Loop
-version: 1.1.0
-updated: 2026-12-23
+version: 1.2.0
+updated: 2026-12-25
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -45,6 +45,15 @@ Both agents maintain this living Knowledge Base as operating practices evolve. R
 10. Do not manufacture a new commit merely to close a Task. Request Validation -> Done using the already-validated evidence.
 11. After the final Task, the validated Story is eligible for integration subject to the repository gates.
 12. GitLab delivery mechanics are intentionally not duplicated here; use the canonical GitLab MCP documentation when needed.
+
+## Token-efficient validation and release
+
+Preserve Blueprint and Handoff quality and mandatory research while minimizing redundant tool calls, repeated reads and unnecessary output. Use NOMOS MCP for governed work and the active artifact contracts.
+
+1. For each Task, independently review the executor's diff, Handoff, focused test evidence, contracts and the immediately affected surrounding code for regressions. Do not routinely rerun tests already evidenced by Claude; run additional checks only for a concrete evidence gap or mandatory gate. GitLab runs the integrated suite.
+2. If the focused review passes, commit, integrate and push according to repository policy. Run required staging/deployment gates where applicable. Do not poll CI repeatedly; when the Product Owner supplies pipeline status, verify the relevant SHA and result once before relying on it.
+3. Keep the Story MR ready but do not enable merge before final approval. After the last Task passes integrated CI, perform a separate, broader cumulative Story audit covering all integrated changes, interfaces, regressions and release readiness.
+4. Only after that audit and all required gates pass, authorize the Story MR merge into main and allow the canonical release pipeline to generate the version. Never substitute a green pipeline for the independent review.
 
 ## Story queue continuity
 
