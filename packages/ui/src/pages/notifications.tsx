@@ -34,8 +34,11 @@ function Messages({ saved }: { saved: NotificationSettings }) {
   const last = useRef<keyof NotificationSettings>("text");
   const agents = useQuery({ queryKey: keys.agents, queryFn: () => api.agents.list() });
   const [sent, setSent] = useState(false);
+  const ready = (agents.data ?? []).filter((a) => a.notifierCreatedAt);
+  const [picked, setPicked] = useState<string>();
+  const target = ready.find((a) => a.id === picked) ?? ready[0];
   const test = useMutation({
-    mutationFn: () => api.notifications.test(),
+    mutationFn: (agentId: string) => api.notifications.test(agentId),
     onSuccess: () => { setSent(true); setTimeout(() => setSent(false), 1000); },
   });
   const save = useMutation({
@@ -58,7 +61,7 @@ function Messages({ saved }: { saved: NotificationSettings }) {
     requestAnimationFrame(() => { box?.focus(); box?.setSelectionRange(at + variable.length, at + variable.length); });
   };
   return (
-    <Panel title="Wake messages" actions={<><SaveProblem status={status} /><Button weight="secondary" disabled={test.isPending || !(agents.data ?? []).some((a) => a.notifierCreatedAt)} onClick={() => test.mutate()}>{sent ? "Test sent" : "Send test"}</Button></>}>
+    <Panel title="Wake messages" actions={<><SaveProblem status={status} /><span className="test-to"><label className="muted" htmlFor="test-to">Test to</label><select id="test-to" className="level" disabled={!target} value={target?.id ?? ""} onChange={(e) => setPicked(e.target.value)}>{ready.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select><Button weight="secondary" disabled={test.isPending || !target} onClick={() => test.mutate(target!.id)}>{sent ? "Test sent" : "Send test"}</Button></span></>}>
       <Field label="Card moved">{(c) => <textarea {...c} ref={(el) => { boxes.current.text = el; }} rows={4} value={text.text} onFocus={() => { last.current = "text"; }} onChange={(e) => edit("text", e.target.value)} />}</Field>
       <Field label="Card waiting">{(c) => <textarea {...c} ref={(el) => { boxes.current.assignedText = el; }} rows={3} value={text.assignedText} onFocus={() => { last.current = "assignedText"; }} onChange={(e) => edit("assignedText", e.target.value)} />}</Field>
       {(error || test.isError) && <p role="alert" className="error">{error ?? messageOf(test.error)}</p>}

@@ -34,7 +34,7 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     const saved = await api.notifications.saveSettings({ text: "{card} moved from {from} to {to}", assignedText: "{card} waits" });
     assert.deepEqual(await api.notifications.settings(), saved);
     assert.deepEqual(await api.notifications.wakes(), []);
-    await api.notifications.test();
+    await rejectsWith(404, () => api.notifications.test("0192f1a0-0000-7000-8000-0000000000bb"));
     await api.notifications.saveSettings(before);
   });
 
@@ -142,24 +142,26 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal((await api.agents.list()).length, 1);
   });
 
-  test(`${name}: an agent leaves a project and its token is revoked in one step, or nothing changes`, options, async () => {
+  test(`${name}: an agent leaves a project, and from the last one its token is revoked, or nothing changes`, options, async () => {
     const api = await create();
     await api.system.connect({ url: "https://taiga.example.com", username: "helper", password: "<your-password>" });
     const { id } = await project(api, "blank");
     const start = await api.actors.get(id);
-    const claude = await api.agents.create("Claude", "<agent-password>", { projectId: id, revision: start.revision });
-    const gpt = await api.agents.create("GPT", "<agent-password>", { projectId: id, revision: start.revision + 1 });
+    const omega = await api.agents.create("Omega", "<agent-password>", { projectId: id, revision: start.revision });
+    const sigma = await api.agents.create("Sigma", "<agent-password>", { projectId: id, revision: start.revision + 1 });
     const joined = await api.actors.get(id);
     const actorOf = (account: string) => joined.actors.find((a) => a.account === account)!;
-    await rejectsWith(412, () => api.agents.leave(claude.id, { projectId: id, actorId: actorOf("Claude").id, revision: joined.revision - 1 }));
-    await rejectsWith(422, () => api.agents.leave(claude.id, { projectId: id, actorId: actorOf("GPT").id, revision: joined.revision }));
+    await rejectsWith(412, () => api.agents.leave(omega.id, { projectId: id, actorId: actorOf("Omega").id, revision: joined.revision - 1 }));
+    await rejectsWith(422, () => api.agents.leave(omega.id, { projectId: id, actorId: actorOf("Sigma").id, revision: joined.revision }));
     assert.equal((await api.agents.list()).length, 2);
     assert.equal((await api.actors.get(id)).actors.length, joined.actors.length);
-    await api.agents.leave(claude.id, { projectId: id, actorId: actorOf("Claude").id, revision: joined.revision });
+    await rejectsWith(409, () => api.agents.leave(omega.id, { projectId: id, actorId: actorOf("Omega").id, revision: joined.revision }));
+    assert.equal((await api.agents.list()).length, 2);
+    await api.agents.leave(omega.id, { projectId: id, actorId: actorOf("Omega").id, revision: joined.revision, revoke: true });
     const after = await api.actors.get(id);
     assert.equal(after.revision, joined.revision + 1);
     assert.equal(after.actors.length, joined.actors.length - 1);
-    assert.deepEqual((await api.agents.list()).map((a) => a.id), [gpt.id]);
+    assert.deepEqual((await api.agents.list()).map((a) => a.id), [sigma.id]);
   });
 
   test(`${name}: each agent has one token, shown once, and a revoked one is gone`, options, async () => {

@@ -49,7 +49,7 @@ export function createHttpApi(origin = ""): NomosApi {
       settings: () => call(NotificationSettings, "/notification-settings"),
       saveSettings: (body) => call(NotificationSettings, "/notification-settings", { method: "PUT", body }),
       wakes: () => call(z.array(Wake), "/wakes"),
-      test: async () => { await call(z.object({ agents: z.number() }), "/test-wake", { method: "POST" }); },
+      test: async (agentId) => { await call(z.object({ agents: z.number() }), "/test-wake", { method: "POST", body: { agentId } }); },
     },
     usage: { list: () => call(z.array(TemplateUse), "/template-usage") },
     retention: {

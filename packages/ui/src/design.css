@@ -250,6 +250,7 @@ div.live.diff { overflow: auto; padding: var(--s-3); line-height: 1.6; white-spa
 .permissions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .actors { margin-bottom: var(--s-3); }
 .actors > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--c-border); }
+.test-to { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; }
 .permissions .tool { width: auto; min-height: 32px; white-space: nowrap; }
 
 /* The project is chosen once, in the menu. */

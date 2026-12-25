@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { ASSIGNED_VARIABLES, NotificationSettings, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
+import { ASSIGNED_VARIABLES, NotificationSettings, TestWake, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
 import { Problem, parseInput } from "../problem.js";
 
 const LIMIT = 100;
@@ -41,11 +41,13 @@ export const createNotifications = (pool: pg.Pool) => {
     return test && Date.now() - test.at.getTime() < TEST_MS ? test : undefined;
   };
   return {
-  /** One test wake for every agent that has a notifier token. It is no pointer of any card and writes nothing until a client reports it. */
-  async test(): Promise<{ agents: number }> {
-    const { rows } = await pool.query("SELECT a.name FROM notifier_tokens n JOIN agent_tokens a ON a.id = n.agent_id");
-    for (const { name } of rows) tests.set(name, { id: randomUUID(), at: new Date() });
-    return { agents: rows.length };
+  /** One test wake for the agent chosen. It is no pointer of any card and writes nothing until a client reports it. */
+  async test(input: unknown): Promise<{ agents: number }> {
+    const { agentId } = parseInput(TestWake, input, "test-wake");
+    const { rows } = await pool.query("SELECT a.name FROM notifier_tokens n JOIN agent_tokens a ON a.id = n.agent_id WHERE a.id::text = $1", [agentId]);
+    if (rows.length === 0) throw new Problem(404, "notifier-not-found", "This agent has no notifier token", "Generate its token in Notifications and try again.");
+    tests.set(rows[0].name, { id: randomUUID(), at: new Date() });
+    return { agents: 1 };
   },
 
   /** The test waiting for this agent, as a pointer of the project it is reading. */
