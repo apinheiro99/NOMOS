@@ -50,7 +50,6 @@ const ROUTES: Route[] = [
   ["GET", /^\/agents$/, 200, (use) => use.agents.list()],
   ["POST", /^\/agents$/, 201, async (use, { req }) => use.agents.create(await readBody(req))],
   ["POST", /^\/agents\/([^/]+)\/leave$/, 200, async (use, { params: [id], req }) => use.agents.leave(id, await readBody(req))],
-  ["PUT", /^\/agents\/([^/]+)\/wake-kind$/, 200, async (use, { params: [id], req }) => use.agents.setWakeKind(id, await readBody(req))],
   ["DELETE", /^\/agents\/([^/]+)$/, 200, (use, { params: [id] }) => use.agents.revoke(id)],
   ["POST", /^\/agents\/([^/]+)\/notifier-token$/, 201, (use, { params: [id] }) => use.agents.createNotifier(id)],
   ["DELETE", /^\/agents\/([^/]+)\/notifier-token$/, 200, (use, { params: [id] }) => use.agents.revokeNotifier(id)],

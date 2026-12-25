@@ -29,8 +29,8 @@ export type CreatedNotifierToken = z.infer<typeof CreatedNotifierToken>;
 /** The variables a wake text may use, and what each stands for. The server fills them in; an unknown one is refused on save. */
 export const WAKE_VARIABLES = { "{project}": "Project name", "{card}": "Card number", "{title}": "Card title", "{from}": "State it left", "{to}": "State it went to", "{by}": "Who moved it" } as const;
 
-/** The two wake texts, one for each kind of agent, the same for every project. */
-export const NotificationSettings = z.object({ claudeText: z.string().trim().min(1).max(500), gptText: z.string().trim().min(1).max(500) });
+/** The wake text: one for every agent and every project. */
+export const NotificationSettings = z.object({ text: z.string().trim().min(1).max(500) });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
 /** One wake a client reported. No text of the wake is kept. */

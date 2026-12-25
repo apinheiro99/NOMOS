@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { NotificationSettings, WAKE_VARIABLES, type Notification, type Wake, type WakeKind } from "@nomos/shared";
+import { NotificationSettings, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
 import { Problem, parseInput } from "../problem.js";
 
 const LIMIT = 100;
@@ -32,27 +32,24 @@ export const createNotifications = (pool: pg.Pool) => ({
   /** The row of one pointer, to find out whose it is. */
   pointer: (id: string) => pool.query("SELECT project_id, to_actor FROM notifications WHERE id::text = $1", [id]),
 
-  /** The two wake texts of NOMOS. */
+  /** The wake text of NOMOS. It is kept in `claude_text`: `gpt_text` stays untouched, so a rollback of the image finds what it had. */
   async settings(): Promise<NotificationSettings> {
-    const { rows: [row] } = await pool.query("SELECT claude_text, gpt_text FROM notification_settings");
-    return { claudeText: row.claude_text, gptText: row.gpt_text };
+    const { rows: [row] } = await pool.query("SELECT claude_text FROM notification_settings");
+    return { text: row.claude_text };
   },
 
-  /** Saved whole. A variable that does not exist is refused, so a typo is seen when it is typed and not when a wake goes out. */
+  /** A variable that does not exist is refused, so a typo is seen when it is typed and not when a wake goes out. */
   async saveSettings(input: unknown): Promise<NotificationSettings> {
     const next = parseInput(NotificationSettings, input, "notification-settings");
-    for (const text of [next.claudeText, next.gptText]) {
-      const unknown = (text.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
-      if (unknown) throw new Problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
-    }
-    await pool.query("UPDATE notification_settings SET claude_text = $1, gpt_text = $2, updated_at = now()", [next.claudeText, next.gptText]);
+    const unknown = (next.text.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
+    if (unknown) throw new Problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
+    await pool.query("UPDATE notification_settings SET claude_text = $1, updated_at = now()", [next.text]);
     return next;
   },
 
-  /** The pointers with the text each one wakes with, for this agent. Assigned work found live has its own text. */
-  async render(kind: WakeKind, pointers: Notification[]): Promise<Notification[]> {
-    const { claudeText, gptText } = await this.settings();
-    const template = kind === "gpt" ? gptText : claudeText;
+  /** The pointers with the text each one wakes with. Assigned work found live has its own text. */
+  async render(pointers: Notification[]): Promise<Notification[]> {
+    const { text: template } = await this.settings();
     return pointers.map((n) => ({ ...n, renderedText: renderWake(n.eventType === "assigned" ? ASSIGNED_TEXT : template, n) }));
   },
 

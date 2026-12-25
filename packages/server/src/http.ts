@@ -157,7 +157,7 @@ async function handleNotifications(config: NomosHttpConfig, pathname: string, us
     const assigned = await use.executions.assigned(projectId, actor.id).catch(() => []);
     const live = assigned.filter((a) => !pending.some((p) => p.itemKind === a.itemKind && p.itemRef === a.itemRef));
     const projectName = live.length > 0 ? (await use.projects.get(projectId)).name : null;
-    sendJson(res, 200, await use.notifications.render(holder.wakeKind, [...pending, ...live.map((a) => ({ ...a, projectName }))]));
+    sendJson(res, 200, await use.notifications.render([...pending, ...live.map((a) => ({ ...a, projectName }))]));
   } catch (error) {
     if (error instanceof Problem) return sendProblem(res, error.status, error.code, error.title, error.message, error.revision);
     text(res, 500, "Internal error");

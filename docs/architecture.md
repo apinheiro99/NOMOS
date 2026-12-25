@@ -1327,7 +1327,7 @@ created_at
 read_at
 ```
 
-O texto do wake é somente apresentação e pode evoluir sem alterar a autoridade do workflow. A implementação atual suporta templates configuráveis para Claude/GPT e variáveis de substituição; defeitos conhecidos de metadata e scoping por projeto permanecem como trabalho do produto. Texto, template, `#ref`, título ou fragmento de UUID nunca são autoridade de execução.
+O texto do wake é somente apresentação e pode evoluir sem alterar a autoridade do workflow. A implementação atual usa uma única mensagem configurável para todos os agentes, com variáveis de substituição; é notificado o agente que tem notifier token, qualquer que seja o seu nome; defeitos conhecidos de metadata e scoping por projeto permanecem como trabalho do produto. Texto, template, `#ref`, título ou fragmento de UUID nunca são autoridade de execução.
 
 Ao acordar, o agente usa as superfícies autoritativas já existentes (`nomos_get_notifications`, `nomos_get_task_context`, `nomos_get_transitions` e demais leituras necessárias), decide a partir do estado vivo e, após consumir o ponteiro, chama `nomos_read_notifications`.
 

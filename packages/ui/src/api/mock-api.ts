@@ -21,7 +21,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let wakeTexts: NotificationSettings = { claudeText: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", gptText: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read." };
+  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read." };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
   // how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
@@ -269,7 +269,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     notifications: {
       settings: () => answer(() => wakeTexts),
       saveSettings: (next) => answer(() => {
-        const unknown = [next.claudeText, next.gptText].flatMap((t) => t.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
+        const unknown = (next.text.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
         if (unknown) throw problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
         wakeTexts = next;
         return wakeTexts;
@@ -278,22 +278,15 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     },
     agents: {
       list: () => answer(() => agents),
-      create: (input, password, wakeKind = "claude", join) => answer(() => {
+      create: (input, password, join) => answer(() => {
         const name = NewAgentToken.parse({ name: input }).name;
-        const agent = { id: newId(), name, createdAt: now(), account: name, wakeKind };
+        const agent = { id: newId(), name, createdAt: now(), account: name };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         if (join) { const p = find(join.projectId); checkRevision(p.directory.revision, join.revision); p.directory = { ...p.directory, actors: [...p.directory.actors, { id: newId(), name, kind: "agent", account: name, permissions: [] }], revision: join.revision + 1 }; record(p, { type: "configuration", summary: "Actors changed", steps: [{ name: "Save", outcome: "done", detail: `${p.directory.actors.length} actors.` }] }); }
         agents = [...agents, agent];
         return { ...agent, token: ["nomos", "example", agent.id].join("_") };
-      }),
-      setWakeKind: (id, wakeKind) => answer(() => {
-        const agent = agents.find((a) => a.id === id);
-        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
-        const next = { ...agent, wakeKind };
-        agents = agents.map((a) => (a === agent ? next : a));
-        return next;
       }),
       leave: (id, input) => answer(() => {
         const agent = agents.find((a) => a.id === id);

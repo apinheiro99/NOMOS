@@ -73,8 +73,7 @@ export function createHttpApi(origin = ""): NomosApi {
     },
     agents: {
       list: () => call(z.array(AgentToken), "/agents"),
-      create: (name, password, wakeKind, join) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password, wakeKind, join } }),
-      setWakeKind: (id, wakeKind) => call(AgentToken, `/agents/${encodeURIComponent(id)}/wake-kind`, { method: "PUT", body: { wakeKind } }),
+      create: (name, password, join) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password, join } }),
       leave: (id, input) => call(AgentToken, `/agents/${encodeURIComponent(id)}/leave`, { method: "POST", body: input }),
       revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
       createNotifier: (id) => call(CreatedNotifierToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "POST" }),
