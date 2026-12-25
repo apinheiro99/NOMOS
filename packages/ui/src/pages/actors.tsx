@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
 import { ActorOptions, Button, Field, Loaded, Panel, When, messageOf, DeleteButton } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
-import { NewActorDialog, NotifierDialog } from "./agents.tsx";
+import { NewActorDialog } from "./agents.tsx";
 
 const EXECUTION = {
   Implementation: "code and tests",
@@ -28,12 +28,12 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
   const toast = useToast();
   const [removing, setRemoving] = useState<Actor | null>(null);
   const [adding, setAdding] = useState(false);
-  const [notifying, setNotifying] = useState<AgentToken | null>(null);
   const agents = useAgents().data ?? [];
   const tokenOf = (a: Actor) => (a.kind === "agent" ? agents.find((x) => x.name.toLowerCase() === a.account.toLowerCase()) ?? agents.find((x) => x.name.toLowerCase() === a.name.toLowerCase()) : undefined);
-  /** An agent leaves and its token is revoked in one request: both happen or neither does. */
+  const lastProject = (token: AgentToken) => !token.projects?.some((id) => id !== project.id);
+  /** An agent leaves this project; from the last one, its token is revoked in the same request. */
   const leave = useMutation({
-    mutationFn: ({ agent, actor }: { agent: AgentToken; actor: Actor }) => api.agents.leave(agent.id, { projectId: project.id, actorId: actor.id, revision: directory.revision }),
+    mutationFn: ({ agent, actor }: { agent: AgentToken; actor: Actor }) => api.agents.leave(agent.id, { projectId: project.id, actorId: actor.id, revision: directory.revision, revoke: lastProject(agent) }),
     onSuccess: () => setRemoving(null),
     onError: (error) => { if (isConflict(error)) void queries.invalidateQueries({ queryKey: keys.actors(project.id) }); toast(messageOf(error)); },
     onSettled: () => Promise.all([keys.actors(project.id), keys.agents, keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey }))),
@@ -44,6 +44,7 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
       await queries.cancelQueries({ queryKey: keys.actors(project.id) });
       queries.setQueryData(keys.actors(project.id), saved);
       void queries.invalidateQueries({ queryKey: keys.audit(project.id) });
+      void queries.invalidateQueries({ queryKey: keys.agents });
       setRemoving(null);
     },
     onError: (error) => {
@@ -80,7 +81,6 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
               <li key={a.id}>
                 <div><strong>{a.name}</strong><div className="muted small">{a.kind === "person" ? "Person" : "Agent"}{a.account.toLowerCase() !== a.name.toLowerCase() && ` · account ${a.account}`}{a.kind === "agent" && <> · {token ? <>token created <When at={token.createdAt} /></> : "no token"}</>}</div></div>
                 <PermissionPills of={a.name} value={a.permissions} disabled={save.isPending} onChange={(permissions) => put({ ...a, permissions })} />
-                {token && <Button weight="tertiary" aria-label={`Notifier token of ${a.name}`} onClick={() => setNotifying(token)}>Notifier</Button>}
                 <DeleteButton label={`Remove ${a.name}`} onClick={() => setRemoving(a)} />
               </li>
             );
@@ -119,12 +119,19 @@ function Directory({ project, directory }: { project: Project; directory: ActorD
         </div>
       </Panel>
       {adding && <NewActorDialog taken={directory.actors.map((a) => a.account)} onPerson={(account) => join("person", account)} join={{ projectId: project.id, revision: directory.revision }} onAgent={(account, created) => (created ? void queries.invalidateQueries({ queryKey: keys.actors(project.id) }) : join("agent", account))} onClose={() => setAdding(false)} />}
-      {notifying && <NotifierDialog agent={notifying} projectId={project.id} onClose={() => setNotifying(null)} />}
-      {removing && (
-        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove actor" disabled={save.isPending || leave.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)}>
-          <p>{tokenOf(removing) ? "The agent leaves this project and its token is revoked: it stops reaching NOMOS in every project." : "Only from this project."} They stop being a default actor here. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.</p>
-        </ConfirmDialog>
-      )}
+      {removing && <RemoveDialog actor={removing} token={tokenOf(removing)} last={lastProject} disabled={save.isPending || leave.isPending} onConfirm={() => remove(removing)} onClose={() => setRemoving(null)} />}
     </>
+  );
+}
+
+function RemoveDialog({ actor, token, last, ...props }: { actor: Actor; token?: AgentToken; last: (token: AgentToken) => boolean; disabled: boolean; onConfirm: () => void; onClose: () => void }) {
+  const revokes = token !== undefined && last(token);
+  return (
+    <ConfirmDialog title={`Remove ${actor.name}?`} action={revokes ? "Remove and revoke token" : "Remove actor"} {...props}>
+      <p>
+        {!token ? "Only from this project." : revokes ? <><strong>This is the last project of {actor.name}.</strong> Removing it also revokes its token: to use it again you will have to add it and create a new token.</> : `${actor.name} leaves only this project. The token and the other projects stay as they are.`}
+        {" "}They stop being a default actor here. Transitions that assign work to them show up as a problem in the editor. Past decisions stay in Audit.
+      </p>
+    </ConfirmDialog>
   );
 }

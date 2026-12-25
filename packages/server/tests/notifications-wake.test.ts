@@ -111,16 +111,18 @@ test("a reported wake is logged once, marks nothing as read, belongs to its agen
   }
 }));
 
-test("the test message goes once to every agent with a token, is logged when sent and keeps the real pointers", needsDatabase, () => withDatabase(async (pool, db) => {
+test("the test message goes once, only to the agent chosen, is logged when sent and keeps the real pointers", needsDatabase, () => withDatabase(async (pool, db) => {
   const { use, server, project, tokens, call } = await setup(pool, db);
   try {
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 7, fromActor: "g", toActor: "c", itemTitle: "T", fromState: "A", toState: "B", movedBy: "XPTO" });
-    assert.deepEqual(await use.notifications.test(), { agents: 2 });
+    const claudeId = (await use.agents.list()).find((a) => a.name === "Claude")!.id;
+    await assert.rejects(use.notifications.test({}), { status: 422 });
+    assert.deepEqual(await use.notifications.test({ agentId: claudeId }), { agents: 1 });
     const read = async (token: string) => (await call(`/notifications?project_id=${project}`, token)).json() as Promise<Notification[]>;
     const [mine, ...others] = await read(tokens.claude);
     assert.equal(mine.renderedText, "NOMOS: test message. No action needed.");
     assert.equal(others.length, 0);
-    assert.notEqual((await read(tokens.gpt))[0].id, mine.id);
+    assert.deepEqual((await read(tokens.gpt)).filter((n) => n.renderedText === mine.renderedText), []); // only the agent chosen gets it
     const wake = (token: string, result: string) => call(`/notifications/${mine.id}/wakes`, token, { method: "POST", body: JSON.stringify({ attemptId: crypto.randomUUID(), result }) });
     assert.equal((await wake(tokens.gpt, "sent")).status, 404);
     assert.equal((await wake(tokens.claude, "failed")).status, 204);

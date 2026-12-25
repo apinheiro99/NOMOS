@@ -52,7 +52,7 @@ test("a person sets up a whole project: create, draw, actors, activate", async (
 test("removing an actor clears the default and turns its assignments into problems", async ({ page }) => {
   await page.goto("/#/actors/gpt-claude");
   await page.getByRole("button", { name: "Remove Claude" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove and revoke token" }).click();
   await expect(page.getByRole("button", { name: "Remove Claude" })).toHaveCount(0);
   await page.getByRole("link", { name: "Workflow" }).click();
   await expect(page.getByRole("button", { name: /points to an actor that left the project/ })).toBeVisible();
@@ -70,7 +70,7 @@ test("each Execution Type has its own default actor, it is saved, and removing t
   await page.getByRole("link", { name: "Actors" }).click();
   await expect(type("Investigation")).toHaveValue("claude");
   await page.getByRole("button", { name: "Remove Claude" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove and revoke token" }).click();
   for (const name of ["Implementation", "Investigation"]) await expect(type(name)).toHaveValue("");
   await expect(type("Operation")).toHaveValue("gpt");
 });
@@ -185,12 +185,16 @@ test("who creates each type of item is apart from who does a Task, and what does
   await expectAccessible(page);
 });
 
-test("one modal adds a person or an agent; removing an agent revokes its token", async ({ page }) => {
+test("one modal adds a person or an agent; removing it from its last project revokes its token", async ({ page }) => {
   await page.goto("/#/actors/gpt-only");
   const panel = page.getByRole("region", { name: "Actors", exact: true });
   await panel.getByRole("button", { name: "+ Actor" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio", { name: "Agent" }).check();
+  // Agents that exist and are not here come first; a new one is asked for.
+  const agent = dialog.getByRole("combobox", { name: "Agent", exact: true });
+  await expect(agent).toHaveValue("Claude");
+  await agent.selectOption("");
   const submit = dialog.getByRole("button", { name: "Validate and create token" });
   await submit.click();
   await expect(dialog).toContainText("Enter the Taiga account");
@@ -211,6 +215,12 @@ test("one modal adds a person or an agent; removing an agent revokes its token",
   await shown.getByRole("button", { name: "Copy Command for Claude Code" }).click();
   await expect(shown.getByText("Command for Claude Code copied")).toBeVisible();
   await expect(shown.getByLabel("Command for Claude Code", { exact: true })).toHaveValue(`claude mcp add --scope user --transport http nomos ${new URL(page.url()).origin}/mcp --header "Authorization: Bearer ${token}"`);
+  await shown.getByLabel("Agent runs in").selectOption("opencode");
+  await expect(shown.getByLabel("Command for OpenCode", { exact: true })).toHaveValue(`opencode mcp add nomos --url ${new URL(page.url()).origin}/mcp --header "Authorization=Bearer ${token}" --global`);
+  await shown.getByLabel("Agent runs in").selectOption("other");
+  const { hostname, port } = new URL(page.url());
+  for (const line of [`URL: ${new URL(page.url()).origin}/mcp`, `Host: ${hostname}`, `Port: ${port}`, "Transport: Streamable HTTP", `Header: Authorization: Bearer ${token}`]) await expect(shown.getByRole("textbox", { name: "Instructions to give the agent" })).toHaveValue(new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await expectAccessible(page);
   await page.evaluate(() => { document.execCommand = () => false; });
   await shown.getByRole("button", { name: "Copy Token" }).click();
   await expect(shown.getByText("The browser did not copy it")).toBeVisible();
@@ -218,14 +228,17 @@ test("one modal adds a person or an agent; removing an agent revokes its token",
   await shown.getByRole("button", { name: "Done" }).click();
   const row = panel.getByRole("listitem").filter({ hasText: "Gemini" });
   await expect(row).toContainText("token created");
-  await expect(row.getByRole("button")).toHaveCount(5); // three pills, Notifier and the trash
+  await expect(row.getByRole("button")).toHaveCount(4); // three pills and the trash, on one line
+  const [pill, trash] = await Promise.all([row.getByRole("button").first().boundingBox(), row.getByRole("button", { name: "Remove Gemini" }).boundingBox()]);
+  expect(Math.abs(pill!.y - trash!.y)).toBeLessThan(8);
   await row.getByRole("button", { name: "Remove Gemini" }).click();
-  await expect(page.getByRole("dialog")).toContainText("token is revoked");
-  await page.getByRole("dialog").getByRole("button", { name: "Remove actor" }).click();
+  await expect(page.getByRole("dialog")).toContainText("This is the last project of Gemini");
+  await page.getByRole("dialog").getByRole("button", { name: "Remove and revoke token" }).click();
   await expect(row).toHaveCount(0);
   // The token is gone: the same account asks for its password again.
   await panel.getByRole("button", { name: "+ Actor" }).click();
   await dialog.getByRole("radio", { name: "Agent" }).check();
+  await agent.selectOption("");
   await dialog.getByLabel("Taiga account").fill("Gemini");
   await expect(dialog.getByLabel("Password")).toBeVisible();
 });
@@ -366,19 +379,24 @@ test("one project selector in the menu: project screens follow it, the others ha
   await expectAccessible(page);
 });
 
-test("the notifier token of an agent is shown once, apart from the MCP token, and is revocable", async ({ page }) => {
-  await page.goto("/#/actors/gpt-claude");
-  await page.getByRole("button", { name: "Notifier token of Claude" }).click();
-  const dialog = page.getByRole("dialog", { name: "Notifier token of Claude" });
-  await expect(dialog.getByRole("link", { name: "Download Chrome extension" })).toHaveAttribute("href", "/chrome-extension.zip");
+test("an agent of one project is added to another by choosing it, keeps its token and leaves only that one", async ({ page }) => {
+  await page.goto("/#/actors/gpt-only");
+  await page.getByRole("button", { name: "+ Actor" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add actor" });
+  await dialog.getByRole("radio", { name: "Agent" }).check();
+  const agent = dialog.getByRole("combobox", { name: "Agent", exact: true });
+  await expect(agent).toHaveValue("Claude");
+  await expect(dialog.getByLabel("Taiga account")).toHaveCount(0);
   await expectAccessible(page);
-  await dialog.getByRole("button", { name: "Create notifier token" }).click();
-  await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "Notifier token of Claude" }).click();
-  await expect(dialog.getByLabel("Notifier token", { exact: true })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Revoke notifier token" }).click();
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("");
+  await dialog.getByRole("button", { name: "Add actor" }).click();
+  await page.getByRole("button", { name: "Remove Claude" }).click();
+  const confirm = page.getByRole("dialog", { name: "Remove Claude?" });
+  await expect(confirm).toContainText("leaves only this project");
+  await confirm.getByRole("button", { name: "Remove actor" }).click();
+  await expect(page.getByRole("button", { name: "Remove Claude" })).toHaveCount(0);
+  await page.getByRole("button", { name: "+ Actor" }).click();
+  await dialog.getByRole("radio", { name: "Agent" }).check();
+  await expect(agent).toHaveValue("Claude");
 });
 
 test("Notifications: the wake message saves by itself, a variable that does not exist is refused, a token is shown once and the extension can be downloaded", async ({ page }) => {
@@ -405,6 +423,9 @@ test("Notifications: the wake message saves by itself, a variable that does not 
   const row = page.getByRole("row", { name: /Claude/ });
   await row.getByRole("button", { name: "Generate token" }).click();
   await expect(page.getByLabel("Notifier token", { exact: true })).toHaveValue(/^nomos_notify_/);
+  await expect(page.getByLabel("Test to").locator("option")).toHaveText(["Claude"]);
+  await page.getByRole("button", { name: "Send test" }).click();
+  await expect(page.getByRole("button", { name: "Test sent" })).toBeVisible();
   await page.getByRole("button", { name: "Install in Claude Code" }).click();
   const install = page.getByRole("dialog", { name: "Install in Claude Code" });
   await expect(install.getByRole("textbox", { name: "Install command" })).toHaveValue(/authorization: .*claude-plugin\.zip .*claude plugin install nomos@nomos .*nomos_notify_/);

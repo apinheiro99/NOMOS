@@ -16,7 +16,7 @@ export interface NomosApi {
     /** Newest first. */
     wakes(): Promise<Wake[]>;
     /** Sends the fixed test message to every agent with a notifier token. It shows in the wakes, with card 0, when a client delivers it. */
-    test(): Promise<void>;
+    test(agentId: string): Promise<void>;
   };
   /** What was deleted and can still come back. */
   retention: {
@@ -83,7 +83,7 @@ export interface NomosApi {
     create(name: string, password: string, join?: { projectId: string; revision: number }): Promise<CreatedAgentToken>;
     revoke(id: string): Promise<AgentToken>;
     /** The actor leaves the project and the token is revoked in one step: both or neither (412 when the actors changed since they were read, 422 when the actor is not that agent). */
-    leave(id: string, input: { projectId: string; actorId: string; revision: number }): Promise<AgentToken>;
+    leave(id: string, input: { projectId: string; actorId: string; revision: number; revoke?: boolean }): Promise<AgentToken>;
     /** The read-only credential of the wake clients, apart from the MCP token. The only answer that carries it; it replaces the previous one. */
     createNotifier(id: string): Promise<CreatedNotifierToken>;
     revokeNotifier(id: string): Promise<AgentToken>;

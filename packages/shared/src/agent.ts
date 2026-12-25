@@ -4,7 +4,9 @@ import { ConnectorLogin } from "./system.ts";
 
 export const AgentToken = z.object({ id: z.string().min(1), name: Actor.shape.name, createdAt: z.iso.datetime(), account: z.string().nullable(),
   /** When its notifier token was made, and when a client last reported a wake for it. Null: none. */
-  notifierCreatedAt: z.iso.datetime().nullable().optional(), lastWake: z.iso.datetime().nullable().optional() });
+  notifierCreatedAt: z.iso.datetime().nullable().optional(), lastWake: z.iso.datetime().nullable().optional(),
+  /** The projects where it is an actor: what says whether leaving one is leaving the last. */
+  projects: z.array(z.string()).optional() });
 export type AgentToken = z.infer<typeof AgentToken>;
 
 /** The login of an agent in the Connector: it only goes in, no answer carries the password. */
@@ -16,8 +18,11 @@ export const NewAgentToken = AgentToken.pick({ name: true }).extend({ password: 
   /** The project to join in the same step: the agent, its token and its place in the project are saved together or not at all. `revision` is the one of the actors the person read. */
   join: z.object({ projectId: z.string().min(1), revision: z.number().int().min(1) }).optional() });
 
-/** An agent leaves a project: the actor goes and the token is revoked in one step. All three fields are required: nothing is deduced. */
-export const AgentLeave = z.object({ projectId: z.string().uuid(), actorId: z.string().uuid(), revision: z.number().int().min(1) });
+/** An agent leaves a project. The token is one for all projects: it is revoked only when this was the last one, and only with `revoke`. Nothing is deduced. */
+export const AgentLeave = z.object({ projectId: z.string().uuid(), actorId: z.string().uuid(), revision: z.number().int().min(1), revoke: z.boolean().optional() });
+
+/** The test wake goes to one agent. */
+export const TestWake = z.object({ agentId: z.string().min(1) });
 
 /** The answer of the creation, the only one that carries the token. */
 export const CreatedAgentToken = AgentToken.extend({ token: z.string().min(1) });

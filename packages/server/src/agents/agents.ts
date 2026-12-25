@@ -7,7 +7,7 @@ import { Problem, parseInput } from "../problem.js";
 import type { ProjectSource } from "../projects/projects.js";
 import { seal } from "../secrets.js";
 import { refusal } from "../system/refusal.js";
-import type { createActors } from "../actors/actors.js";
+import { actorOf, type createActors } from "../actors/actors.js";
 import type { AgentLogins } from "./logins.js";
 
 // The token has 256 random bits, so a plain digest is enough: nobody can guess it back, unlike a password.
@@ -28,9 +28,16 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
     const problem = await refusal(source, { url: connector.url, username, password });
     if (problem) throw new Problem(422, "agent-login-refused", `${source.name} did not accept this login`, `${problem} Nothing was saved.`);
   };
+  /** The projects where this account is an agent actor, read with the same rule as every other place that asks who the agent is. */
+  const projectsOf = async (db: Pick<pg.Pool, "query">, names: string[]): Promise<string[][]> => {
+    const { rows } = await db.query("SELECT project_id::text AS id, directory->'actors' AS actors FROM actor_directories ORDER BY project_id");
+    return names.map((name) => rows.filter((row) => actorOf(row.actors, name)?.kind === "agent").map((row) => row.id as string));
+  };
   return {
     async list(): Promise<AgentToken[]> {
-      return (await pool.query(`${SELECT} ORDER BY lower(t.name)`)).rows.map(read);
+      const agents = (await pool.query(`${SELECT} ORDER BY lower(t.name)`)).rows.map(read);
+      const projects = await projectsOf(pool, agents.map((a) => a.name));
+      return agents.map((a, i) => ({ ...a, projects: projects[i] }));
     },
 
     /** The token and, with a password, the login: both or nothing. A login the Connector refuses creates nothing. */
@@ -47,7 +54,7 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
         if (join) await actors.join(client, join.projectId, join.revision, { name, kind: "agent", account: name }, author); // the same transaction: a refusal here leaves no agent and no token
         return read(rows[0]);
       });
-      return { ...created, account: password === undefined ? null : created.name, token };
+      return { ...created, account: password === undefined ? null : created.name, projects: (await projectsOf(pool, [created.name]))[0], token };
     },
 
     async revoke(id: string): Promise<AgentToken> {
@@ -56,17 +63,21 @@ export const createAgents = (pool: pg.Pool, logins: AgentLogins, source: Project
       return read(rows[0]);
     },
 
-    /** The actor leaves the project and the token is revoked (the login and the notifier go with it): one transaction, so a refusal anywhere leaves the actor and the token as they were. */
+    /** The actor leaves the project. Leaving the last one also revokes the token (the login and the notifier go with it), and only when the caller says so. One transaction: a refusal anywhere leaves the actor and the token as they were. */
     async leave(id: string, input: unknown, author = "UI"): Promise<AgentToken> {
-      const { projectId, actorId, revision } = parseInput(AgentLeave, input, "agent-leave");
+      const { projectId, actorId, revision, revoke } = parseInput(AgentLeave, input, "agent-leave");
       return inTransaction(pool, async (client) => {
         const { rows } = await client.query("SELECT id, name, created_at FROM agent_tokens WHERE id::text = $1 FOR UPDATE", [id]);
         if (rows.length === 0) throw new Problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
         await actors.leave(client, projectId, revision, actorId, author, (actor) => {
-          if (actor.kind !== "agent" || actor.account.toLowerCase() !== String(rows[0].name).toLowerCase()) throw new Problem(422, "actor-not-of-agent", "This actor is not that agent", `${actor.name} does not belong to the token being revoked. Nothing changed.`);
+          if (actor.kind !== "agent" || actor.account.toLowerCase() !== String(rows[0].name).toLowerCase()) throw new Problem(422, "actor-not-of-agent", "This actor is not that agent", `${actor.name} does not belong to this token. Nothing changed.`);
         });
-        await client.query("DELETE FROM agent_tokens WHERE id = $1", [rows[0].id]); // its login and notifier go with it; a failure here undoes the actor too
-        return read(rows[0]);
+        const [projects] = await projectsOf(client, [rows[0].name]);
+        if (projects.length === 0) {
+          if (!revoke) throw new Problem(409, "last-project", "This is the last project of the agent", `Removing ${rows[0].name} here also revokes its token. Confirm it. Nothing changed.`);
+          await client.query("DELETE FROM agent_tokens WHERE id = $1", [rows[0].id]); // its login and notifier go with it; a failure here undoes the actor too
+        }
+        return { ...read(rows[0]), projects };
       });
     },
 

@@ -91,6 +91,7 @@ test("an agent of any name is added, given a notifier token, loses it and leaves
     const token = await page.getByLabel("Notifier token", { exact: true }).inputValue();
     const inbox = () => request.get("/notifications/projects", { headers: { authorization: `Bearer ${token}` } });
     expect((await inbox()).status()).toBe(200);
+    await page.getByLabel("Test to").selectOption({ label: name });
     await page.getByRole("button", { name: "Send test" }).click();
     await expect(page.getByRole("button", { name: "Test sent" })).toBeVisible();
     await row.getByRole("button", { name: "Revoke" }).click();
@@ -98,5 +99,41 @@ test("an agent of any name is added, given a notifier token, loses it and leaves
   } finally {
     const gone = await page.request.delete(`/api/v1/agents/${id}`, { headers });
     expect(gone.status(), await gone.text()).toBe(200);
+  }
+});
+
+// One agent, one token, any number of projects: only leaving the last one revokes it.
+test("an agent is in two projects with one token, and only leaving the last one revokes it", async ({ page }) => {
+  const name = `XPTO two ${process.env.NOMOS_E2E_PROJECT}`;
+  const headers = { origin: process.env.NOMOS_STAGING_URL!, "content-type": "application/json" };
+  await page.goto("/#/notifications");
+  const [first, second] = await (await page.request.get("/api/v1/projects", { headers })).json() as { id: string }[];
+  const directory = async (project: string) => (await page.request.get(`/api/v1/projects/${project}/actors`, { headers })).json() as Promise<{ revision: number; actors: { id: string; account: string }[] }>;
+  const actorIn = async (project: string) => { const now = await directory(project); return { actorId: now.actors.find((a) => a.account === name)!.id, revision: now.revision }; };
+  const made = await page.request.post("/api/v1/agents", { data: { name, join: { projectId: first.id, revision: (await directory(first.id)).revision } }, headers });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = await made.json() as { id: string };
+  try {
+    await page.goto(`/#/actors/${second.id}`);
+    await page.getByRole("button", { name: "+ Actor" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add actor" });
+    await dialog.getByRole("radio", { name: "Agent" }).check();
+    await dialog.getByRole("combobox", { name: "Agent", exact: true }).selectOption(name);
+    await dialog.getByRole("button", { name: "Add actor" }).click();
+    await page.getByRole("button", { name: `Remove ${name}` }).click();
+    const confirm = page.getByRole("dialog", { name: `Remove ${name}?` });
+    await expect(confirm).toContainText("leaves only this project");
+    await confirm.getByRole("button", { name: "Remove actor" }).click();
+    await expect(page.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
+    await page.goto(`/#/actors/${first.id}`);
+    await page.getByRole("button", { name: `Remove ${name}` }).click();
+    await expect(confirm).toContainText("This is the last project");
+    const unsaid = await page.request.post(`/api/v1/agents/${id}/leave`, { data: { projectId: first.id, ...await actorIn(first.id) }, headers });
+    expect(unsaid.status()).toBe(409);
+    await confirm.getByRole("button", { name: "Remove and revoke token" }).click();
+    await expect(page.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
+  } finally {
+    const gone = await page.request.delete(`/api/v1/agents/${id}`, { headers });
+    expect([200, 404]).toContain(gone.status());
   }
 });
