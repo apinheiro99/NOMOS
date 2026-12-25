@@ -29,11 +29,12 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
   test(`${name}: the wake texts are global, a variable that does not exist is refused, and no wake is logged until a client reports one`, options, async () => {
     const api = await create();
     const before = await api.notifications.settings();
-    await rejectsWith(422, () => api.notifications.saveSettings({ text: "Hi {nobody}" }));
+    await rejectsWith(422, () => api.notifications.saveSettings({ text: "Hi {nobody}", assignedText: "ok" }));
     assert.deepEqual(await api.notifications.settings(), before);
-    const saved = await api.notifications.saveSettings({ text: "{card} moved from {from} to {to}" });
+    const saved = await api.notifications.saveSettings({ text: "{card} moved from {from} to {to}", assignedText: "{card} waits" });
     assert.deepEqual(await api.notifications.settings(), saved);
     assert.deepEqual(await api.notifications.wakes(), []);
+    await api.notifications.test();
     await api.notifications.saveSettings(before);
   });
 

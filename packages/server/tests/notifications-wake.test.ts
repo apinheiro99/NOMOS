@@ -1,3 +1,4 @@
+import type { Notification } from "@nomos/shared";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -31,7 +32,7 @@ test("a pointer keeps the facts of its move, and the server renders the text of 
   const { use, server, project, tokens, call } = await setup(pool, db);
   try {
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 88, fromActor: "g", toActor: "c", itemTitle: "Chrome wake", fromState: "Request", toState: "In Progress", movedBy: "GPT" });
-    await use.notifications.saveSettings({ text: "C {card} {title} of {project}: {from} to {to} by {by}" });
+    await use.notifications.saveSettings({ text: "C {card} {title} of {project}: {from} to {to} by {by}", assignedText: "W {card}" });
     const forClaude = await (await call(`/notifications?project_id=${project}`, tokens.claude)).json();
     assert.equal(forClaude.length, 1);
     assert.equal(forClaude[0].renderedText, "C #88 Chrome wake of Atlas: Request to In Progress by GPT");
@@ -49,7 +50,7 @@ test("every agent with a notifier token reads the one message, whatever its name
   const { use, server, project, call } = await setup(pool, db);
   try {
     await pool.query("UPDATE actor_directories SET directory = jsonb_set(directory, '{actors}', directory->'actors' || $2::jsonb) WHERE project_id = $1", [project, JSON.stringify([actor("o", "OpenCode")])]);
-    await use.notifications.saveSettings({ text: "ONE {card}" });
+    await use.notifications.saveSettings({ text: "ONE {card}", assignedText: "WAIT {card}" });
     const agent = await use.agents.create({ name: "OpenCode" });
     await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 1, fromActor: "c", toActor: "o", itemTitle: "T", fromState: "A", toState: "B", movedBy: "Claude" });
     const { token } = await use.agents.createNotifier(agent.id);
@@ -66,10 +67,17 @@ test("the settings are global, refuse a variable that does not exist, and no not
   try {
     const defaults = await use.notifications.settings();
     for (const v of ["{card}", "{project}", "{title}", "{from}", "{to}", "{by}"]) assert.ok(defaults.text.includes(v), v);
-    await assert.rejects(use.notifications.saveSettings({ text: "Hi {nobody}" }), { code: "unknown-variable" });
-    await assert.rejects(use.notifications.saveSettings({ text: "" }), { code: "invalid-notification-settings" });
+    await assert.rejects(use.notifications.saveSettings({ text: "Hi {nobody}", assignedText: "ok" }), { code: "unknown-variable" });
+    await assert.rejects(use.notifications.saveSettings({ text: "", assignedText: "ok" }), { code: "invalid-notification-settings" });
     assert.deepEqual(await use.notifications.settings(), defaults);
-    assert.deepEqual(await use.notifications.saveSettings({ text: "  {card} moved  " }), { text: "{card} moved" });
+    assert.match(defaults.assignedText, /is assigned to you/);
+    assert.deepEqual(await use.notifications.saveSettings({ text: "  {card} moved  ", assignedText: " {card} waits in {project} " }), { text: "{card} moved", assignedText: "{card} waits in {project}" });
+    await assert.rejects(use.notifications.saveSettings({ text: "ok", assignedText: "{from}" }), { code: "unknown-variable" });
+    const [waiting] = await use.notifications.render([{ eventType: "assigned", itemRef: 7, projectName: "Atlas" } as Notification]);
+    assert.equal(waiting.renderedText, "#7 waits in Atlas");
+    // What an older release left in gpt_text is a text of a move: the default is used instead.
+    await pool.query("UPDATE notification_settings SET gpt_text = '{card} from {from}'");
+    assert.match((await use.notifications.settings()).assignedText, /is assigned to you/);
     for (const method of ["GET", "PUT"]) assert.equal((await call("/notifications/settings", tokens.claude, { method })).status, 404);
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -98,6 +106,28 @@ test("a reported wake is logged once, marks nothing as read, belongs to its agen
     const claude = (await use.agents.list()).find((a) => a.name === "Claude")!;
     await use.agents.revokeNotifier(claude.id);
     assert.equal((await report(tokens.claude, { attemptId: "0192f1a0-0000-7000-8000-000000000004", result: "sent" })).status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}));
+
+test("the test message goes once to every agent with a token, is logged when sent and keeps the real pointers", needsDatabase, () => withDatabase(async (pool, db) => {
+  const { use, server, project, tokens, call } = await setup(pool, db);
+  try {
+    await use.notifications.emit(pool, project, { itemKind: "task", itemRef: 7, fromActor: "g", toActor: "c", itemTitle: "T", fromState: "A", toState: "B", movedBy: "XPTO" });
+    assert.deepEqual(await use.notifications.test(), { agents: 2 });
+    const read = async (token: string) => (await call(`/notifications?project_id=${project}`, token)).json() as Promise<Notification[]>;
+    const [mine, ...others] = await read(tokens.claude);
+    assert.equal(mine.renderedText, "NOMOS: test message. No action needed.");
+    assert.equal(others.length, 0);
+    assert.notEqual((await read(tokens.gpt))[0].id, mine.id);
+    const wake = (token: string, result: string) => call(`/notifications/${mine.id}/wakes`, token, { method: "POST", body: JSON.stringify({ attemptId: crypto.randomUUID(), result }) });
+    assert.equal((await wake(tokens.gpt, "sent")).status, 404);
+    assert.equal((await wake(tokens.claude, "failed")).status, 204);
+    assert.equal((await read(tokens.claude))[0].id, mine.id);
+    assert.equal((await wake(tokens.claude, "sent")).status, 204);
+    assert.deepEqual((await read(tokens.claude)).map((n) => n.itemRef), [7]);
+    assert.deepEqual((await use.notifications.wakes()).map((w) => [w.agent, w.itemRef, w.projectName, w.result]), [["Claude", 0, "Atlas", "sent"], ["Claude", 0, "Atlas", "failed"]]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -105,6 +105,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/notification-settings$/, 200, (use) => use.notifications.settings()],
   ["PUT", /^\/notification-settings$/, 200, async (use, { req }) => use.notifications.saveSettings(await readBody(req))],
   ["GET", /^\/wakes$/, 200, (use) => use.notifications.wakes()],
+  ["POST", /^\/test-wake$/, 200, (use) => use.notifications.test()],
   // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
   ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id, type: itemType(new URL(req.url!, "http://localhost").searchParams.get("type")) })],
   ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {

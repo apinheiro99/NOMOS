@@ -15,6 +15,8 @@ export interface NomosApi {
     saveSettings(settings: NotificationSettings): Promise<NotificationSettings>;
     /** Newest first. */
     wakes(): Promise<Wake[]>;
+    /** Sends the fixed test message to every agent with a notifier token. It shows in the wakes, with card 0, when a client delivers it. */
+    test(): Promise<void>;
   };
   /** What was deleted and can still come back. */
   retention: {

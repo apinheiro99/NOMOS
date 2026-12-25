@@ -84,12 +84,15 @@ test("an agent of any name is added, given a notifier token, loses it and leaves
   const { id } = await made.json() as { id: string };
   try {
     await page.goto("/#/notifications");
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/\S/);
+    await expect(page.getByRole("textbox", { name: "Card moved" })).toHaveValue(/\S/);
+    await expect(page.getByRole("textbox", { name: "Card waiting" })).toHaveValue(/\S/);
     const row = page.getByRole("row", { name: new RegExp(name) });
     await row.getByRole("button", { name: "Generate token" }).click();
     const token = await page.getByLabel("Notifier token", { exact: true }).inputValue();
     const inbox = () => request.get("/notifications/projects", { headers: { authorization: `Bearer ${token}` } });
     expect((await inbox()).status()).toBe(200);
+    await page.getByRole("button", { name: "Send test" }).click();
+    await expect(page.getByRole("button", { name: "Test sent" })).toBeVisible();
     await row.getByRole("button", { name: "Revoke" }).click();
     await expect.poll(async () => (await inbox()).status()).toBe(401);
   } finally {
