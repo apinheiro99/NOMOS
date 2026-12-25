@@ -40,7 +40,8 @@ const itemType = (type: unknown) => parseInput(GovernedItem.default("task"), typ
 const key = (req: IncomingMessage) => req.headers["idempotency-key"] as string | undefined;
 type Route = [method: string, path: RegExp, status: number, run: (use: UseCases, call: Call) => Promise<unknown>];
 
-const ROUTES: Route[] = [
+/** Exported so that a test keeps each route with its MCP disposition (mcp-capabilities.json). */
+export const ROUTES: Route[] = [
   ["GET", /^\/projects$/, 200, (use) => use.projects.list()],
   ["POST", /^\/projects$/, 201, async (use, { req }) => use.projects.create(await readBody(req), key(req), AUTHOR)],
   ["GET", /^\/projects\/([^/]+)$/, 200, (use, { params: [id] }) => use.projects.get(id)],

@@ -372,8 +372,8 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       }
     },
 
-    /** A person settles an uncertain move, once. It reads the Connector but never writes in it. */
-    async resolve(projectId: string, eventId: string, body: unknown, key: string | undefined) {
+    /** A person, or an administrator agent, settles an uncertain move, once. It reads the Connector but never writes in it. */
+    async resolve(projectId: string, eventId: string, body: unknown, key: string | undefined, by = "a person") {
       if (!key || key.length > 200) throw idempotencyKeyRequired();
       const { outcome, note } = parseInput(Settlement, body, "resolution");
       const { id, connectorProject } = await projects.get(projectId);
@@ -390,7 +390,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
           if (!run) throw new Problem(409, "already-settled", "Nothing to resolve", "The Connector already settled this move.");
           const shown = (await (run.item_type === "story" ? projects.liveStories(connectorProject) : projects.liveTasks(connectorProject))).find((t) => t.ref === run.item_ref)?.status === run.to_status;
           if (outcome === "failed" && shown) throw new Problem(409, "connector-shows-it", "The move happened", `The Connector shows ${run.item_type === "story" ? "Story" : "Task"} #${run.item_ref} in the new State, so it cannot be settled as failed. Settle it as succeeded.`);
-          const detail = `Settled by a person as ${outcome}: ${note}`;
+          const detail = `Settled by ${by} as ${outcome}: ${note}`;
           const answer = { ...run.answer, decision: outcome === "succeeded" ? "ALLOW" : "DENY", reason: detail, steps: [...run.answer.steps, { name: "Settlement", outcome: outcome === "succeeded" ? "done" : "fail", detail }] };
           const event = await withTransaction(client, async () => {
             await close(client, id, run.id, outcome === "succeeded" ? "SUCCEEDED" : "FAILED", answer as Journaled);

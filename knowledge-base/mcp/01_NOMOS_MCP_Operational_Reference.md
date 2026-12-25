@@ -32,6 +32,8 @@ Use this reference to choose the NOMOS operation before falling back to lower-le
 | Read notification pointers | `nomos_get_notifications` |
 | Read actor policy | `nomos_list_actors` |
 
+Every other capability (templates, retention, default workflow, wake settings, drift, activation plan, audit history) and who may call it: [docs/mcp-capabilities.md](../../docs/mcp-capabilities.md).
+
 ## Governed write operations
 
 | Need | NOMOS tool | Critical rule |

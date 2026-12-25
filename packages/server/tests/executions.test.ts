@@ -267,7 +267,10 @@ test("a person settles an uncertain move once, and never by writing in the Conne
   await move(2, "In Progress", "c", hurried);
   assert.equal(stateOf(2), "In Progress");
   await assert.rejects(settle("failed", "s3"), { code: "connector-shows-it" });
-  assert.equal((await settle("succeeded", "s4")).resolution?.outcome, "succeeded");
+  // The journal says who settled: the agent by name, when it was not a person.
+  const byAgent = await use.executions.resolve(id, (await uncertain()).id, { outcome: "succeeded", note: "Looked in Taiga" }, "s4", "Claude");
+  assert.equal(byAgent.resolution?.outcome, "succeeded");
+  assert.equal((await pool.query("SELECT answer->>'reason' AS r FROM transition_executions WHERE idempotency_key = 'c'")).rows[0].r, "Settled by Claude as succeeded: Looked in Taiga");
   assert.equal((await move(2, "In Progress", "c")).decision, "ALLOW");
 
   // An event of an older version has no journal row.

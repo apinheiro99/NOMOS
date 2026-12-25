@@ -40,6 +40,16 @@ export const createActors = (pool: pg.Pool) => ({
   },
 
   /**
+   * The agent with this name that administers at least one project: what a setting of the whole of NOMOS asks for, as it belongs to none.
+   */
+  async administrator(name: string): Promise<Actor> {
+    const { rows } = await pool.query("SELECT directory, revision FROM actor_directories");
+    const found = rows.map((r) => actorOf(ActorDirectory.parse({ ...r.directory, revision: r.revision }).actors, name)).find((a) => a?.kind === "agent" && a.permissions.includes("administrator"));
+    if (!found) throw new Problem(403, "permission-denied", "Not allowed", `This setting belongs to the whole of NOMOS: only an agent with the "administrator" permission in some project changes it, and ${name} has it in none.`);
+    return found;
+  },
+
+  /**
    * The person who acts through the NOMOS UI. There is no login: the admin channel (network address and same origin) is the proof,
    * so the directory must name exactly one person who can execute and administer. Never an actor chosen by the browser.
    */
