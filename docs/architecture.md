@@ -1129,7 +1129,7 @@ Um projeto GPT-only deve ser uma configuração válida sem notificação artifi
 
 Um futuro agente novo não ganha autoridade apenas porque uma string foi adicionada ao banco: precisa de identidade real, binding e capabilities compatíveis.
 
-Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). Agente e token são uma coisa só, e o nome dela é a conta do agente no Connector. O NOMOS tira do token quem está chamando; o que o agente pode fazer vem, em cada projeto, do ator agente daquela conta (na falta dele, do de mesmo nome). As permissões são cumulativas (`execute` inclui `read`; `administrator` inclui as duas) e o servidor grava assim. Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
+Cada agente tem o próprio token MCP, criado e revogado por uma pessoa em Config e mostrado uma única vez; o banco guarda só o resumo (SHA-256). Agente e token são uma coisa só, e o nome dela é a conta do agente no Connector. O NOMOS tira do token quem está chamando; o que o agente pode fazer vem, em cada projeto, do ator agente daquela conta (na falta dele, do de mesmo nome). As permissões são cumulativas (`execute` inclui `read`; `administrator` inclui as duas) e o servidor grava assim. O token é um só para todos os projetos: na tela Actors, **+ Actor** oferece os agentes que ainda não estão no projeto. Remover o agente de um projeto não toca no token; só sair do último o revoga, com confirmação explícita (`revoke`). Com banco, o `/mcp` sempre exige esse token, até em loopback; não há token compartilhado. Sem banco (prévia local) só o loopback atende, sem identificar quem chama.
 
 Cada agente tem o próprio login no Connector (só a senha é guardada: a conta é o nome do agente), para o histórico nativo mostrar quem fez. A criação testa o login e grava token e login juntos, ou nada. O login é preso ao token (ao id do agente), nunca a um nome enviado na requisição, e só se grava e se remove pela API de administração (`PUT` e `DELETE /agents/:id/login`), nunca por MCP. Só é gravado depois que o Connector o aceita, no endereço do Connector, e a senha vai cifrada (AES-256-GCM, com o id do agente como dado autenticado) com a chave `NOMOS_SECRET_KEY`, que fica fora do banco e nasce no deploy. A senha nunca volta em resposta, Audit, log ou erro. Revogar o token apaga o login.
 
@@ -1327,7 +1327,7 @@ created_at
 read_at
 ```
 
-O texto do wake é somente apresentação e pode evoluir sem alterar a autoridade do workflow. A implementação atual suporta templates configuráveis para Claude/GPT e variáveis de substituição; defeitos conhecidos de metadata e scoping por projeto permanecem como trabalho do produto. Texto, template, `#ref`, título ou fragmento de UUID nunca são autoridade de execução.
+O texto do wake é somente apresentação e pode evoluir sem alterar a autoridade do workflow. A implementação atual usa uma única mensagem configurável para todos os agentes, com variáveis de substituição; é notificado o agente que tem notifier token, qualquer que seja o seu nome; defeitos conhecidos de metadata e scoping por projeto permanecem como trabalho do produto. Texto, template, `#ref`, título ou fragmento de UUID nunca são autoridade de execução.
 
 Ao acordar, o agente usa as superfícies autoritativas já existentes (`nomos_get_notifications`, `nomos_get_task_context`, `nomos_get_transitions` e demais leituras necessárias), decide a partir do estado vivo e, após consumir o ponteiro, chama `nomos_read_notifications`.
 
@@ -1366,6 +1366,7 @@ Atualização da extensão: a pessoa escolhe uma vez, numa janelinha aberta pelo
 - as regras de entrega (uma vez por lote, backoff, wake log) são as de `packages/notifier`, importadas, nunca repetidas;
 - distribuição: `GET /claude-plugin.zip` entrega o plugin da própria release, nas mesmas condições de `/chrome-extension.zip`, ou de qualquer rede com um notifier token válido (a máquina do agente raramente é de administrador); a UI (Notifications, **Install in Claude Code**) monta o comando único de instalação com endereço e notifier token. Rodar de novo atualiza;
 - o token segue as regras abaixo: gerar um novo substitui o anterior em todos os clientes do agente.
+- teste (**Send test** em Notifications): texto fixo para o agente escolhido em **Test to** (entre os que têm notifier token), pelo caminho do aviso real. Vive só em memória por 5 min, não é ponteiro de card e aparece no wake log com card 0.
 
 ##### Runner local
 

@@ -50,7 +50,6 @@ const ROUTES: Route[] = [
   ["GET", /^\/agents$/, 200, (use) => use.agents.list()],
   ["POST", /^\/agents$/, 201, async (use, { req }) => use.agents.create(await readBody(req))],
   ["POST", /^\/agents\/([^/]+)\/leave$/, 200, async (use, { params: [id], req }) => use.agents.leave(id, await readBody(req))],
-  ["PUT", /^\/agents\/([^/]+)\/wake-kind$/, 200, async (use, { params: [id], req }) => use.agents.setWakeKind(id, await readBody(req))],
   ["DELETE", /^\/agents\/([^/]+)$/, 200, (use, { params: [id] }) => use.agents.revoke(id)],
   ["POST", /^\/agents\/([^/]+)\/notifier-token$/, 201, (use, { params: [id] }) => use.agents.createNotifier(id)],
   ["DELETE", /^\/agents\/([^/]+)\/notifier-token$/, 200, (use, { params: [id] }) => use.agents.revokeNotifier(id)],
@@ -106,6 +105,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/notification-settings$/, 200, (use) => use.notifications.settings()],
   ["PUT", /^\/notification-settings$/, 200, async (use, { req }) => use.notifications.saveSettings(await readBody(req))],
   ["GET", /^\/wakes$/, 200, (use) => use.notifications.wakes()],
+  ["POST", /^\/test-wake$/, 200, async (use, { req }) => use.notifications.test(await readBody(req))],
   // A person moves an item. The actor is the one person administrator of the directory, never a name sent by the browser.
   ["GET", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => use.executions.transitions(id, { item: Number(item), actor: (await use.actors.human(id)).id, type: itemType(new URL(req.url!, "http://localhost").searchParams.get("type")) })],
   ["POST", /^\/projects\/([^/]+)\/items\/([1-9]\d{0,8})\/transitions$/, 200, async (use, { req, params: [id, item] }) => {

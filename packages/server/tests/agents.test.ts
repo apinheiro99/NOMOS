@@ -148,7 +148,7 @@ test("an agent made for a project is created and joined in one step: a refusal i
   assert.equal((await counts()).agents, 1);
 }));
 
-test("an agent leaves a project and its token is revoked in one step: a failure anywhere leaves both as they were", needsDatabase, () => withDatabase(async (pool) => {
+test("an agent leaves its last project and its token is revoked in one step: a failure anywhere leaves both as they were", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const use = createUseCases(pool, fakeTaiga().source);
   const { rows } = await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ('Atlas', 'k') RETURNING id");
@@ -175,26 +175,61 @@ test("an agent leaves a project and its token is revoked in one step: a failure 
   await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: person.id, revision: 3 }), { status: 422 });
   assert.deepEqual(await state(), before);
 
+  // The last project without saying so: nothing changes.
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 }), { status: 409 });
+  assert.deepEqual(await state(), before);
+
   // The revocation fails after the actor was taken out: the actor is back, the token lives.
   await pool.query("CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$");
   await pool.query("CREATE TRIGGER refuse_revoke BEFORE DELETE ON agent_tokens FOR EACH ROW EXECUTE FUNCTION refuse()");
-  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 }), /injected failure/);
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3, revoke: true }), /injected failure/);
   assert.deepEqual(await state(), before);
   await pool.query("DROP TRIGGER refuse_revoke ON agent_tokens");
   // The directory cannot be written: the token is not revoked either.
   await pool.query("CREATE TRIGGER refuse_store BEFORE UPDATE ON actor_directories FOR EACH ROW EXECUTE FUNCTION refuse()");
-  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 }), /injected failure/);
+  await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3, revoke: true }), /injected failure/);
   assert.deepEqual(await state(), before);
   await pool.query("DROP TRIGGER refuse_store ON actor_directories");
 
   // Done: the actor goes, the token and the notifier are revoked, a default pointing at it is cleared, and the revision rises by one.
-  const done = await use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3 });
+  const done = await use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 3, revoke: true });
   assert.equal(done.name, "Claude");
   assert.deepEqual(await state(), { revision: 4, actors: 2, tokens: 1, notifiers: 0 });
   assert.equal((await use.agents.list())[0].name, "GPT");
   // Repeating it changes nothing more.
   await assert.rejects(use.agents.leave(claude.id, { projectId: project, actorId: claudeActor.id, revision: 4 }), { status: 404 });
   assert.equal((await state()).revision, 4);
+}));
+
+test("an agent in two projects leaves one and keeps its token, its login and its notifier; only the last one revokes", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const use = createUseCases(pool, fakeTaiga().source);
+  const directory = JSON.stringify({ actors: [], defaults: { story: null, task: null, issue: null, epic: null }, executionDefaults: { Implementation: null, Investigation: null, Documentation: null, Operation: null } });
+  const born = async (name: string) => {
+    const id = (await pool.query("INSERT INTO projects (name, idempotency_key) VALUES ($1, $1) RETURNING id", [name])).rows[0].id as string;
+    await pool.query("INSERT INTO actor_directories (project_id, directory) VALUES ($1, $2)", [id, directory]);
+    return id;
+  };
+  const [first, second] = [await born("Atlas"), await born("Borealis")];
+  const agent = await use.agents.create({ name: "OpenCode", join: { projectId: first, revision: 1 } });
+  assert.deepEqual(agent.projects, [first]);
+  await use.agents.createNotifier(agent.id);
+  const there = await use.actors.get(second);
+  await use.actors.save(second, { ...there, revision: undefined, actors: [{ id: "7694da7afc8e71f83e4a", name: "OpenCode", kind: "agent", account: "opencode", permissions: ["read"] }] }, 1, "UI");
+  assert.deepEqual((await use.agents.list())[0].projects?.sort(), [first, second].sort());
+
+  const out = async (projectId: string, revoke?: boolean) => {
+    const { actors, revision } = await use.actors.get(projectId);
+    return use.agents.leave(agent.id, { projectId, actorId: actors[0].id, revision, revoke });
+  };
+  // Saying "revoke" when another project still has it revokes nothing.
+  assert.deepEqual((await out(first, true)).projects, [second]);
+  assert.ok(await use.agents.holder(agent.token));
+  assert.equal((await pool.query("SELECT 1 FROM notifier_tokens")).rowCount, 1);
+  await assert.rejects(out(second), { status: 409 });
+  assert.deepEqual((await out(second, true)).projects, []);
+  assert.equal(await use.agents.holder(agent.token), undefined);
+  assert.equal((await pool.query("SELECT 1 FROM notifier_tokens")).rowCount, 0);
 }));
 
 test("POST /agents takes exactly the contract of a new agent: the password is optional, and when sent it must be valid and accepted", needsDatabase, () => withDatabase(async (pool, db) => {

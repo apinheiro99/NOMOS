@@ -2,7 +2,7 @@ import {
   ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
-import { WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
+import { ASSIGNED_VARIABLES, WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { AVAILABLE, CAPABILITIES, SYSTEM, seed, type ProjectData } from "./fixtures.ts";
 import { ApiError, RETENTION_DAYS, type NomosApi } from "./nomos-api.ts";
@@ -21,9 +21,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   /** `fresh`: nothing is configured yet, not even the Connector. */
   let system: SystemStatus = scenario === "fresh" ? { ...SYSTEM, connector: { ...SYSTEM.connector, status: "off", detail: "Not connected", url: null, username: null } } : SYSTEM;
   let template: StoredTemplate = { revision: 1, template: DEFAULT_TEMPLATE };
-  let wakeTexts: NotificationSettings = { claudeText: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", gptText: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read." };
+  let wakeTexts: NotificationSettings = { text: "NOMOS: {card} of project {project} moved from {from} to {to}. Read your notifications in NOMOS before acting, and mark them read.", assignedText: "NOMOS: {card} of project {project} is assigned to you. Read your notifications in NOMOS before acting, and mark them read." };
   let agents: AgentToken[] = demoAgents.map((name) => ({ id: newId(), name, createdAt: new Date().toISOString(), account: null }));
   const library = seedLibrary();
+  const projectsOf = (name: string) => [...data.values()].filter((p) => p.directory.actors.some((a) => a.kind === "agent" && a.account.toLowerCase() === name.toLowerCase())).map((p) => p.project.id);
+  const notified = new Set<string>();
+  const withNotifier = (a: AgentToken): AgentToken => ({ ...a, ...(notified.has(a.id) ? { notifierCreatedAt: a.createdAt } : {}), projects: projectsOf(a.name) });
   // how long a deleted item waits, and how each one comes back. 0 days: gone at once. Starts at RETENTION_DAYS.
   let retentionDays = RETENTION_DAYS;
   let trash: (Omit<DeletedItem, "daysLeft"> & { days: number; undo: () => void })[] = [];
@@ -269,31 +272,25 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     notifications: {
       settings: () => answer(() => wakeTexts),
       saveSettings: (next) => answer(() => {
-        const unknown = [next.claudeText, next.gptText].flatMap((t) => t.match(/\{[^{}]*\}/g) ?? []).find((v) => !(v in WAKE_VARIABLES));
-        if (unknown) throw problem(422, "unknown-variable", "That variable does not exist", `${unknown} is not one of ${Object.keys(WAKE_VARIABLES).join(", ")}.`);
+        const unknown = [...(next.text.match(/\{[^{}]*\}/g) ?? []).filter((v) => !(v in WAKE_VARIABLES)), ...(next.assignedText.match(/\{[^{}]*\}/g) ?? []).filter((v) => !ASSIGNED_VARIABLES.includes(v))][0];
+        if (unknown) throw problem(422, "unknown-variable", "That variable cannot be used there", `${unknown} cannot be used in this message.`);
         wakeTexts = next;
         return wakeTexts;
       }),
       wakes: () => answer(() => []),
+      test: (agentId) => answer(() => { if (!notified.has(agentId)) throw problem(404, "notifier-not-found", "This agent has no notifier token", "Generate its token in Notifications and try again."); }),
     },
     agents: {
-      list: () => answer(() => agents),
-      create: (input, password, wakeKind = "claude", join) => answer(() => {
+      list: () => answer(() => agents.map(withNotifier)),
+      create: (input, password, join) => answer(() => {
         const name = NewAgentToken.parse({ name: input }).name;
-        const agent = { id: newId(), name, createdAt: now(), account: name, wakeKind };
+        const agent = { id: newId(), name, createdAt: now(), account: name };
         if (agents.some((a) => a.name.toLowerCase() === agent.name.toLowerCase())) throw problem(409, "agent-exists", "This agent has a token", `${agent.name} already has a token. Revoke it first to create another.`);
         if (system.connector.status === "off") throw problem(409, "connector-not-connected", "Taiga is not connected", "Open Connectors, enter the address and the account of your Taiga, and then type the login of the agent.");
         if (password === "wrong") throw problem(422, "agent-login-refused", "Taiga did not accept this login", "Taiga refused this account. Check the account and the password. Nothing was saved.");
         if (join) { const p = find(join.projectId); checkRevision(p.directory.revision, join.revision); p.directory = { ...p.directory, actors: [...p.directory.actors, { id: newId(), name, kind: "agent", account: name, permissions: [] }], revision: join.revision + 1 }; record(p, { type: "configuration", summary: "Actors changed", steps: [{ name: "Save", outcome: "done", detail: `${p.directory.actors.length} actors.` }] }); }
         agents = [...agents, agent];
-        return { ...agent, token: ["nomos", "example", agent.id].join("_") };
-      }),
-      setWakeKind: (id, wakeKind) => answer(() => {
-        const agent = agents.find((a) => a.id === id);
-        if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
-        const next = { ...agent, wakeKind };
-        agents = agents.map((a) => (a === agent ? next : a));
-        return next;
+        return { ...agent, projects: projectsOf(name), token: ["nomos", "example", agent.id].join("_") };
       }),
       leave: (id, input) => answer(() => {
         const agent = agents.find((a) => a.id === id);
@@ -305,9 +302,11 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         if (actor.kind !== "agent" || actor.account.toLowerCase() !== agent.name.toLowerCase()) throw problem(422, "actor-not-of-agent", "This actor is not that agent", "Nothing changed.");
         const without = (value: string | null) => (value === actor.id ? null : value);
         const { story, task, issue, epic } = p.directory.defaults;
+        const projects = projectsOf(agent.name).filter((id) => id !== input.projectId);
+        if (projects.length === 0 && !input.revoke) throw problem(409, "last-project", "This is the last project of the agent", `Removing ${agent.name} here also revokes its token. Confirm it. Nothing changed.`);
         p.directory = { ...p.directory, actors: p.directory.actors.filter((a) => a !== actor), defaults: { story: without(story), task: without(task), issue: without(issue), epic: without(epic) }, executionDefaults: Object.fromEntries(Object.entries(p.directory.executionDefaults).map(([k, v]) => [k, without(v as string | null)])) as typeof p.directory.executionDefaults, revision: input.revision + 1 };
-        agents = agents.filter((a) => a !== agent);
-        return { ...agent, account: null };
+        if (projects.length === 0) agents = agents.filter((a) => a !== agent);
+        return { ...agent, projects };
       }),
       revoke: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);
@@ -317,11 +316,13 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       }),
       createNotifier: (id) => answer(() => {
         if (!agents.some((a) => a.id === id)) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        notified.add(id);
         return { agentId: id, token: ["nomos", "notify", "example", newId()].join("_") };
       }),
       revokeNotifier: (id) => answer(() => {
         const agent = agents.find((a) => a.id === id);
         if (!agent) throw problem(404, "agent-not-found", "Agent not found", "This token was already revoked.");
+        notified.delete(id);
         return agent;
       }),
       setLogin: (id, input) => answer(() => {

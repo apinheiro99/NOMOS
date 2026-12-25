@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus, type WakeKind } from "@nomos/shared";
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type SelectHTMLAttributes } from "react";
+import { AgentLogin, NewAgentToken, type AgentToken, type SystemStatus } from "@nomos/shared";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { keys, useAgents, useApi } from "../api/context.ts";
 import { ConfirmDialog, Dialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
@@ -21,7 +21,6 @@ export function AgentsPanel({ connector, onTokenDialog }: { connector: SystemSta
             <li key={a.id}>
               <div><strong>{a.name}</strong><div className="muted small">Token created <When at={a.createdAt} /></div>
                 <div className="muted small">{a.account ? <>Acts in {connector.name} as <strong>{a.account}</strong></> : <>Acts in {connector.name} as <strong>{connector.username ?? "the Connector account"}</strong>, the account of the Connector</>}</div></div>
-              <AgentWakeKind agent={a} />
               <Button weight="tertiary" aria-label={`Login of ${a.name}`} onClick={() => setLogging(a)}>Login</Button>
               <Button weight="tertiary" aria-label={`Revoke the token of ${a.name}`} onClick={() => setRevoking(a)}>Revoke</Button>
             </li>
@@ -103,19 +102,22 @@ type NewActorProps = {
 export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }: NewActorProps) {
   const api = useApi();
   const queries = useQueryClient();
-  const agents = useAgents().data ?? [];
+  const agents = useAgents(0).data ?? []; // read again on opening: an agent may have been created elsewhere
   const [kind, setKind] = useState<"person" | "agent">(onPerson ? "person" : "agent");
   const [login, setLogin] = useState({ username: "", password: "" });
   const [submitted, setSubmitted] = useState(false);
-  const [wakeKind, setWakeKind] = useState<WakeKind>("claude");
-  const account = login.username.trim();
+  // An agent is one for all projects, with one token: the ones not here yet are offered by name.
+  const free = onPerson ? agents.filter((a) => !taken.some((t) => t.toLowerCase() === a.name.toLowerCase())) : [];
+  const [picked, setPicked] = useState<string>();
+  const chosen = kind === "agent" ? picked ?? free[0]?.name ?? "" : "";
+  const account = chosen || login.username.trim();
   const same = (name: string) => name.toLowerCase() === account.toLowerCase();
   // An agent is one for all projects: one that exists already only joins.
   const existing = kind === "agent" ? agents.find((a) => same(a.name)) : undefined;
   const create = useMutation({
     mutationFn: async () => {
       // One request: a refused login leaves nothing behind.
-      return api.agents.create(account, login.password, wakeKind, join);
+      return api.agents.create(account, login.password, join);
     },
     onSuccess: async ({ name }) => { await queries.invalidateQueries({ queryKey: keys.agents }); onAgent?.(name, true); },
   });
@@ -136,7 +138,8 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
       <div className="body">
         <p>Taiga account validated. The token is not shown again. The agent sends it as the Bearer token of MCP.</p>
         <CopyField label="Token" value={create.data.token} now />
-        <CopyField label="Command for Claude Code" value={`claude mcp add --scope user --transport http nomos ${location.origin}/mcp --header "Authorization: Bearer ${create.data.token}"`} />
+        <CopyField label="MCP address" value={`${location.origin}/mcp`} />
+        <HarnessSetup token={create.data.token} />
         <footer><Button weight="primary" onClick={onClose}>Done</Button></footer>
       </div>
     </Dialog>
@@ -150,9 +153,9 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
             <div className="row">{(["person", "agent"] as const).map((k) => <label key={k} className="check"><input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />{k === "person" ? "Person" : "Agent"}</label>)}</div>
           </fieldset>
         )}
-        <Field label="Taiga account" error={submitted ? error.account : undefined}>{(c) => <input {...c} autoFocus autoComplete="off" maxLength={60} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>
+        {kind === "agent" && free.length > 0 && <Field label="Agent" error={submitted && chosen ? error.account : undefined}>{(c) => <select {...c} value={chosen} onChange={(e) => setPicked(e.target.value)}>{free.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}<option value="">New agent…</option></select>}</Field>}
+        {!chosen && <Field label="Taiga account" error={submitted ? error.account : undefined}>{(c) => <input {...c} autoFocus autoComplete="off" maxLength={60} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />}</Field>}
         {kind === "agent" && !existing && <Field label="Password" error={submitted ? error.password : undefined}>{(c) => <input {...c} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />}</Field>}
-        {kind === "agent" && !existing && <Field label="Wakes with the message for">{(c) => <WakeKindSelect {...c} value={wakeKind} onChange={setWakeKind} />}</Field>}
         {create.isError && <p role="alert">{messageOf(create.error)}</p>}
         <footer><Button onClick={onClose}>Cancel</Button><Button type="submit" weight="primary" disabled={create.isPending}>{kind === "agent" && !existing ? "Validate and create token" : "Add actor"}</Button></footer>
       </form>
@@ -160,37 +163,9 @@ export function NewActorDialog({ onPerson, onAgent, join, taken = [], onClose }:
   );
 }
 
-/** The credential of the wake clients (runner and extension): read-only, apart from the MCP token, shown once. */
-export function NotifierDialog({ agent, projectId, onClose }: { agent: AgentToken; projectId: string; onClose: () => void }) {
-  const api = useApi();
-  const create = useMutation({ mutationFn: () => api.agents.createNotifier(agent.id) });
-  const revoke = useMutation({ mutationFn: () => api.agents.revokeNotifier(agent.id), onSuccess: () => onClose() });
-  const busy = create.isPending || revoke.isPending;
-  return (
-    <Dialog title={`Notifier token of ${agent.name}`} onClose={onClose}>
-      <div className="body">
-        {create.data ? (
-          <>
-            <p>The token is not shown again. It only reads notifications and is not the MCP token.</p>
-            <CopyField label="NOMOS address" value={location.origin} />
-            <CopyField label="Notifier token" value={create.data.token} now />
-            <CopyField label="Project id" value={projectId} />
-          </>
-        ) : <p>Wake clients read the notifications of {agent.name} with this token. It cannot call MCP. Creating a token replaces the previous one; revoking stops the clients at once.</p>}
-        <p><a className="button secondary" href="/chrome-extension.zip" download>Download Chrome extension</a></p>
-        {(create.isError || revoke.isError) && <p role="alert">{messageOf(create.error ?? revoke.error)}</p>}
-        <footer>
-          <Button onClick={() => revoke.mutate()} disabled={busy}>Revoke notifier token</Button>
-          {create.data ? <Button weight="primary" onClick={onClose}>Done</Button> : <Button weight="primary" onClick={() => create.mutate()} disabled={busy}>Create notifier token</Button>}
-        </footer>
-      </div>
-    </Dialog>
-  );
-}
-
 /** execCommand, because NOMOS may be opened over http, where navigator.clipboard does not exist. */
 export function CopyField({ label, value, now = false }: { label: string; value: string; now?: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState<boolean>();
   const copy = () => {
     input.current?.focus();
@@ -201,7 +176,10 @@ export function CopyField({ label, value, now = false }: { label: string; value:
   useEffect(() => first(), []);
   return (
     <div className="field">
-      <Field label={label}>{(c) => <input {...c} ref={input} readOnly value={value} onFocus={(e) => e.target.select()} />}</Field>
+      <Field label={label}>{(c) => {
+        const shown = { ...c, ref: input, readOnly: true, value, onFocus: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => e.target.select() };
+        return value.includes("\n") ? <textarea {...shown} rows={value.split("\n").length + 2} /> : <input {...shown} />;
+      }}</Field>
       <div className="row">
         <Button aria-label={`Copy ${label}`} onClick={copy}>Copy</Button>
         <span role="status" className="muted small">{copied === undefined ? "" : copied ? `${label} copied` : "The browser did not copy it. It is selected: copy it with the keyboard."}</span>
@@ -210,16 +188,26 @@ export function CopyField({ label, value, now = false }: { label: string; value:
   );
 }
 
-const WAKE_KINDS: { value: WakeKind; label: string }[] = [{ value: "claude", label: "Claude" }, { value: "gpt", label: "GPT" }];
+/** What to copy so that the agent reaches NOMOS: a command where the program has one, and for any other the facts in words. */
+const HARNESS = {
+  claude: { name: "Claude Code", label: "Command for Claude Code", text: (url: string, token: string) => `claude mcp add --scope user --transport http nomos ${url} --header "Authorization: Bearer ${token}"` },
+  opencode: { name: "OpenCode", label: "Command for OpenCode", text: (url: string, token: string) => `opencode mcp add nomos --url ${url} --header "Authorization=Bearer ${token}" --global` },
+  other: {
+    name: "Other", label: "Instructions to give the agent",
+    text: (url: string, token: string) => {
+      const { hostname, port, protocol, pathname } = new URL(url);
+      return ["Add this MCP server to your user configuration, then list its tools to confirm it works.", "Name: nomos", "Transport: Streamable HTTP", `URL: ${url}`, `Host: ${hostname}`, `Port: ${port || (protocol === "https:" ? 443 : 80)}`, `Path: ${pathname}`, `Header: Authorization: Bearer ${token}`].join("\n");
+    },
+  },
+};
 
-/** The two messages of the Notifications page: which one this agent is woken with. */
-function WakeKindSelect({ value, onChange, ...field }: { value: WakeKind; onChange: (kind: WakeKind) => void } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange">) {
-  return <select {...field} value={value} onChange={(e) => onChange(e.target.value as WakeKind)}>{WAKE_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>;
-}
-
-function AgentWakeKind({ agent }: { agent: AgentToken }) {
-  const api = useApi();
-  const queries = useQueryClient();
-  const save = useMutation({ mutationFn: (kind: WakeKind) => api.agents.setWakeKind(agent.id, kind), onSuccess: () => queries.invalidateQueries({ queryKey: keys.agents }) });
-  return <WakeKindSelect aria-label={`Message ${agent.name} is woken with`} value={agent.wakeKind ?? "claude"} onChange={(kind) => save.mutate(kind)} />;
+function HarnessSetup({ token }: { token: string }) {
+  const [harness, setHarness] = useState<keyof typeof HARNESS>("claude");
+  const { label, text } = HARNESS[harness];
+  return (
+    <>
+      <Field label="Agent runs in">{(c) => <select {...c} value={harness} onChange={(e) => setHarness(e.target.value as keyof typeof HARNESS)}>{Object.entries(HARNESS).map(([id, h]) => <option key={id} value={id}>{h.name}</option>)}</select>}</Field>
+      <CopyField key={harness} label={label} value={text(`${location.origin}/mcp`, token)} />
+    </>
+  );
 }

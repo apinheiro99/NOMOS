@@ -49,6 +49,7 @@ export function createHttpApi(origin = ""): NomosApi {
       settings: () => call(NotificationSettings, "/notification-settings"),
       saveSettings: (body) => call(NotificationSettings, "/notification-settings", { method: "PUT", body }),
       wakes: () => call(z.array(Wake), "/wakes"),
+      test: async (agentId) => { await call(z.object({ agents: z.number() }), "/test-wake", { method: "POST", body: { agentId } }); },
     },
     usage: { list: () => call(z.array(TemplateUse), "/template-usage") },
     retention: {
@@ -73,8 +74,7 @@ export function createHttpApi(origin = ""): NomosApi {
     },
     agents: {
       list: () => call(z.array(AgentToken), "/agents"),
-      create: (name, password, wakeKind, join) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password, wakeKind, join } }),
-      setWakeKind: (id, wakeKind) => call(AgentToken, `/agents/${encodeURIComponent(id)}/wake-kind`, { method: "PUT", body: { wakeKind } }),
+      create: (name, password, join) => call(CreatedAgentToken, "/agents", { method: "POST", body: { name, password, join } }),
       leave: (id, input) => call(AgentToken, `/agents/${encodeURIComponent(id)}/leave`, { method: "POST", body: input }),
       revoke: (id) => call(AgentToken, `/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
       createNotifier: (id) => call(CreatedNotifierToken, `/agents/${encodeURIComponent(id)}/notifier-token`, { method: "POST" }),
