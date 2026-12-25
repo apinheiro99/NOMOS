@@ -1,5 +1,5 @@
 import { UsersPopover } from "../components/users-popover.tsx";
-import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
+import { headings, latestVersions, compareReleases, resolveDraft, sectionRules, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { keys, useApi, useLibrary } from "../api/context.ts";
@@ -15,8 +15,16 @@ import { lineDiff } from "../line-diff.ts";
 import { newId } from "../new-id.ts";
 import { useLeaveGuard } from "../router.ts";
 
+const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
+
+const labelOf = (requirement: Requirement) => REQUIREMENTS.find(([value]) => value === requirement)![1];
 const usedBy = (n: number) => (n === 0 ? "Not used" : `Used by ${n}`);
 const KINDS = { artifact: "For moves", description: "For cards" } as const;
+type Requirement = (typeof REQUIREMENTS)[number][0];
+
+/** The rule of each heading of a text: the requirement comes from the choice made, the instructions from the text itself. */
+const rulesFor = (text: string, requirementOf: (name: string) => Requirement) => Object.fromEntries(Object.entries(sectionRules(text)).map(([name, rule]) => [name, { ...rule, requirement: requirementOf(name) }]));
+
 /** Null: nothing checks the description of this type of item yet. */
 const CARDS = [["epic", "Epics", false], ["story", "Stories", true], ["task", "Tasks", true], ["issue", "Issues", false]] as const;
 
@@ -39,6 +47,9 @@ function Library({ library }: { library: TemplateLibrary }) {
   const [reset, setReset] = useState(0);
   const [compare, setCompare] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
+  /** The requirements chosen and not published yet, by heading. */
+  const [chosenRules, setChosenRules] = useState<Record<string, Requirement>>({});
+  const [notes, setNotes] = useState<string | null>(null);
   /** The name being typed. It saves by itself when the field is left, apart from the text and its Publish. */
   const [typed, setTyped] = useState<string | null>(null);
   const newest = latestVersions(library.versions).sort((a, b) => a.name.localeCompare(b.name));
@@ -48,8 +59,34 @@ function Library({ library }: { library: TemplateLibrary }) {
   const older = versions.find((v) => v.version === compare);
   useEscape(() => setCompare(""));
   const text = draft ?? current?.text ?? "";
-  const show = (id: string, version: string) => { setOpen({ id, version }); setDraft(null); setTyped(null); setCompare(""); };
-  const dirty = draft !== null && draft !== current?.text;
+  const forget = () => { setDraft(null); setChosenRules({}); setNotes(null); };
+  const show = (id: string, version: string) => { setOpen({ id, version }); forget(); setTyped(null); setCompare(""); };
+  const discard = () => { forget(); setReset(reset + 1); };
+  // Only the newest version is written on: a new one is published from it.
+  const readOnly = current !== versions[0];
+  const fixed = (name: string) => current?.type === "description" && name === "Execution Type";
+  const saved = (name: string): Requirement => (current ? savedIn(current, name) : "required_allow_none");
+  const requirement = (name: string): Requirement => (fixed(name) ? "required" : Object.hasOwn(chosenRules, name) ? chosenRules[name] : saved(name));
+  const savedIn = (v: TemplateVersion, name: string): Requirement => (fixed(name) ? "required" : Object.hasOwn(v.fieldRules, name) ? v.fieldRules[name].requirement : "required_allow_none");
+  // Typing and erasing where nothing was ever written is no change: not known stays apart from none.
+  const written = notes === null || (notes === "" && current?.agentInstructions === null) ? (current?.agentInstructions ?? null) : notes;
+  const sections = [...new Set(headings(text))];
+  const dirty = (draft !== null && draft !== current?.text) || sections.some((n) => requirement(n) !== saved(n)) || written !== (current?.agentInstructions ?? null);
+  // What the compared version asked differently, apart from its text.
+  const before = older ? [...new Set(headings(older.text))] : [];
+  const ruleChanges = older ? [
+    ...sections.flatMap((n) => (!before.includes(n) ? [`${n}: added, ${labelOf(requirement(n))}`] : savedIn(older, n) !== requirement(n) ? [`${n}: ${labelOf(savedIn(older, n))} → ${labelOf(requirement(n))}`] : [])),
+    ...before.filter((n) => !sections.includes(n)).map((n) => `${n}: removed, was ${labelOf(savedIn(older, n))}`),
+  ] : [];
+  const notesChanged = older !== undefined && older.agentInstructions !== written;
+  const known = (notes: string | null) => (notes === null ? "not available" : notes === "" ? "none" : "written");
+  // A heading that leaves the text takes its rule with it: written again, it starts as a new one.
+  const write = (next: string) => {
+    const kept = new Set(headings(next));
+    const gone = sections.filter((name) => !kept.has(name));
+    if (gone.length > 0) setChosenRules((chosen) => ({ ...chosen, ...Object.fromEntries(gone.map((name) => [name, "required_allow_none" as const])) }));
+    setDraft(next);
+  };
   // What the person was doing when the draft stood in the way.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const unlessDirty = (go: () => void) => (dirty ? setLeaving(() => go) : go());
@@ -73,7 +110,7 @@ function Library({ library }: { library: TemplateLibrary }) {
     change.mutate(() => api.library.rename(current.id, name, current.name), { onSuccess: () => { setTyped(null); }, onError: () => setTyped(null) });
   };
   const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
-  const create = (type: TemplateVersion["type"], from?: TemplateVersion) => publish({ id: newId(), type, name: free(from ? `${from.name} copy` : "New template"), version: "1.0.0", text: from?.text ?? "**First heading**\nWhat to write here." });
+  const create = (type: TemplateVersion["type"], from?: TemplateVersion) => publish({ id: newId(), type, name: free(from ? `${from.name} copy` : "New template"), version: "1.0.0", text: from?.text ?? "**First heading**\nWhat to write here.", ...(from && { fieldRules: rulesFor(from.text, (n) => resolveDraft({ ...from, fieldRules: undefined }, from).fieldRules[n].requirement), agentInstructions: from.agentInstructions }) });
   const remove = () => {
     const version = deleting === "version" ? current.version : undefined;
     const to = choices.find((t) => `${t.id}@${t.version}` === replacement);
@@ -119,7 +156,7 @@ function Library({ library }: { library: TemplateLibrary }) {
         <section className="library-editor" aria-label={current.name}>
           <h2 className="sr-only">{current.name}</h2>
           <div className="library-head">
-            <input className="library-name" aria-label="Name" value={typed ?? current.name} maxLength={60} onChange={(e) => setTyped(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyped(null); }} />
+            <input className="library-name" aria-label="Name" readOnly={readOnly} value={typed ?? current.name} maxLength={60} onChange={(e) => setTyped(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyped(null); }} />
             <VersionStrip shown={3} versions={versions.map((v) => v.version)} current={current.version} onPick={(v) => pick(current.id, v)} tip={(v) => usedBy(usersOf(current.id, v).length)} />
             <DeleteButton label="Delete version" title={`Delete version ${current.version}`} onClick={() => ask("version")} />
             <div className="row library-tools">
@@ -128,13 +165,53 @@ function Library({ library }: { library: TemplateLibrary }) {
               <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
             </div>
           </div>
-          {older
-            ? <div className="live diff">{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
-            : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={setDraft} />}
-          <PublishBar latest={versions[0].version} suggested={suggested} disabled={!draft || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: current.name, version, text })}>
-            {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}
-            {draft && <Button weight="tertiary" onClick={() => { setDraft(null); setReset(reset + 1); }}>Discard changes</Button>}
-          </PublishBar>
+          <details className="box settings">
+            <summary>Template Settings</summary>
+            <div className="settings-body">
+              <dl>
+                <dt>Id</dt><dd>{current.id}</dd>
+                <dt>Type</dt><dd>{KINDS[current.type]}</dd>
+                <dt>Version</dt><dd>{current.version}</dd>
+              </dl>
+              <fieldset disabled={readOnly}>
+                <legend>Field rules</legend>
+                {sections.map((name) => (
+                  <label key={name} className="rule">
+                    <span>{name}</span>
+                    <select value={requirement(name)} disabled={fixed(name)} onChange={(e) => setChosenRules({ ...chosenRules, [name]: e.target.value as Requirement })}>
+                      {REQUIREMENTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="Agent Instructions">
+                {(c) => <textarea {...c} rows={8} maxLength={50_000} readOnly={readOnly} value={written ?? ""} onChange={(e) => setNotes(e.target.value)} />}
+              </Field>
+              <p className="muted small">{written === null ? "Agent Instructions are not available for this version." : "Agent Instructions guide the agent that writes. They are never part of the card or the artifact."} No insertable fields for this template.</p>
+            </div>
+          </details>
+          <details className="box text-box" open>
+            <summary>Template Text</summary>
+            {older && (
+              <section className="setting-changes" aria-label="Changes in settings" tabIndex={0}>
+                {ruleChanges.length === 0 && !notesChanged && <p className="muted small">Field rules and Agent Instructions are the same.</p>}
+                {ruleChanges.length > 0 && <ul>{ruleChanges.map((change) => <li key={change}>{change}</li>)}</ul>}
+                {notesChanged && <>
+                  <p className="small">Agent Instructions: {known(older.agentInstructions) === known(written) ? "changed" : `${known(older.agentInstructions)} → ${known(written)}`}</p>
+                  {lineDiff(older.agentInstructions ?? "", written ?? "").filter((l) => l.change !== "same" && l.text !== "").map((l, i) => <div key={i} className={l.change}>{l.change === "gone" ? "−" : "+"} {l.text}</div>)}
+                </>}
+              </section>
+            )}
+            {older
+              ? <div className="live diff" tabIndex={0}>{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
+              : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={write} readOnly={readOnly} />}
+          </details>
+          {readOnly
+            ? <p className="muted small">Read only. Open version {versions[0].version} to change this template.</p>
+            : <PublishBar latest={versions[0].version} suggested={suggested} disabled={!dirty || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: current.name, version, text, fieldRules: rulesFor(text, requirement), agentInstructions: written })}>
+                {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}
+                {dirty && <Button weight="tertiary" onClick={discard}>Discard changes</Button>}
+              </PublishBar>}
         </section>
       </div>
       <section className="panel by-type" aria-labelledby="by-type-title">
@@ -164,7 +241,7 @@ function Library({ library }: { library: TemplateLibrary }) {
         </ConfirmDialog>
       )}
       {leaving && (
-        <ConfirmDialog title="Discard unpublished changes?" action="Discard changes" cancel="Keep editing" onClose={() => setLeaving(null)} onConfirm={() => { setLeaving(null); setDraft(null); setReset(reset + 1); leaving(); }}>
+        <ConfirmDialog title="Discard unpublished changes?" action="Discard changes" cancel="Keep editing" onClose={() => setLeaving(null)} onConfirm={() => { setLeaving(null); discard(); leaving(); }}>
           <p>Your changes to <strong>{current.name} {current.version}</strong> are not published. If you discard them, they cannot be recovered.</p>
         </ConfirmDialog>
       )}

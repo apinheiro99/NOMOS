@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, compareReleases, sectionRules, type TemplateUse } from "@nomos/shared";
+import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, compareReleases, resolveDraft, type DescriptionContract, type TemplateUse } from "@nomos/shared";
 import { z } from "zod";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, revisionConflict } from "../problem.js";
@@ -22,15 +22,23 @@ export function createTemplates(pool: pg.Pool) {
   }
 
   async function insertVersion(client: pg.PoolClient, v: TemplateLibrary["versions"][number]) {
-    await client.query("INSERT INTO template_versions (id, version, type, name, body, field_rules) VALUES ($1, $2, $3, $4, $5, $6)", [v.id, v.version, v.type, v.name, v.text, JSON.stringify(v.fieldRules)]);
+    await client.query("INSERT INTO template_versions (id, version, type, name, body, field_rules, agent_instructions) VALUES ($1, $2, $3, $4, $5, $6, $7)", [v.id, v.version, v.type, v.name, v.text, JSON.stringify(v.fieldRules), v.agentInstructions]);
   }
 
   async function library(): Promise<TemplateLibrary> {
     const [versions, cards] = await Promise.all([
-      pool.query('SELECT v.id, v.type, v.name, v.version, v.body AS text, v.field_rules AS "fieldRules", coalesce(r.starts_round, false) AS "startsRound" FROM template_versions v LEFT JOIN template_rounds r ON r.id = v.id ORDER BY v.published_at, v.id, v.version'),
+      pool.query('SELECT v.id, v.type, v.name, v.version, v.body AS text, v.field_rules AS "fieldRules", v.agent_instructions AS "agentInstructions", coalesce(r.starts_round, false) AS "startsRound" FROM template_versions v LEFT JOIN template_rounds r ON r.id = v.id ORDER BY v.published_at, v.id, v.version'),
       pool.query("SELECT item_type, template_id FROM card_templates"),
     ]);
     return TemplateLibrary.parse({ versions: versions.rows, cards: { epic: null, story: null, task: null, issue: null, ...Object.fromEntries(cards.rows.map((r) => [r.item_type, r.template_id])) } });
+  }
+
+  /** What a card of each type must be written as: the newest version of its template. Null: none. */
+  async function cardContracts(): Promise<Record<keyof CardTemplates, DescriptionContract | null>> {
+    const { versions, cards } = await library();
+    const newest = latestVersions(versions);
+    const of = (id: string | null) => { const found = newest.find((v) => v.id === id); return found ? { sections: headings(found.text), fieldRules: found.fieldRules, agentInstructions: found.agentInstructions } : null; };
+    return { epic: of(cards.epic), story: of(cards.story), task: of(cards.task), issue: of(cards.issue) };
   }
 
   const named = (n: unknown) => z.object({ id: z.string(), version: z.string() }).optional().parse(n);
@@ -79,14 +87,14 @@ export function createTemplates(pool: pg.Pool) {
     async publish(input: unknown): Promise<TemplateLibrary> {
       const draft = parseInput(TemplateDraft, input, "template");
       await locked(async (client) => {
-        const rows = (await client.query("SELECT id, type, name, version, field_rules FROM template_versions")).rows;
+        const rows = (await client.query('SELECT id, type, name, version, field_rules AS "fieldRules", agent_instructions AS "agentInstructions" FROM template_versions')).rows;
         const own = rows.filter((r) => r.id === draft.id);
         const latest = latestVersions(own)[0];
         if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
         if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
         if (!latest && latestVersions(rows).some((r) => r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
         // The name belongs to the template and only a rename changes it: a screen that still shows the old one cannot split the versions.
-        await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, fieldRules: sectionRules(draft.text, latest?.field_rules) });
+        await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, ...resolveDraft(draft, latest) });
       });
       return library();
     },
@@ -94,7 +102,7 @@ export function createTemplates(pool: pg.Pool) {
     async remove(id: string, version?: string, replacement?: unknown): Promise<TemplateLibrary> {
       const to = named(replacement);
       await locked(async (client) => {
-        const all = (await client.query("SELECT id, version, type, name, body, field_rules, published_at FROM template_versions")).rows;
+        const all = (await client.query("SELECT id, version, type, name, body, field_rules, agent_instructions, published_at FROM template_versions")).rows;
         const gone = all.filter((v) => v.id === id && (version === undefined || v.version === version));
         if (gone.length === 0) throw unknown();
         const whole = gone.length === all.filter((v) => v.id === id).length;
@@ -142,12 +150,11 @@ export function createTemplates(pool: pg.Pool) {
       });
       return library();
     },
+    cardContracts,
     /** The sections a card of each type is written with: the headings of the newest version of its template. Null: none. */
     async cardSections(): Promise<Record<keyof CardTemplates, string[] | null>> {
-      const { versions, cards } = await library();
-      const newest = latestVersions(versions);
-      const of = (id: string | null) => { const found = newest.find((v) => v.id === id); return found ? headings(found.text) : null; };
-      return { epic: of(cards.epic), story: of(cards.story), task: of(cards.task), issue: of(cards.issue) };
+      const { epic, story, task, issue } = await cardContracts();
+      return { epic: epic?.sections ?? null, story: story?.sections ?? null, task: task?.sections ?? null, issue: issue?.sections ?? null };
     },
     get,
     /** Projects that exist keep what they received. */

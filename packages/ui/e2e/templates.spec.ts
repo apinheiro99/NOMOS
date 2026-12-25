@@ -317,3 +317,215 @@ test("#165: comparing marks lines that changed places and each lost copy, where 
   await page.keyboard.press("Escape");
   await expect(page.locator(".diff")).toHaveCount(0);
 });
+
+const settings = async (page: Page) => {
+  await page.getByText("Template Settings").click();
+  return {
+    rule: (name: string) => page.getByRole("combobox", { name, exact: true }),
+    notes: page.getByRole("textbox", { name: "Agent Instructions" }),
+  };
+};
+
+test("#200: the settings show the version, its rules and its instructions", async ({ page }) => {
+  const { rule, notes } = await settings(page);
+  await expect(page.locator(".settings dd")).toHaveText(["implementation-blueprint", "For moves", "1.4.2"]);
+  await expect(page.locator(".settings .rule")).toHaveCount(18);
+  await expect(rule("Risks / traps")).toHaveValue("required_allow_none");
+  await expect(notes).toHaveValue(/Mandatory GPT preflight checklist/);
+  await expect(page.getByText("No insertable fields for this template.")).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("#200: an older version is read only", async ({ page }) => {
+  await version(page, "1.4.1").click();
+  const { rule, notes } = await settings(page);
+  await expect(rule("Objective")).toBeDisabled();
+  await expect(notes).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveAttribute("readonly", "");
+  await expect(editor(page)).toHaveAttribute("aria-readonly", "true");
+  await expect(page.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
+  await expect(page.getByText("Read only. Open version 1.4.2 to change this template.")).toBeVisible();
+});
+
+test("#200: a rule or an instruction alone can be published, discarded and kept by a copy", async ({ page }) => {
+  const { rule, notes } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  await expect(publish).toBeDisabled();
+  await rule("Risks / traps").selectOption({ label: "Required" });
+  await expect(publish).toHaveText("Publish 1.4.3");
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await page.getByText("Template Settings").isVisible();
+  await expect(rule("Risks / traps")).toHaveValue("required_allow_none");
+  await expect(publish).toBeDisabled();
+
+  await notes.fill("AUTHOR_ONLY_200");
+  await pick(page, "Task Description");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(notes).toHaveValue("AUTHOR_ONLY_200");
+  await rule("Risks / traps").selectOption({ label: "Required" });
+  await publish.click();
+  await expect(version(page, "1.4.3")).toBeVisible();
+  await expect(rule("Risks / traps")).toHaveValue("required");
+  await expect(notes).toHaveValue("AUTHOR_ONLY_200");
+  await expect(editor(page)).not.toContainText("AUTHOR_ONLY_200");
+
+  await version(page, "1.4.2").click();
+  await expect(rule("Risks / traps")).toHaveValue("required_allow_none");
+  await expect(notes).toHaveValue(/Mandatory GPT preflight checklist/);
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint copy" })).toBeVisible();
+  await expect(notes).toHaveValue(/Mandatory GPT preflight checklist/);
+  await expect(rule("Risks / traps")).toHaveValue("required_allow_none");
+});
+
+test("#200: the rules follow the headings of the text", async ({ page }) => {
+  await pick(page, "Task Description");
+  const { rule } = await settings(page);
+  await expect(rule("Execution Type")).toBeDisabled();
+  await toEnd(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("**Risks**");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Say them.");
+  await expect(rule("Risks")).toHaveValue("required_allow_none");
+
+  const write = async (text: string) => {
+    await editor(page).click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    for (const [i, line] of text.split("\n").entries()) {
+      if (i > 0) await page.keyboard.press("Enter");
+      await page.keyboard.type(line);
+    }
+  };
+  const names = page.locator(".settings .rule > span");
+  await write("**Goal**\na\n\n**Proof**\nb");
+  await rule("Goal").selectOption({ label: "Optional" });
+  // A heading inside a fence is text.
+  await write("**Goal**\na\n\n**Proof**\nb\n\n```\n**Fake**\n```");
+  await expect(names).toHaveText(["Goal", "Proof"]);
+  await rule("Goal").selectOption({ label: "Optional" });
+  // Moving the lines of a heading keeps its choice: it never left the text.
+  await editor(page).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+End");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Alt+ArrowDown");
+  await expect(names).toHaveText(["Proof", "Goal"]);
+  await expect(rule("Goal")).toHaveValue("optional");
+  // A heading that leaves the text loses its choice.
+  await write("**Proof**\nb");
+  await write("**Proof**\nb\n\n**Goal**\na");
+  await expect(rule("Goal")).toHaveValue("required_allow_none");
+  await write("**Aim**\na");
+  await expect(names).toHaveText(["Aim"]);
+  await expect(rule("Aim")).toHaveValue("required_allow_none");
+});
+
+test("#200: a published choice does not come back with a heading that was removed", async ({ page }) => {
+  await pick(page, "Task Description");
+  const { rule } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  const write = async (...lines: string[]) => {
+    await editor(page).click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    for (const [i, line] of lines.entries()) {
+      if (i > 0) await page.keyboard.press("Enter");
+      await page.keyboard.type(line);
+    }
+  };
+  await write("**Execution Type**", "Say it.", "", "**constructor**", "a");
+  await expect(rule("constructor")).toHaveValue("required_allow_none");
+  await rule("constructor").selectOption({ label: "Optional" });
+  await publish.click();
+  await expect(rule("constructor")).toHaveValue("optional");
+  await expect(publish).toBeDisabled();
+  await write("**Execution Type**", "Say it.");
+  await write("**Execution Type**", "Say it.", "", "**constructor**", "a");
+  await expect(rule("constructor")).toHaveValue("required_allow_none");
+  await expect(rule("Execution Type")).toHaveValue("required");
+  await pick(page, "Implementation Blueprint");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await expect(rule("constructor")).toHaveValue("required_allow_none");
+});
+
+const changes = (page: Page) => page.getByRole("region", { name: "Changes in settings" });
+const compareWith = (page: Page, number: string) => page.getByRole("combobox", { name: "Compare with" }).selectOption(number);
+
+test("#200: comparing shows a rule and instructions that changed while the text did not", async ({ page }) => {
+  const { rule, notes } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  await compareWith(page, "1.4.1");
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+  await rule("Risks / traps").selectOption({ label: "Required" });
+  await publish.click();
+  await expect(version(page, "1.4.3")).toHaveAttribute("aria-current", "true");
+
+  await compareWith(page, "1.4.2");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["Risks / traps: Required, None allowed → Required"]);
+  await expect(page.locator(".diff .new, .diff .gone")).toHaveCount(0);
+  await expectAccessible(page);
+
+  await notes.fill("ONLY_THE_AUTHOR");
+  await publish.click();
+  await expect(version(page, "1.4.4")).toHaveAttribute("aria-current", "true");
+  await compareWith(page, "1.4.3");
+  await expect(changes(page).getByRole("listitem")).toHaveCount(0);
+  await expect(changes(page).locator(".new")).toHaveText(["+ ONLY_THE_AUTHOR"]);
+  await expect(changes(page).locator(".gone").first()).toBeVisible();
+
+  // An older version is compared the same way, and stays read only.
+  await version(page, "1.4.2").click();
+  await compareWith(page, "1.4.3");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["Risks / traps: Required → Required, None allowed"]);
+  await expect(rule("Risks / traps")).toBeDisabled();
+});
+
+test("#200: comparing tells added and removed headings, and no instructions from unknown ones", async ({ page }) => {
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "New template" })).toBeVisible();
+  const { rule, notes } = await settings(page);
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  await editor(page).click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await page.keyboard.type("**constructor**\na");
+  await rule("constructor").selectOption({ label: "Optional" });
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await compareWith(page, "1.0.0");
+  await expect(changes(page).getByRole("listitem")).toHaveText(["constructor: added, Optional", "First heading: removed, was Required, None allowed"]);
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+
+  // Not known and none are two different things.
+  await notes.fill("x");
+  await notes.fill("");
+  await expect(publish).toBeDisabled();
+  await notes.fill("Say it");
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await notes.fill("");
+  await publish.click();
+  await expect(publish).toBeDisabled();
+  await compareWith(page, "1.1.0");
+  await expect(changes(page)).toContainText("Agent Instructions: not available → none");
+  await compareWith(page, "1.1.1");
+  await expect(changes(page).locator(".gone")).toHaveText(["− Say it"]);
+  await expect(changes(page).locator(".new")).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop comparing" }).click();
+  await expect(changes(page)).toHaveCount(0);
+});
+
+test("#200: comparing equal settings says so", async ({ page }) => {
+  await toEnd(page);
+  await page.keyboard.type(" More words.");
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  await expect(version(page, "1.4.3")).toHaveAttribute("aria-current", "true");
+  await compareWith(page, "1.4.2");
+  await expect(changes(page)).toContainText("Field rules and Agent Instructions are the same.");
+  await expect(changes(page).getByRole("listitem")).toHaveCount(0);
+});

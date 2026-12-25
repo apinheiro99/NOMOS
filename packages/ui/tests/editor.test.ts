@@ -116,3 +116,11 @@ test("field rules follow the sections: a removed one loses its rule, a new one i
   assert.deepEqual(next.artifacts[0].fieldRules, { Goal: rule, Proof: { requirement: "required", instructions: "Write Proof." } });
   assert.equal(applyEdit(withTemplates.present, { type: "update-artifact", id: "t1", patch: { sections: ["Goal"] } }).artifacts[0].fieldRules, undefined);
 });
+
+test("#200: a new section named like an inherited property is born with a rule of its own", () => {
+  const rule = { requirement: "optional" as const, instructions: "Say it." };
+  const start = applyEdit(withTemplates.present, { type: "update-artifact", id: "t1", patch: { sections: ["Goal"], fieldRules: { Goal: rule } } });
+  const next = applyEdit(start, { type: "update-artifact", id: "t1", patch: { sections: ["Goal", "constructor", "toString"] } });
+  const born = (name: string) => ({ requirement: "required", instructions: `Write ${name}.` });
+  assert.deepEqual(next.artifacts[0].fieldRules, { Goal: rule, constructor: born("constructor"), toString: born("toString") });
+});

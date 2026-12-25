@@ -31,7 +31,7 @@ const style = HighlightStyle.define([
   { tag: tags.monospace, fontFamily: "ui-monospace, monospace" }, { tag: tags.link, textDecoration: "underline" },
 ]);
 
-export function LiveMarkdown({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function LiveMarkdown({ value, onChange, readOnly = false }: { value: string; onChange: (value: string) => void; readOnly?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const changed = useRef(onChange);
   useEffect(() => { changed.current = onChange; });
@@ -41,7 +41,8 @@ export function LiveMarkdown({ value, onChange }: { value: string; onChange: (va
       state: EditorState.create({ doc: value, extensions: [
         EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content ?? ""),
         history(), keymap.of([...defaultKeymap, ...historyKeymap]), markdown({ extensions: GFM }), syntaxHighlighting(style), livePreview, EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ "aria-label": "Text", tabindex: "0" }), EditorView.theme({}, { dark: true }),
+        EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
+        EditorView.contentAttributes.of({ "aria-label": "Text", tabindex: "0", ...(readOnly && { "aria-readonly": "true" }) }), EditorView.theme({}, { dark: true }),
         EditorView.updateListener.of((u) => { if (u.docChanged) changed.current(u.state.doc.toString()); }),
       ] }),
     });

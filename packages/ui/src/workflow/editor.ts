@@ -49,7 +49,7 @@ const withArtifacts = (doc: WorkflowDocument, artifacts: ArtifactModel[]) => (ar
 function followSections(next: ArtifactModel, patch: Partial<ArtifactModel>): Partial<ArtifactModel> {
   const rules = next.fieldRules;
   if (!rules || !patch.sections) return patch;
-  return { ...patch, fieldRules: Object.fromEntries(next.sections.map((s) => [s, rules[s] ?? { requirement: "required" as const, instructions: `Write ${s}.` }])) };
+  return { ...patch, fieldRules: Object.fromEntries(next.sections.map((s) => [s, Object.hasOwn(rules, s) ? rules[s] : { requirement: "required" as const, instructions: `Write ${s}.` }])) };
 }
 
 /** Applies one edit. An edit that changes nothing returns the very same document, so it never becomes an undo step. */

@@ -23,6 +23,8 @@ export const ArtifactModel = z.object({
   sections: z.array(Name).min(1, "An artifact needs at least one section").refine(unique, "Two sections have the same name"),
   /** By exact section name; activation asks for one for every section. Versions saved before it have none: every section is then asked for, and None is accepted. */
   fieldRules: z.record(Name, FieldRule).optional(),
+  /** Of the library template: guidance for the author, never written into the artifact. */
+  agentInstructions: z.string().max(50_000).nullable().optional(),
 });
 export type ArtifactModel = z.infer<typeof ArtifactModel>;
 
@@ -41,14 +43,17 @@ export type WrittenArtifact = { id: string; modelId: string; name: string; round
 
 const requirementOf = (model: ArtifactModel, section: string) => model.fieldRules?.[section]?.requirement ?? "required";
 
+/** What was sent for a section. A name such as constructor is sent only as an own key: what every object inherits is not an answer. */
+const sent = (sections: Record<string, string>, name: string) => (Object.hasOwn(sections, name) ? sections[name] : undefined);
+
 /** Null when the text has every section the model asks for, as its rules ask, and no other. */
 export function artifactProblem(model: ArtifactModel, input: ArtifactInput | null): string | null {
   const title = `${model.name} ${model.version}`;
   if (!input) return `This move needs the artifact ${title}, with model, effort and the sections: ${model.sections.map((s) => (requirementOf(model, s) === "optional" ? `${s} (optional)` : s)).join(", ")}.`;
-  const text = (s: string) => input.sections[s]?.trim();
+  const text = (s: string) => sent(input.sections, s)?.trim();
   const problems: [string, string[]][] = [
     ["misses", model.sections.filter((s) => requirementOf(model, s) !== "optional" && !text(s))],
-    ["has a blank optional section, leave it out", model.sections.filter((s) => requirementOf(model, s) === "optional" && input.sections[s] !== undefined && !text(s))],
+    ["has a blank optional section, leave it out", model.sections.filter((s) => requirementOf(model, s) === "optional" && sent(input.sections, s) !== undefined && !text(s))],
     ["has sections that cannot be None", model.sections.filter((s) => model.fieldRules?.[s]?.requirement === "required" && text(s)?.toLowerCase() === "none")],
     ["does not have", Object.keys(input.sections).filter((s) => !model.sections.includes(s))],
   ];
@@ -66,7 +71,7 @@ export function writeArtifact(model: ArtifactModel, input: Pick<ArtifactInput, "
     ...answered.map((w) => `${w.name}: ${w.id}`),
   ];
   return {
-    text: [header.join("\n"), ...model.sections.filter((s) => input.sections[s]?.trim()).map((s) => `**${s}**\n${input.sections[s].trim()}`)].join("\n\n"),
+    text: [header.join("\n"), ...model.sections.flatMap((s) => { const body = sent(input.sections, s)?.trim(); return body ? [`**${s}**\n${body}`] : []; })].join("\n\n"),
     artifact: { id: move.id, modelId: model.id, name: model.name, round, ...(move.authorId && { author: move.authorId }) },
   };
 }

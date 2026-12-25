@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, descriptionContract, ExecutionType, type ArtifactInput } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, descriptionContract, ExecutionType, latestVersions, type ArtifactInput } from "@nomos/shared";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 import { createTaigaConnector } from "../dist/connectors/taiga/connector.js";
 import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
@@ -160,6 +160,23 @@ test("pointing a Transition to another artifact changes what is advertised, acce
   const moved = await send(1, "In Progress", "new", { model: "claude-test", effort: "High", sections: { Goal: "g" } });
   assert.equal(moved.decision, "ALLOW");
   assert.match(String(patches[0].comment), new RegExp(`Schema: Other Plan 2\\.0\\.0\nWorkflow version: ${draft.number}\n`));
+}));
+
+test("#200: a section named like an inherited property is missing until it is sent, and nothing is written", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, patches, send } = await governed(pool);
+  const first = await use.workflows.get(id);
+  const other = { id: "own-keys", name: "Own Keys", version: "1.0.0", startsRound: true, answers: [], sections: ["constructor"], fieldRules: { constructor: { requirement: "required" as const, instructions: "Say it." } } };
+  const transitions = first.document.transitions.map((t) => (t.id === "to-do--in-progress" ? { ...t, guards: t.guards.map((g) => (g.pill === "artifact-required" ? { ...g, params: { artifact: other.id } } : g)) } : t));
+  const draft = await use.workflows.createDraft(id, { ...first.document, artifacts: [...first.document.artifacts, other], transitions }, 1, "test");
+  await use.activations.activate(id, draft.number, draft.revision, "own-keys", "test");
+  const by = (key: string, sections: Record<string, string>) => send(1, "In Progress", key, { model: "claude-test", effort: "High", sections });
+
+  const refused = await by("empty", {});
+  assert.equal(refused.decision, "DENY");
+  assert.match(refused.reason, /misses: constructor/);
+  assert.deepEqual([state.writes, patches.length], [0, 0]);
+  assert.equal((await by("sent", JSON.parse('{"constructor":"present"}'))).decision, "ALLOW");
+  assert.match(String(patches[0].comment), /\*\*constructor\*\*\npresent/);
 }));
 
 test("two moves at once never pass the limit", needsDatabase, () => withDatabase(async (pool) => {
@@ -342,7 +359,7 @@ test("a move that asks for an artifact is refused without it, and with it is one
   const { id, use, state, stateOf, status: statusOf, open, send, patches } = await governed(pool);
   const shown = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions;
   const model = DEFAULT_WORKFLOW.artifacts[0];
-  assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections, fieldRules: model.fieldRules } });
+  assert.deepEqual(shown.find((t) => t.to === "In Progress"), { to: "In Progress", decision: "ALLOW", reason: shown[0].reason, artifact: { name: model.name, version: model.version, sections: model.sections, fieldRules: model.fieldRules, agentInstructions: model.agentInstructions } });
   assert.equal(shown.find((t) => t.to === "Cancelled")?.artifact, undefined);
 
   const none = await send(1, "In Progress", "none");
@@ -845,7 +862,18 @@ test("a Task is hydrated from the card, the live state and the latest Execution 
   assert.deepEqual([context.state, context.owner, context.card.description, context.card.sections.length], ["In Progress", "Product Owner", "**Purpose**\nStable card text", 11]);
   assert.equal(context.executionPacket?.artifact, first.artifact?.id);
   assert.match(context.executionPacket!.text, /Schema: Implementation Blueprint 1\.4\.2/);
-  assert.match(context.executionPacket!.text, /\*\*Execution context\*\*\ntext of Execution context/);
+  // #200: the instructions are for the writer. The pinned entry carries its own; the packet built from the artifact never does.
+  const library = latestVersions((await use.templates.library()).versions);
+  const pinned = (await use.executions.transitions(id, { item: 1, actor: "Claude" })).transitions.flatMap((o) => (o.artifact ? [o.artifact] : []));
+  assert.ok(pinned.length > 0);
+  assert.ok(pinned.every((x) => x.agentInstructions === library.find((v) => v.name === x.name)?.agentInstructions));
+  assert.doesNotMatch(context.executionPacket!.text, /Mandatory GPT preflight checklist/);
+  assert.equal(context.card.agentInstructions, library.find((v) => v.id === "task-description")!.agentInstructions);
+  // A required section answered "None" refuses the move, and nothing is written.
+  const handoff = fill("execution-handoff");
+  const [required] = Object.entries(pinned.find((x) => x.name === "Execution Handoff")!.fieldRules!).find(([, rule]) => rule.requirement === "required")!;
+  assert.equal((await send(1, "Validation", "none", { ...handoff, sections: { ...handoff.sections, [required]: "None" } })).decision, "DENY");
+  assert.equal((await use.executions.context(id, { item: 1 })).state, "In Progress");
   // A move that is not a round start does not replace the packet; a correction does, as a new artifact.
   await move(1, "Validation");
   assert.equal((await use.executions.context(id, { item: 1 })).executionPacket?.artifact, first.artifact?.id);
