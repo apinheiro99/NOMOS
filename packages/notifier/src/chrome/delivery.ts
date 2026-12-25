@@ -1,4 +1,4 @@
-import { createDispatcher } from "../dispatch.ts";
+import { createDispatcher, type Woken } from "../dispatch.ts";
 import type { Inbox } from "../inbox.ts";
 import type { SendResult } from "./inject.ts";
 import { createTabRoutes, sameConversation, type Tab, type TabRoute } from "./routes.ts";
@@ -12,7 +12,7 @@ const TRANSIENT = ["gpt_busy", "composer_not_empty"];
 export type State = {
   enabled?: boolean;
   routes?: (readonly [string, TabRoute])[];
-  lastWake?: [string, number][];
+  woken?: [string, Woken][];
   lastSendAt?: number;
   lastFailAt?: number;
   status?: string;
@@ -35,7 +35,7 @@ export async function poll({ load, save, inbox, tab, run, now = Date.now }: Deli
   const state = await load();
   if (!state.enabled) return;
   const routes = createTabRoutes(state.routes);
-  const lastWake = new Map(state.lastWake);
+  const memory = new Map(state.woken);
   let { lastSendAt = 0, lastFailAt = 0 } = state;
   let status = "ON: nothing to send";
   await createDispatcher<TabRoute>({
@@ -43,7 +43,7 @@ export async function poll({ load, save, inbox, tab, run, now = Date.now }: Deli
     inbox: { pending: async (projectId) => (await inbox.pending(projectId)).slice(0, 1), wake: inbox.wake },
     projects: routes.projects,
     route: (n) => routes.get(n.projectId),
-    lastWake,
+    memory,
     now,
     log: (line) => { status = line; },
     send: async (route, text) => {
@@ -61,6 +61,6 @@ export async function poll({ load, save, inbox, tab, run, now = Date.now }: Deli
       status = "ON: wake-up sent";
     },
   }).tick();
-  // An entry past the re-notify time changes nothing any more.
-  await save({ lastWake: [...lastWake].filter(([, at]) => now() - at < 60 * 60_000), lastSendAt, lastFailAt, status });
+  // An entry older than the longest wait changes nothing any more.
+  await save({ woken: [...memory].filter(([, w]) => now() - w.at < 24 * 60 * 60_000), lastSendAt, lastFailAt, status });
 }

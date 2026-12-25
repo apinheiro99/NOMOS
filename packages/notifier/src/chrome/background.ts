@@ -9,7 +9,7 @@ import { savedFolder, updateFrom } from "./selfupdate.ts";
 // The token stays in the storage that only extension pages can read; nothing of it is ever passed to a page.
 void chrome.storage["local"].setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
-const load = async () => (await chrome.storage["local"].get(["enabled", "routes", "lastWake", "lastSendAt", "lastFailAt"])) as State;
+const load = async () => (await chrome.storage["local"].get(["enabled", "routes", "woken", "lastSendAt", "lastFailAt"])) as State;
 const save = (changes: State) => chrome.storage["local"].set(changes);
 const mark = async (tabId: number, on: boolean) => { await chrome.scripting.executeScript({ target: { tabId }, func: pageMark, args: [on] }).catch(() => {}); };
 

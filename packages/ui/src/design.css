@@ -282,3 +282,8 @@ h1 .of { margin-left: var(--s-3); padding-left: var(--s-3); border-left: 1px sol
 /* The one "saving" sign: it keeps its place in the header and only fades. */
 .saving { opacity: 0; transition: opacity 0.25s; padding: 2px 12px; border-radius: 999px; background: var(--c-accent-2); color: var(--c-bg); font-size: var(--text-s); font-weight: 700; white-space: nowrap; }
 .saving[data-on="true"] { opacity: 1; }
+
+.wake-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: var(--s-4); align-items: start; }
+.wake-row .wait { display: grid; gap: var(--s-1); }
+.wake-row .wait p { margin: 0; }
+@media (max-width: 640px) { .wake-row { grid-template-columns: minmax(0, 1fr); } }
