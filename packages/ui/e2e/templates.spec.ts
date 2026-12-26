@@ -520,12 +520,14 @@ test("#200: comparing tells added and removed headings, and no instructions from
   await notes.fill("x");
   await notes.fill("");
   await expect(publish).toBeDisabled();
+  // The button is also disabled while it saves: the new version on screen is what says the save is over.
+  const saved = (number: string) => expect(version(page, number)).toHaveAttribute("aria-current", "true");
   await notes.fill("Say it");
   await publish.click();
-  await expect(publish).toBeDisabled();
+  await saved("1.1.1");
   await notes.fill("");
   await publish.click();
-  await expect(publish).toBeDisabled();
+  await saved("1.1.2");
   await compareWith(page, "1.1.0");
   await expect(changes(page)).toContainText("Agent Instructions: not available → none");
   await compareWith(page, "1.1.1");
