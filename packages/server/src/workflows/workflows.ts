@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, DraftTemplate, attachTemplate, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type AttachedTemplate, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, DraftTemplate, attachTemplate, compareReleases, diffWorkflows, hasErrors, planActivation, released, validateWorkflow, withStoryFlow, type AttachedTemplate, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
-import { inTransaction } from "../db/project-lock.js";
+import { ProjectLockBusyError, inTransaction, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
 import { content, dehydrate, fromLibrary, hydrate, libraryRows, type LibraryRow } from "../templates/references.js";
 import { keep } from "../templates/retention.js";
@@ -42,8 +42,15 @@ export const workflowInvalid = (document: WorkflowDocument, context: ValidationC
   return new Problem(422, "workflow-invalid", "The workflow has errors", problems.filter((p) => p.severity === "error").map((p) => p.message).join(" "));
 };
 
+/** The refusal to put in force what would need a write in the Connector, so it is never half applied. */
+export const connectorUnwritable = (writes: readonly string[]) => writes.length === 0 ? null
+  : new Problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${writes.join("; ")}.`);
+
+/** What a version is checked against before it is in force: read from the Connector now. */
+export type Live = { context: ValidationContext; statuses: ConnectorStatus[]; storyStatuses: ConnectorStatus[] };
+
 /** The use cases of workflow versions, shared by the API and MCP. A draft may be incomplete: only its shape is checked here, its rules on activation. */
-export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) => Promise<ValidationContext>) {
+export function createWorkflows(pool: pg.Pool, liveOf: (projectId: string) => Promise<Live>) {
   /** Runs alone in the project: a draft, an activation and a deletion never happen at once. */
   async function locked<T>(projectId: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     return inTransaction(pool, async (client) => {
@@ -58,7 +65,7 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
     async publish(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
       const release = parseInput(Release, input, "release");
       // Read before the lock: it asks the Connector.
-      const context = await contextOf(projectId);
+      const { context } = await liveOf(projectId);
       return locked(projectId, async (client) => {
         const all = await this.versions(projectId, client);
         const version = all.find((v) => v.number === number);
@@ -223,6 +230,37 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
       const current = await this.get(projectId, number);
       if (current.status !== "draft") throw versionImmutable();
       throw revisionConflict(current.revision);
+    },
+
+    /** The version in force changes in place: same number, under the checks of an activation and the lock of the moves, so no move sees half of it.
+     *  Apart from saveDraft on purpose: an autosave of a draft that someone just put in force must be refused, never applied. */
+    async saveInForce(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {
+      const document = parseInput(WorkflowDocument, input, "workflow");
+      const { context, statuses, storyStatuses } = await liveOf(projectId);
+      try {
+        return await withProjectLock(pool, projectId, (client) => withTransaction(client, async () => {
+          await client.query("SELECT 1 FROM projects WHERE id = $1 FOR UPDATE", [projectId]);
+          const library = await libraryRows(client);
+          const { rows } = await client.query(`SELECT ${COLUMNS} FROM workflow_versions WHERE project_id = $1 AND number = $2`, [projectId, number]);
+          if (rows.length === 0) throw versionNotFound(number);
+          const before = toVersion(rows[0], library);
+          if (before.status !== "active") throw new Problem(409, "version-not-in-force", "This version is not in force", "Only the version in force is changed in place. Read the versions again.");
+          if (before.revision !== revision) throw revisionConflict(before.revision);
+          const invalid = workflowInvalid(document, context) ?? connectorUnwritable(planActivation({ ...before, document }, before, statuses, storyStatuses).connectorWrites);
+          if (invalid) throw invalid;
+          const after = await client.query(`UPDATE workflow_versions SET document = $3, author = $4, revision = revision + 1, updated_at = now() WHERE project_id = $1 AND number = $2 RETURNING ${COLUMNS}`,
+            [projectId, number, JSON.stringify(dehydrate(document, library)), author]);
+          const changes = diffWorkflows(before.document, document);
+          await recordEvent(client, projectId, {
+            actor: author, type: "configuration", summary: `Workflow ${before.release} edited in force: ${changes.map((c) => c.subject).join(", ") || "layout"}`, workflowVersion: number,
+            steps: changes.length === 0 ? [{ name: "Layout", outcome: "done", detail: "Only positions on the canvas." }] : changes.map((c) => ({ name: c.subject, outcome: "done" as const, detail: `${c.kind}: ${c.detail}` })),
+          });
+          return toVersion(after.rows[0], library);
+        }));
+      } catch (error) {
+        if (error instanceof ProjectLockBusyError) throw new Problem(409, "busy", "A move is running", "NOMOS changes the workflow in force between moves. Repeat the same request in a moment.");
+        throw error;
+      }
     },
   };
 }

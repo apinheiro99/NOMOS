@@ -51,7 +51,7 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     await rejectsWith(412, () => api.actors.save(id, directory));
   });
 
-  test(`${name}: activation runs once, freezes the version and refuses an invalid workflow`, options, async () => {
+  test(`${name}: activation runs once, changes of the version in force are checked, and it refuses an invalid workflow`, options, async () => {
     const api = await create();
     const { id } = await project(api, "import");
     const [draft] = await api.workflows.versions(id);
@@ -59,7 +59,19 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     const active = await api.activations.activate(id, plan, "activate-1");
     assert.equal(active.status, "active");
     assert.deepEqual(await api.activations.activate(id, plan, "activate-1"), active);
-    await rejectsWith(409, () => api.workflows.saveDraft(id, active.number, emptyWorkflow(), active.revision));
+    // The version in force changes in place, under the same checks as an activation.
+    // A plain draft save never reaches it.
+    await rejectsWith(409, () => api.workflows.saveDraft(id, active.number, active.document, active.revision));
+    await rejectsWith(422, () => api.workflows.saveInForce(id, active.number, emptyWorkflow(), active.revision));
+    const [first, ...rest] = active.document.states;
+    await rejectsWith(422, () => api.workflows.saveInForce(id, active.number, { ...active.document, states: [{ ...first, name: "Elsewhere" }, ...rest] }, active.revision));
+    const changed = await api.workflows.saveInForce(id, active.number, { ...active.document, settings: { ...active.document.settings, maxActiveTasks: 3 } }, active.revision);
+    assert.deepEqual([changed.number, changed.status, changed.release, changed.revision], [active.number, "active", active.release, active.revision + 1]);
+    await rejectsWith(412, () => api.workflows.saveInForce(id, active.number, active.document, active.revision));
+    const draft2 = await api.workflows.createDraft(id, active.document, active.number);
+    await rejectsWith(409, () => api.workflows.saveInForce(id, draft2.number, active.document, draft2.revision));
+    const [event] = (await api.audit.list(id, { type: "configuration" })).items;
+    assert.equal(event.summary, `Workflow ${active.release} edited in force: Settings`);
     const next = await api.workflows.createDraft(id, emptyWorkflow(), active.number);
     await rejectsWith(422, async () => api.activations.activate(id, await api.activations.plan(id, next.number), "activate-2"));
     assert.equal((await api.projects.list()).find((p) => p.id === id)?.activeVersion, active.number);

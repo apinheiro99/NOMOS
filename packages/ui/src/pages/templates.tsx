@@ -170,7 +170,7 @@ function Library({ library }: { library: TemplateLibrary }) {
               <p className="muted small">{written === null ? "Agent Instructions are not available for this version." : "Agent Instructions guide the agent that writes. They are never part of the card or the artifact."}</p>
             </div>
           </details>
-          <details className="box text-box" open>
+          <details className="box text-box">
             <summary>Template Text</summary>
             {older && (
               <section className="setting-changes" aria-label="Changes in settings" tabIndex={0}>
