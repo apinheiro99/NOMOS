@@ -292,6 +292,34 @@ test("an administrator agent changes a workflow and the actors and moves a Task,
   });
 });
 
+// The screen reads and writes templates over this API, an agent over MCP: the same template must come out of both.
+test("a template written over MCP is what the screen reads, and only an administrator agent writes one", async () => {
+  const { revision, template } = await api<{ revision: number; template: { actors: Actor[] } }>("GET", "/template");
+  const admin = template.actors.find((a) => a.id === "claude")!;
+  if (!admin.permissions.includes("administrator")) await api("PUT", "/template", { ...template, actors: template.actors.map((a) => (a === admin ? { ...a, permissions: [...a.permissions, "administrator"] } : a)) }, revision);
+  const { Claude: claude, GPT: gpt } = await agents();
+  type Read = { id: string; version: string; text: string; agentInstructions: string; fieldRules: Record<string, { requirement: string }> };
+  const screen = async (id: string) => (await api<{ versions: Read[] }>("GET", "/templates")).versions.filter((v) => v.id === id);
+  const first = await ok<Read>(claude, "nomos_create_template", { type: "artifact", name: `E2E ${number} parity` });
+  try {
+    const changes = { id: first.id, base_version: first.version, text: "**Goal**\nSay it.", agent_instructions: "E2E author only.", requirements: { Goal: "optional" } };
+    await refused(gpt, "nomos_revise_template", changes, "permission-denied");
+    assert.equal((await screen(first.id)).length, 1);
+    const written = await ok<Read>(claude, "nomos_revise_template", changes);
+    assert.deepEqual([written.version, written.agentInstructions, written.fieldRules.Goal.requirement], ["1.1.0", "E2E author only.", "optional"]);
+    await refused(claude, "nomos_revise_template", changes, "template-version-moved");
+    const read = (await screen(first.id)).find((v) => v.version === written.version)!;
+    assert.deepEqual([read.text, read.agentInstructions, read.fieldRules], [written.text, written.agentInstructions, written.fieldRules]);
+    const next = await api<Read>("POST", `/templates/${first.id}/versions`, { baseVersion: written.version, agentInstructions: "From the screen." });
+    const back = await ok<Read>(claude, "nomos_get_template", { id: first.id });
+    assert.deepEqual([back.version, back.agentInstructions, back.fieldRules], [next.version, "From the screen.", written.fieldRules]);
+    assert.deepEqual(await ok<Read>(claude, "nomos_get_template", { id: first.id, version: first.version }), first);
+  } finally {
+    await ok(claude, "nomos_delete_template", { id: first.id });
+    assert.equal((await screen(first.id)).length, 0);
+  }
+});
+
 type Scenario = {
   cards: Record<string, { owned: boolean }>;
   steps: { card: string; actor: string; to: string; expect: "ALLOW" | "DENY"; artifact?: boolean; recipient?: string; assigned?: string; why?: string }[];
