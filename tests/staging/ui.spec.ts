@@ -23,6 +23,8 @@ test.describe("with a real Taiga", () => {
   test.describe.configure({ retries: 0 });
 
   test("Taiga is connected from Connectors, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
+    // Two projects, one of them created in Taiga: alone it takes most of the default 30 seconds.
+    test.setTimeout(120_000);
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
     await page.goto("/#/connectors");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
@@ -61,7 +63,10 @@ test.describe("with a real Taiga", () => {
     await page.goto("/#/connectors");
     await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
+    // The project of this run, chosen by name: the one selected by default is the oldest, whose first page is no longer about activation.
+    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: name });
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
     await expect(page.getByText(/activated/i).first()).toBeVisible();
 
     // NOMOS creates this one in Taiga. Activation reads the real statuses there, so it only passes if they were all created.
