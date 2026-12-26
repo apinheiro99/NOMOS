@@ -170,6 +170,12 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         library.versions.push(made);
         return made;
       }),
+      preview: (id, changes) => answer(() => {
+        const latest = latestVersions(library.versions.filter((v) => v.id === id))[0];
+        if (!latest) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const { level, draft } = planVersion(latest, TemplateChanges.parse(changes));
+        return { version: draft.version, level };
+      }),
       revise: (id, changes) => answer(() => {
         const latest = latestVersions(library.versions.filter((v) => v.id === id))[0];
         if (!latest) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");

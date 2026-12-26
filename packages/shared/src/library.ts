@@ -78,7 +78,7 @@ export const TemplateChanges = z.object({
   agentInstructions: AgentInstructions.optional(),
   /** By heading. */
   requirements: z.record(z.string(), FieldRule.shape.requirement).optional(),
-  /** Left out: minor when headings or rules changed, else patch. */
+  /** Left out: minor when headings changed, else patch. */
   level: z.enum(["patch", "minor", "major"]).optional(),
   /** A number a person typed, in place of the calculated one. */
   version: z.string().optional(),
@@ -99,12 +99,13 @@ export function planVersion(latest: TemplateVersion, changes: TemplateChanges) {
   const fieldRules = sectionRules(text, latest.fieldRules);
   for (const [name, rule] of Object.entries(fieldRules)) rule.requirement = mustBeRequired(latest.type, name) ? "required" : (changes.requirements?.[name] ?? rule.requirement);
   const agentInstructions = changes.agentInstructions !== undefined ? changes.agentInstructions : latest.agentInstructions;
-  const shape = (rules: Record<string, FieldRule>, of: string) => JSON.stringify(headings(of).map((n) => [n, rules[n]?.requirement ?? "required_allow_none"]));
-  const reshaped = shape(fieldRules, text) !== shape(latest.fieldRules, latest.text);
-  const changed = reshaped || text !== latest.text || agentInstructions !== latest.agentInstructions;
-  const version = changes.version ?? bump(latest.version, changes.level ?? (reshaped ? "minor" : "patch"));
+  const reshaped = headings(text).join() !== headings(latest.text).join();
+  const ruled = headings(text).some((n) => fieldRules[n]?.requirement !== latest.fieldRules[n]?.requirement);
+  const changed = reshaped || ruled || text !== latest.text || agentInstructions !== latest.agentInstructions;
+  const level = changes.level ?? (reshaped ? "minor" : "patch");
+  const version = changes.version ?? bump(latest.version, level);
   const unknown = Object.keys(changes.requirements ?? {}).filter((n) => !Object.hasOwn(fieldRules, n));
-  return { changed, unknown, draft: { id: latest.id, type: latest.type, name: latest.name, version, text, fieldRules, agentInstructions } };
+  return { changed, level, unknown, draft: { id: latest.id, type: latest.type, name: latest.name, version, text, fieldRules, agentInstructions } };
 }
 
 /** The card description template of each type of item. Null: none. */

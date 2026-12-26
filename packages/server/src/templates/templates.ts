@@ -136,8 +136,8 @@ export function createTemplates(pool: pg.Pool) {
       return version(id);
     },
     async preview(id: string, input: unknown) {
-      const { changed, draft } = await plan(id, input);
-      return { changed, ...draft };
+      const { changed, level, draft } = await plan(id, input);
+      return { changed, level, ...draft };
     },
     /** Publishes the changes as one new version. Of two edits of the same version, the second finds its number taken or its base moved. */
     async revise(id: string, input: unknown): Promise<TemplateVersion> {

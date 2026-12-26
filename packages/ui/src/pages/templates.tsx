@@ -1,6 +1,6 @@
 import { UsersPopover } from "../components/users-popover.tsx";
-import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateChanges, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { keys, useApi, useLibrary } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
@@ -9,7 +9,7 @@ import { Icon } from "../components/icons.tsx";
 import { SidePane } from "../components/side-pane.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui.tsx";
-import { PublishBar, VersionStrip } from "../components/versioning.tsx";
+import { PublishBar, VersionStrip, type Level } from "../components/versioning.tsx";
 import { useEscape } from "../components/use-escape.ts";
 import { lineDiff } from "../line-diff.ts";
 import { useLeaveGuard } from "../router.ts";
@@ -35,12 +35,13 @@ function Library({ library }: { library: TemplateLibrary }) {
   const toast = useToast();
   const change = useMutation({
     mutationFn: (write: () => Promise<TemplateLibrary>) => write(),
-    // A deletion can change workflows too.
-    onSuccess: (saved) => { queries.setQueryData(keys.library, saved); return queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.library[0] }); },
+    // A deletion can change workflows too. A preview is never asked again: its key changes with the version it was made from.
+    onSuccess: (saved) => { queries.setQueryData(keys.library, saved); return queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.library[0] && q.queryKey[0] !== "template-preview" }); },
     onError: (error) => toast(messageOf(error)),
   });
   const [open, setOpen] = useState({ id: "implementation-blueprint", version: "" });
   const [reset, setReset] = useState(0);
+  const [level, setLevel] = useState<Level | null>(null);
   const [compare, setCompare] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   /** The requirements chosen and not published yet, by heading. */
@@ -55,7 +56,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   const older = versions.find((v) => v.version === compare);
   useEscape(() => setCompare(""));
   const text = draft ?? current?.text ?? "";
-  const forget = () => { setDraft(null); setChosenRules({}); setNotes(null); };
+  const forget = () => { setDraft(null); setChosenRules({}); setNotes(null); setLevel(null); };
   const show = (id: string, version: string) => { setOpen({ id, version }); forget(); setTyped(null); setCompare(""); };
   const discard = () => { forget(); setReset(reset + 1); };
   // Only the newest version is written on: a new one is published from it.
@@ -136,6 +137,9 @@ function Library({ library }: { library: TemplateLibrary }) {
       </section>
     </SidePane>
   );
+  const changes: TemplateChanges = { baseVersion: current?.version ?? "", text, agentInstructions: written, requirements: Object.fromEntries(sections.map((n) => [n, requirement(n)])), ...(level && { level }) };
+  // The number is NOMOS's to calculate: the same answer an agent gets over MCP.
+  const proposal = useQuery({ queryKey: ["template-preview", id, changes], queryFn: () => api.library.preview(id!, changes), enabled: current !== undefined && !readOnly, placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false });
   if (!current) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;
   // Deleting the only version deletes the template.
   const whole = deleting === "template" || versions.length === 1;
@@ -143,7 +147,6 @@ function Library({ library }: { library: TemplateLibrary }) {
   const choices = library.versions.filter((t) => t.type === current.type && (whole ? t.id !== current.id : t.id === current.id && t.version !== current.version))
     .sort((a, b) => a.name.localeCompare(b.name) || compareReleases(b.version, a.version));
   const chosen = choices.find((t) => `${t.id}@${t.version}` === replacement);
-  const suggested = draft && headings(draft).join() !== headings(current.text).join() ? "minor" : "patch";
   return (
     <>
       <div className="library">
@@ -207,8 +210,9 @@ function Library({ library }: { library: TemplateLibrary }) {
           </details>
           {readOnly
             ? <p className="muted small">Read only. Open version {versions[0].version} to change this template.</p>
-            : <PublishBar latest={versions[0].version} suggested={suggested} disabled={!dirty || change.isPending} onPublish={(version) => open_(() => api.library.revise(current.id, { baseVersion: current.version, version, text, agentInstructions: written, requirements: Object.fromEntries(sections.map((n) => [n, requirement(n)])) }))}>
+            : <PublishBar latest={versions[0].version} suggested={proposal.data?.level ?? "patch"} proposed={proposal.data?.version ?? ""} level={level} onLevel={setLevel} disabled={!dirty || change.isPending || proposal.isPlaceholderData} onPublish={(_, choice) => open_(() => api.library.revise(current.id, { ...changes, ...choice }))}>
                 {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}
+                {proposal.error && <span className="error">{messageOf(proposal.error)}</span>}
                 {dirty && <Button weight="tertiary" onClick={discard}>Discard changes</Button>}
               </PublishBar>}
         </section>

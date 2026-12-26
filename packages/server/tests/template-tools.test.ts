@@ -42,6 +42,10 @@ test("an agent creates, edits, reads back and duplicates a template without choo
   assert.deepEqual([reworded.version, reworded.agentInstructions, reworded.fieldRules.Goal.requirement, reworded.fieldRules.Goal.instructions], ["1.1.1", "Be brief.", "required", "Name the goal."]);
   assert.equal((await claude("nomos_revise_template", { id: created.id, base_version: "1.1.1" })).body.code, "template-unchanged");
 
+  // The screen's policy: only a change of headings is minor; a requirement alone is a patch.
+  const ruled = (await claude("nomos_preview_template", { id: created.id, base_version: "1.1.1", requirements: { Proof: "required" } })).body;
+  assert.deepEqual([ruled.changed, ruled.version, ruled.level], [true, "1.1.2", "patch"]);
+
   const historical = (await claude("nomos_get_template", { id: created.id, version: "1.1.0" })).body;
   assert.deepEqual(historical, revised);
   assert.deepEqual((await claude("nomos_get_template", { id: created.id })).body, reworded);

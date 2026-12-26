@@ -305,6 +305,8 @@ test("a template written over MCP is what the screen reads, and only an administ
     const changes = { id: first.id, base_version: first.version, text: "**Goal**\nSay it.", agent_instructions: "E2E author only.", requirements: { Goal: "optional" } };
     await refused(gpt, "nomos_revise_template", changes, "permission-denied");
     assert.equal((await screen(first.id)).length, 1);
+    const shown = await api<Read>("POST", `/templates/${first.id}/preview`, { baseVersion: first.version, text: changes.text, agentInstructions: changes.agent_instructions, requirements: changes.requirements });
+    assert.deepEqual(shown, await ok<Read>(claude, "nomos_preview_template", changes));
     const written = await ok<Read>(claude, "nomos_revise_template", changes);
     assert.deepEqual([written.version, written.agentInstructions, written.fieldRules.Goal.requirement], ["1.1.0", "E2E author only.", "optional"]);
     await refused(claude, "nomos_revise_template", changes, "template-version-moved");

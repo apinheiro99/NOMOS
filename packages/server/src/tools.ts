@@ -132,7 +132,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     id: z.string(), base_version: z.string().describe("The newest version, as you read it"), text: z.string().optional().describe("Template Text: each section is a **heading** on its own line with its instructions under it"),
     agent_instructions: TemplateChanges.shape.agentInstructions.describe("Guidance for the agent that writes. Left out: unchanged"),
     requirements: TemplateChanges.shape.requirements.describe("Requirement by heading. Left out: unchanged"),
-    level: TemplateChanges.shape.level.describe("Kind of change. Left out: minor when headings or rules changed, else patch"),
+    level: TemplateChanges.shape.level.describe("Kind of change. Left out: minor when headings changed, else patch"),
   };
   type Changes = z.output<z.ZodObject<typeof changes>>;
   const change = ({ base_version, text, agent_instructions, requirements, level }: Changes) => ({ baseVersion: base_version, text, agentInstructions: agent_instructions, requirements, level });

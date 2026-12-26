@@ -48,6 +48,8 @@ export interface NomosApi {
     /** A new template or a copy: NOMOS gives the id, the number and a free name. */
     create(input: NewTemplate): Promise<TemplateVersion>;
     /** One new version of the changes. Rejects with 409 when a newer version exists or the number is not above the latest. */
+    /** What the changes would publish, calculated by NOMOS. Writes nothing. */
+    preview(id: string, changes: TemplateChanges): Promise<{ version: string; level: NonNullable<TemplateChanges["level"]> }>;
     revise(id: string, changes: TemplateChanges): Promise<TemplateVersion>;
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
     setCards(cards: CardTemplates): Promise<TemplateLibrary>;
