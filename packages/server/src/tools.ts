@@ -133,11 +133,12 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     agent_instructions: TemplateChanges.shape.agentInstructions.describe("Guidance for the agent that writes. Left out: unchanged"),
     requirements: TemplateChanges.shape.requirements.describe("Requirement by heading. Left out: unchanged"),
     level: TemplateChanges.shape.level.describe("Kind of change. Left out: minor when headings changed, else patch"),
+    version: TemplateChanges.shape.version.describe("A number chosen by hand, above the newest, in place of the calculated one. Left out: NOMOS calculates it from level"),
   };
   type Changes = z.output<z.ZodObject<typeof changes>>;
-  const change = ({ base_version, text, agent_instructions, requirements, level }: Changes) => ({ baseVersion: base_version, text, agentInstructions: agent_instructions, requirements, level });
+  const change = ({ base_version, text, agent_instructions, requirements, level, version }: Changes) => ({ baseVersion: base_version, text, agentInstructions: agent_instructions, requirements, level, version });
   server.tool("nomos_preview_template", "What nomos_revise_template would publish: validates, reconciles the field rules with the headings, says whether anything changed and the version number. It writes nothing.", changes, (a) => answer(() => templates.preview(a.id, change(a))));
-  setting("nomos_revise_template", "Publish the changes to the newest version of a template as one new version. NOMOS calculates its number. It fails if a newer version exists or nothing changed.", changes, (a) => templates.revise(a.id as string, change(a as Changes)));
+  setting("nomos_revise_template", "Publish the changes to the newest version of a template as one new version. NOMOS calculates its number unless one is given. It fails if a newer version exists or nothing changed.", changes, (a) => templates.revise(a.id as string, change(a as Changes)));
   setting("nomos_create_template", "Create a template at version 1.0.0, or duplicate one with from. NOMOS gives it its id and a free name.", NewTemplate.shape, ({ type, name, from }) => templates.create({ type, name, from }));
   setting("nomos_rename_template", "Rename a template, on every version. from: the name you read.", { id: z.string(), name: z.string(), from: z.string() }, ({ id, name, from }) => templates.rename(id as string, { name, from }));
   setting("nomos_set_template_starts_round", "Say whether writing this template starts a new round.", { id: z.string(), starts_round: z.boolean() }, (a) => templates.setStartsRound(a.id as string, { startsRound: a.starts_round }));

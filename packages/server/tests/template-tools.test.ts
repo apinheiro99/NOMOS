@@ -46,6 +46,15 @@ test("an agent creates, edits, reads back and duplicates a template without choo
   const ruled = (await claude("nomos_preview_template", { id: created.id, base_version: "1.1.1", requirements: { Proof: "required" } })).body;
   assert.deepEqual([ruled.changed, ruled.version, ruled.level], [true, "1.1.2", "patch"]);
 
+  // A number typed by hand, as on the screen: previewed and published as given, refused when not above the newest.
+  const typed = { id: created.id, base_version: "1.1.1", requirements: { Proof: "required" } };
+  for (const [version, code] of [["1.0.5", "template-version-taken"], ["1.1.1", "template-version-taken"], ["two", "invalid-template"]]) {
+    for (const tool of ["nomos_preview_template", "nomos_revise_template"]) assert.equal((await claude(tool, { ...typed, version })).body.code, code, `${tool} ${version}`);
+  }
+  assert.equal((await use.templates.library()).versions.filter((v) => v.id === created.id).length, 3, "a refused number publishes nothing");
+  assert.equal((await claude("nomos_preview_template", { ...typed, version: "2.5.0" })).body.version, "2.5.0");
+  assert.equal((await claude("nomos_preview_template", typed)).body.version, "1.1.2", "without one NOMOS still calculates it");
+
   const historical = (await claude("nomos_get_template", { id: created.id, version: "1.1.0" })).body;
   assert.deepEqual(historical, revised);
   assert.deepEqual((await claude("nomos_get_template", { id: created.id })).body, reworded);

@@ -307,6 +307,11 @@ test("a template written over MCP is what the screen reads, and only an administ
     assert.equal((await screen(first.id)).length, 1);
     const shown = await api<Read>("POST", `/templates/${first.id}/preview`, { baseVersion: first.version, text: changes.text, agentInstructions: changes.agent_instructions, requirements: changes.requirements });
     assert.deepEqual(shown, await ok<Read>(claude, "nomos_preview_template", changes));
+    // A number chosen by hand is the same on both sides, and not above the newest is refused.
+    const typed = await api<Read>("POST", `/templates/${first.id}/preview`, { baseVersion: first.version, text: changes.text, agentInstructions: changes.agent_instructions, requirements: changes.requirements, version: "3.0.0" });
+    assert.equal(typed.version, "3.0.0");
+    assert.deepEqual(typed, await ok<Read>(claude, "nomos_preview_template", { ...changes, version: "3.0.0" }));
+    await refused(claude, "nomos_revise_template", { ...changes, version: first.version }, "template-version-taken");
     const written = await ok<Read>(claude, "nomos_revise_template", changes);
     assert.deepEqual([written.version, written.agentInstructions, written.fieldRules.Goal.requirement], ["1.1.0", "E2E author only.", "optional"]);
     await refused(claude, "nomos_revise_template", changes, "template-version-moved");
@@ -316,6 +321,8 @@ test("a template written over MCP is what the screen reads, and only an administ
     const back = await ok<Read>(claude, "nomos_get_template", { id: first.id });
     assert.deepEqual([back.version, back.agentInstructions, back.fieldRules], [next.version, "From the screen.", written.fieldRules]);
     assert.deepEqual(await ok<Read>(claude, "nomos_get_template", { id: first.id, version: first.version }), first);
+    const chosen = await ok<Read>(claude, "nomos_revise_template", { id: first.id, base_version: next.version, agent_instructions: "Numbered by hand.", version: "3.0.0" });
+    assert.deepEqual([chosen.version, (await screen(first.id)).find((v) => v.version === "3.0.0")?.agentInstructions], ["3.0.0", "Numbered by hand."]);
   } finally {
     await ok(claude, "nomos_delete_template", { id: first.id });
     assert.equal((await screen(first.id)).length, 0);

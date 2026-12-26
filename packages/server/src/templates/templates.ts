@@ -82,12 +82,16 @@ export function createTemplates(pool: pg.Pool) {
   const unknown = () => new Problem(404, "template-not-found", "Template not found", "There is no template with this id.");
 
   /** Writes one version, under the lock. */
+  function assertAbove(next: string, latest: string) {
+    if (compareReleases(next, latest) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest}.`);
+  }
+
   async function insert(client: pg.PoolClient, draft: TemplateDraft) {
     const rows = (await client.query('SELECT id, type, name, version, field_rules AS "fieldRules", agent_instructions AS "agentInstructions" FROM template_versions')).rows;
     const own = rows.filter((r) => r.id === draft.id);
     const latest = latestVersions(own)[0];
     if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
-    if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+    if (latest) assertAbove(draft.version, latest.version);
     if (!latest && latestVersions(rows).some((r) => r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
     // The name belongs to the template and only a rename changes it: a screen that still shows the old one cannot split the versions.
     await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, ...resolveDraft(draft, latest) });
@@ -109,6 +113,7 @@ export function createTemplates(pool: pg.Pool) {
     const planned = planVersion(latest, changes);
     if (planned.unknown.length > 0) throw new Problem(422, "invalid-template", "The template is not valid", `The text has no heading ${planned.unknown.join(", ")}.`);
     parseInput(TemplateDraft, planned.draft, "template");
+    assertAbove(planned.draft.version, latest.version);
     return planned;
   }
 
