@@ -1,4 +1,4 @@
-import { STATE_COLOR, ArtifactModels, isAssign, type ArtifactModel, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
+import { STATE_COLOR, ArtifactModels, attachTemplate, isAssign, type ArtifactModel, type AttachedTemplate, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
@@ -15,6 +15,7 @@ export type Edit =
   | { type: "remove-pill"; transitionId: string; id: string }
   | { type: "update-settings"; patch: Partial<WorkflowSettings> }
   | { type: "add-artifact"; id: string }
+  | { type: "attach-template"; template: AttachedTemplate; id: string }
   | { type: "update-artifact"; id: string; patch: Partial<Omit<ArtifactModel, "id">> };
 
 const LIST = { guard: "guards", effect: "effects" } as const;
@@ -95,6 +96,8 @@ export function applyEdit(doc: WorkflowDocument, edit: Edit): WorkflowDocument {
       while (taken.has(`artifact ${n}`)) n += 1;
       return doc.artifacts.some((a) => a.id === edit.id) ? doc : withArtifacts(doc, [...doc.artifacts, { id: edit.id, name: `Artifact ${n}`, version: "1.0.0", startsRound: false, answers: [], sections: ["Summary"] }]);
     }
+    case "attach-template":
+      return withArtifacts(doc, attachTemplate(doc, edit.template, edit.id).document.artifacts);
     case "update-artifact":
       return withArtifacts(doc, patchItems<ArtifactModel>(doc.artifacts, (a) => a.id === edit.id, (a) => followSections({ ...a, ...edit.patch }, edit.patch)));
     case "update-settings": {

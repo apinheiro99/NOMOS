@@ -2,7 +2,7 @@ import { z } from "zod";
 import { TEMPLATE_CATALOG } from "./catalog.ts";
 import { FieldRule } from "./artifacts.ts";
 import { EXECUTION_TYPE, templateSections } from "./description.ts";
-import { VERSION_PATTERN } from "./version.ts";
+import { VERSION_PATTERN, bump } from "./version.ts";
 
 // The template library: the texts agents fill in. A published version is never changed; a new text is a new version.
 // The database is where it lives; a migration fills it with the shipped ones.
@@ -59,6 +59,52 @@ export function resolveDraft(draft: TemplateDraft, latest?: Pick<TemplateVersion
   const fieldRules = draft.fieldRules ?? sectionRules(draft.text, latest?.fieldRules);
   if (!draft.fieldRules) for (const [name, rule] of Object.entries(fieldRules)) if (mustBeRequired(draft.type, name)) rule.requirement = "required";
   return { fieldRules, agentInstructions: draft.agentInstructions !== undefined ? draft.agentInstructions : (latest?.agentInstructions ?? null) };
+}
+
+/** A new template, empty or a copy of a version. NOMOS gives it its id, its number and a name that is free. */
+export const NewTemplate = z.object({
+  type: TemplateType,
+  name: z.string().trim().min(1).max(60).optional(),
+  from: z.object({ id: z.string(), version: z.string() }).optional(),
+});
+export type NewTemplate = z.infer<typeof NewTemplate>;
+export const NEW_TEMPLATE_TEXT = "**First heading**\nWhat to write here.";
+
+/** What changes in the newest version of a template. What is left out stays. */
+export const TemplateChanges = z.object({
+  /** The version that was read: an edit of an older one is refused, never merged in silence. */
+  baseVersion: z.string(),
+  text: z.string().max(50_000).optional(),
+  agentInstructions: AgentInstructions.optional(),
+  /** By heading. */
+  requirements: z.record(z.string(), FieldRule.shape.requirement).optional(),
+  /** Left out: minor when headings or rules changed, else patch. */
+  level: z.enum(["patch", "minor", "major"]).optional(),
+  /** A number a person typed, in place of the calculated one. */
+  version: z.string().optional(),
+});
+export type TemplateChanges = z.infer<typeof TemplateChanges>;
+
+/** The name itself, or the first numbered one no template has. */
+export function freeName(wanted: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let name = wanted;
+  for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${wanted} ${n}`;
+  return name;
+}
+
+/** The version that changes would publish over the newest one, and whether anything changes at all. */
+export function planVersion(latest: TemplateVersion, changes: TemplateChanges) {
+  const text = changes.text ?? latest.text;
+  const fieldRules = sectionRules(text, latest.fieldRules);
+  for (const [name, rule] of Object.entries(fieldRules)) rule.requirement = mustBeRequired(latest.type, name) ? "required" : (changes.requirements?.[name] ?? rule.requirement);
+  const agentInstructions = changes.agentInstructions !== undefined ? changes.agentInstructions : latest.agentInstructions;
+  const shape = (rules: Record<string, FieldRule>, of: string) => JSON.stringify(headings(of).map((n) => [n, rules[n]?.requirement ?? "required_allow_none"]));
+  const reshaped = shape(fieldRules, text) !== shape(latest.fieldRules, latest.text);
+  const changed = reshaped || text !== latest.text || agentInstructions !== latest.agentInstructions;
+  const version = changes.version ?? bump(latest.version, changes.level ?? (reshaped ? "minor" : "patch"));
+  const unknown = Object.keys(changes.requirements ?? {}).filter((n) => !Object.hasOwn(fieldRules, n));
+  return { changed, unknown, draft: { id: latest.id, type: latest.type, name: latest.name, version, text, fieldRules, agentInstructions } };
 }
 
 /** The card description template of each type of item. Null: none. */

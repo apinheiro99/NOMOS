@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, TemplateDraft, TemplateLibrary, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
+  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
   NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -45,8 +45,10 @@ export interface NomosApi {
     /** The name belongs to the template, not to a version: every version changes and no number moves. `from`: the name the person saw. */
     rename(id: string, name: string, from: string): Promise<TemplateLibrary>;
     get(): Promise<TemplateLibrary>;
-    /** Rejects with 409 when the number is not above the latest, or another template has the name. */
-    publish(draft: TemplateDraft): Promise<TemplateLibrary>;
+    /** A new template or a copy: NOMOS gives the id, the number and a free name. */
+    create(input: NewTemplate): Promise<TemplateVersion>;
+    /** One new version of the changes. Rejects with 409 when a newer version exists or the number is not above the latest. */
+    revise(id: string, changes: TemplateChanges): Promise<TemplateVersion>;
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
     setCards(cards: CardTemplates): Promise<TemplateLibrary>;
     /** One version, or the whole template. */

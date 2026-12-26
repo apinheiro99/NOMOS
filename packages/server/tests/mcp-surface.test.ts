@@ -1,49 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type pg from "pg";
 import { DEFAULT_TEMPLATE } from "@nomos/shared";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { taigaProjectSource } from "../dist/connectors/taiga/projects.js";
-import { migrate } from "../dist/db/migrate.js";
-import { createNomosServer } from "../dist/server.js";
-import { createUseCases, type UseCases } from "../dist/use-cases.js";
 import { needsDatabase, withDatabase } from "./support/pg.ts";
-import { memoryTaiga } from "./support/taiga.ts";
-
-async function caller(use: UseCases, name?: string) {
-  const client = new Client({ name: "test", version: "1" });
-  const [near, far] = InMemoryTransport.createLinkedPair();
-  await Promise.all([createNomosServer([], use, name).connect(far), client.connect(near)]);
-  return async (tool: string, args: Record<string, unknown> = {}) => {
-    const result = await client.callTool({ name: tool, arguments: args });
-    const text = (result.content as { text: string }[])[0].text;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the tool
-    let body: any;
-    try { body = JSON.parse(text); } catch { body = text; }
-    return { body, failed: !!result.isError };
-  };
-}
-
-/** Two projects. In the first Claude is administrator and GPT only reads; in the second nobody administers. */
-async function setup(pool: pg.Pool) {
-  await migrate(pool);
-  const { client: taiga } = memoryTaiga();
-  const use = createUseCases(pool, taigaProjectSource(async () => taiga));
-  const project = async (name: string, claude: string[]) => {
-    const { id } = await use.projects.create({ name, start: "template" }, name, "test");
-    const { revision, ...directory } = await use.actors.get(id);
-    const permissions: Record<string, string[]> = { claude, gpt: ["read"] };
-    await use.actors.save(id, { ...directory, actors: directory.actors.map((a) => ({ ...a, permissions: permissions[a.name.toLowerCase()] ?? a.permissions })) }, revision, "test");
-    return id;
-  };
-  return { use, mine: await project("Shop", ["administrator"]), other: await project("Blog", ["read"]) };
-}
+import { caller, setup } from "./support/mcp.ts";
 
 const GLOBAL_READS = ["nomos_list_connector_projects", "nomos_get_system_status", "nomos_list_agents", "nomos_list_templates", "nomos_get_template_usage", "nomos_get_retention", "nomos_get_project_template", "nomos_get_default_workflow", "nomos_get_notification_settings", "nomos_list_wakes"];
 const PROJECT_READS: [string, object][] = [["nomos_list_workflow_versions", {}], ["nomos_get_activation_plan", { version: 1 }], ["nomos_list_story_statuses", {}], ["nomos_get_drift", {}], ["nomos_list_audit_events", {}]];
 const GLOBAL_WRITES: [string, object][] = [
-  ["nomos_publish_template", { template: { id: "n", type: "artifact", name: "N", version: "1.0.0", text: "**N**\n", agentInstructions: null } }], ["nomos_rename_template", { id: "x", name: "n", from: "m" }], ["nomos_set_template_starts_round", { id: "x", starts_round: true }],
+  ["nomos_create_template", { type: "artifact" }], ["nomos_revise_template", { id: "x", base_version: "1.0.0" }], ["nomos_rename_template", { id: "x", name: "n", from: "m" }], ["nomos_set_template_starts_round", { id: "x", starts_round: true }],
   ["nomos_delete_template", { id: "x" }], ["nomos_set_card_templates", { cards: { epic: null, story: null, task: null, issue: null } }], ["nomos_save_project_template", { revision: 1, template: DEFAULT_TEMPLATE }],
   ["nomos_set_retention", { days: 7 }], ["nomos_restore_deleted_item", { key: "x" }], ["nomos_clear_default_workflow", {}], ["nomos_save_notification_settings", { settings: { text: "a", assignedText: "b", textWait: 1, assignedEvery: 1 } }], ["nomos_send_test_wake", { agent_id: "x" }],
 ];
@@ -76,11 +40,12 @@ test("only an agent that administers some project changes a global setting", nee
   const { revision, template } = (await claude("nomos_get_project_template")).body;
   assert.equal((await claude("nomos_save_project_template", { revision, template })).body.revision, revision + 1);
   assert.equal((await claude("nomos_save_project_template", { revision, template })).body.code, "revision-conflict");
-  const published = await claude("nomos_publish_template", { template: { id: "note", type: "artifact", name: "Note", version: "1.0.0", text: "**Note**\n", agentInstructions: null } });
+  const published = await claude("nomos_create_template", { type: "artifact", name: "Note" });
   assert.equal(published.failed, false, JSON.stringify(published.body));
-  assert.equal((await claude("nomos_rename_template", { id: "note", from: "Note", name: "Memo" })).failed, false);
-  assert.equal((await claude("nomos_set_template_starts_round", { id: "note", starts_round: true })).failed, false);
-  assert.equal((await claude("nomos_delete_template", { id: "note" })).failed, false);
+  const { id } = published.body;
+  assert.equal((await claude("nomos_rename_template", { id, from: "Note", name: "Memo" })).failed, false);
+  assert.equal((await claude("nomos_set_template_starts_round", { id, starts_round: true })).failed, false);
+  assert.equal((await claude("nomos_delete_template", { id })).failed, false);
   const { items } = (await claude("nomos_get_retention")).body;
   assert.equal((await claude("nomos_restore_deleted_item", { key: items[0].key })).failed, false);
   assert.equal((await claude("nomos_set_card_templates", { cards: (await use.templates.library()).cards })).failed, false);

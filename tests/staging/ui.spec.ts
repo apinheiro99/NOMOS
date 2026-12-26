@@ -140,15 +140,17 @@ test("an agent is in two projects with one token, and only leaving the last one 
 
 // A template of its own, deleted at the end: the shared card defaults are never touched.
 test("a template keeps its field rules and agent instructions, and the card never gets them", async ({ page }) => {
-  const id = `e2e-200-${process.env.NOMOS_E2E_PROJECT}`;
   const headers = { origin: process.env.NOMOS_STAGING_URL! };
-  const fieldRules = { Goal: { requirement: "optional", instructions: "Say it." } };
-  const published = await page.request.post("/api/v1/templates", { headers, data: { id, name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact", version: "1.0.0", text: "**Goal**\nSay it.", fieldRules, agentInstructions: "E2E author only." } });
-  expect(published.status(), await published.text()).toBe(201);
+  const created = await page.request.post("/api/v1/templates", { headers, data: { name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact" } });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = await created.json() as { id: string };
+  const revised = await page.request.post(`/api/v1/templates/${id}/versions`, { headers, data: { baseVersion: "1.0.0", text: "**Goal**\nSay it.", requirements: { Goal: "optional" }, agentInstructions: "E2E author only." } });
+  expect(revised.status(), await revised.text()).toBe(201);
   try {
     await page.goto("/#/templates");
     await page.getByRole("button", { name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, exact: true }).click();
-    await page.getByText("Template Settings").click();
+    await page.locator("summary", { hasText: "Agent Instructions" }).click();
+    await page.locator("summary", { hasText: "Template Settings" }).click();
     await expect(page.getByRole("combobox", { name: "Goal", exact: true })).toHaveValue("optional");
     await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("E2E author only.");
     await expect(page.getByRole("textbox", { name: "Text" })).not.toContainText("E2E author only.");

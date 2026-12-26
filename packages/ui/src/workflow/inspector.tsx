@@ -1,5 +1,5 @@
 import { PillCard } from "../components/rules.tsx";
-import { DEFAULT_ACTOR, PILLS, findPill, headings, isAssign, latestVersions, compareReleases, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState, type TemplateVersion } from "@nomos/shared";
+import { DEFAULT_ACTOR, PILLS, findPill, attachTemplate, headings, isAssign, latestVersions, compareReleases, type Actor, type PillUse, type ConnectorStatus, type Project, type Target, type Transition, type WorkflowDocument, type WorkflowState, type TemplateVersion } from "@nomos/shared";
 import { newId } from "../new-id.ts";
 import { useState } from "react";
 import { ActorOptions, Button, Field, DeleteButton } from "../components/ui.tsx";
@@ -192,7 +192,12 @@ function TemplatePicker({ document, library, value, onEdit, onPick }: { document
   /** What the workflow holds that the library does not: it has one version, the one written here. */
   const local = document.artifacts.filter((a) => !newest.some((t) => t.id === a.templateId));
   const versions = library.filter((t) => t.id === current?.templateId).sort((a, b) => compareReleases(b.version, a.version));
-  const attachTo = (template: TemplateVersion | undefined) => { if (template) onPick(attach(document, template, onEdit)); };
+  const attachTo = (found: TemplateVersion | undefined) => {
+    if (!found) return;
+    const template = { ...found, sections: headings(found.text) }, id = newId();
+    onEdit({ type: "attach-template", template, id });
+    onPick(attachTemplate(document, template, id).artifactId);
+  };
   return (
     <>
       <Field label="Template" error={value ? undefined : "Choose a template"}>{(control) => (
@@ -214,22 +219,6 @@ function TemplatePicker({ document, library, value, onEdit, onPick }: { document
       )}</Field>
     </>
   );
-}
-
-/** A published template enters the workflow by reference to that exact version; one entry per version in use. */
-function attach(document: Props["document"], template: TemplateVersion, onEdit: Props["onEdit"]): string {
-  const same = document.artifacts.filter((a) => a.templateId === template.id);
-  const held = same.find((a) => a.version === template.version)
-    // What was written only here gives way to the library template of the same name.
-    ?? document.artifacts.find((a) => a.templateId === undefined && a.name.toLowerCase() === template.name.toLowerCase());
-  const id = held?.id ?? newId();
-  if (!held) {
-    onEdit({ type: "add-artifact", id });
-    // Whoever answered this template at another version answers the new entry too.
-    for (const a of document.artifacts) if (same.some((s) => a.answers.includes(s.id))) onEdit({ type: "update-artifact", id: a.id, patch: { answers: [...a.answers, id] } });
-  }
-  onEdit({ type: "update-artifact", id, patch: { name: template.name, templateId: template.id, version: template.version, startsRound: template.startsRound, sections: headings(template.text), fieldRules: template.fieldRules, agentInstructions: template.agentInstructions, ...(!held && same[0] && { answers: same[0].answers }) } });
-  return id;
 }
 
 function AssignTo({ actors, transition, onEdit }: Pick<Props, "actors" | "onEdit"> & { transition: Transition }) {

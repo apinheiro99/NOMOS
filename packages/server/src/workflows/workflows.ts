@@ -1,9 +1,10 @@
+import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
+import { DEFAULT_WORKFLOW, DefaultWorkflow, Release, WorkflowDocument, WorkflowName, WorkflowVersion, DraftTemplate, attachTemplate, compareReleases, hasErrors, released, validateWorkflow, withStoryFlow, type AttachedTemplate, type ConnectorStatus, type ValidationContext } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, projectNotFound, revisionConflict } from "../problem.js";
-import { dehydrate, fromLibrary, hydrate, libraryRows, type LibraryRow } from "../templates/references.js";
+import { content, dehydrate, fromLibrary, hydrate, libraryRows, type LibraryRow } from "../templates/references.js";
 import { keep } from "../templates/retention.js";
 
 const COLUMNS = "number, name, status, release, revision, based_on, author, updated_at, activated_at, document";
@@ -185,6 +186,28 @@ export function createWorkflows(pool: pg.Pool, contextOf: (projectId: string) =>
         });
         return version;
       });
+    },
+
+    /** Points an artifact of a draft at a library version, adds one, or with `template` null takes one out. The server fills in what the template says. */
+    async setDraftTemplate(projectId: string, number: number, input: unknown, author: string): Promise<WorkflowVersion> {
+      const { revision, artifactId, template } = parseInput(DraftTemplate, input, "workflow");
+      const current = await this.get(projectId, number);
+      if (current.status !== "draft") throw versionImmutable();
+      if (current.revision !== revision) throw revisionConflict(current.revision);
+      let document = current.document;
+      const held = document.artifacts.find((a) => a.id === artifactId);
+      if (artifactId !== undefined && !held) throw new Problem(404, "artifact-not-found", "Artifact not found", "The draft has no artifact with this id.");
+      if (template) {
+        const found = (await libraryRows(pool)).find((t) => t.type === "artifact" && t.id === template.id && t.version === template.version);
+        if (!found) throw new Problem(422, "template-missing", "The template is not in the library", `There is no artifact template ${template.id} ${template.version}.`);
+        document = attachTemplate(document, { id: found.id, version: found.version, ...content(found) } as AttachedTemplate, randomBytes(10).toString("hex"), artifactId).document;
+      } else {
+        if (!held) throw new Problem(422, "invalid-workflow", "The workflow is not valid", "Say which artifact to take out.");
+        const asks = document.transitions.some((t) => [...t.guards, ...t.effects].some((u) => Object.values(u.params).includes(held.id)));
+        if (asks) throw new Problem(409, "artifact-in-use", "This artifact is in use", "A rule of a move asks for it. Change the rule first.");
+        document = { ...document, artifacts: document.artifacts.filter((a) => a !== held).map((a) => ({ ...a, answers: a.answers.filter((id) => id !== held.id) })) };
+      }
+      return this.saveDraft(projectId, number, document, revision, author);
     },
 
     async saveDraft(projectId: string, number: number, input: unknown, revision: number, author: string): Promise<WorkflowVersion> {

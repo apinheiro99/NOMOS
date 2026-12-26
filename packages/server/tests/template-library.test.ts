@@ -91,8 +91,10 @@ test("the API reads, publishes and chooses", needsDatabase, () => withDatabase(a
   };
   try {
     assert.equal((await send("GET", "/templates")).status, 200);
-    assert.equal((await send("POST", "/templates", draft)).status, 201);
-    assert.equal((await send("POST", "/templates", draft)).status, 409);
+    assert.equal((await send("POST", "/templates", { type: "artifact" })).body.version, "1.0.0");
+    const edit = { baseVersion: (await use.templates.version(draft.id)).version, version: draft.version, text: draft.text };
+    assert.equal((await send("POST", `/templates/${draft.id}/versions`, edit)).status, 201);
+    assert.equal((await send("POST", `/templates/${draft.id}/versions`, edit)).status, 409);
     assert.equal((await send("PATCH", "/templates/task-description/name", { name: "Task card", from: "Task description" })).status, 200);
     assert.equal((await send("PATCH", "/templates/task-description/name", { name: "", from: "Task card" })).status, 422);
     assert.equal((await send("PATCH", "/templates/task-description/name", { name: "Story description", from: "Task card" })).status, 409);
@@ -561,24 +563,24 @@ test("#200: over HTTP a publication is 201, a taken number 409, a wrong rule 422
   const server = createServer((req, res) => void handleApi(use, new URL(req.url!, "http://x").pathname, req, res));
   await new Promise<void>((done) => server.listen(0, done));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/v1/templates`;
-  const post = async (body: unknown) => (await fetch(url, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } })).status;
+  const post = async (body: unknown) => (await fetch(`${url}/${draft.id}/versions`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } })).status;
   const count = async (version: string) => (await pool.query("SELECT 1 FROM template_versions WHERE id = $1 AND version = $2", [draft.id, version])).rowCount;
+  const requirements = Object.fromEntries(Object.entries(rules).map(([name, rule]) => [name, rule.requirement]));
+  const edit = (baseVersion: string, version: string, more: object = {}) => ({ baseVersion, version, text: ruled.text, requirements, agentInstructions: ruled.agentInstructions, ...more });
   try {
-    assert.equal(await post(ruled), 201);
+    const first = (await use.templates.version(draft.id)).version;
+    assert.equal(await post(edit(first, "2.0.0")), 201);
     const read = await (await fetch(url)).json() as { versions: { id: string; version: string; agentInstructions: string | null; fieldRules: unknown }[] };
     const found = read.versions.find((v) => v.id === draft.id && v.version === "2.0.0")!;
     assert.deepEqual([found.agentInstructions, found.fieldRules], ["AUTHOR_ONLY_200", rules]);
-    assert.equal(await post(ruled), 409);
-    assert.equal(await post({ ...ruled, version: "3.0.0", fieldRules: { ...rules, Extra: rules.Goal } }), 422);
+    assert.equal(await post(edit(first, "2.0.0")), 409);
+    assert.equal(await post(edit("2.0.0", "3.0.0", { requirements: { ...requirements, Extra: "required" } })), 422);
+    for (const text of ["**__proto__**\nSay it.", "no heading"]) assert.equal(await post(edit("2.0.0", "3.0.0", { text, requirements: {} })), 422, text);
     assert.equal(await count("3.0.0"), 0);
-    for (const name of ["constructor", "toString", "__proto__"]) {
-      const fieldRules = JSON.parse(JSON.stringify({ ...rules, x: rules.Goal }).replace('"x":', `"${name}":`));
-      assert.equal(await post({ ...ruled, version: "3.0.0", fieldRules }), 422, name);
-    }
-    assert.equal(await count("3.0.0"), 0);
-    assert.deepEqual((await Promise.all([post({ ...ruled, version: "4.0.0" }), post({ ...ruled, version: "4.0.0" })])).sort(), [201, 409]);
+    const twice = edit("2.0.0", "4.0.0", { agentInstructions: "Twice." });
+    assert.deepEqual((await Promise.all([post(twice), post(twice)])).sort(), [201, 409]);
     assert.equal(await count("4.0.0"), 1);
-    assert.equal(await post({ ...ruled, version: "5.0.0", text: "**constructor**\nSay it.", fieldRules: { constructor: { requirement: "optional", instructions: "Say it." } } }), 201);
+    assert.equal(await post(edit("4.0.0", "5.0.0", { text: "**constructor**\nSay it.", requirements: { constructor: "optional" } })), 201);
     assert.equal(await count("5.0.0"), 1);
   } finally {
     server.close();

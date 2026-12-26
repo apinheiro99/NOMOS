@@ -1,4 +1,4 @@
-import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NotificationSettings, Project, Wake, StoredTemplate, TemplateLibrary, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
+import { ActivationPlan, ActorDirectory, AgentToken, ApiProblem, AuditEvent, AuditPage, BuildInfo, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NotificationSettings, Project, Wake, StoredTemplate, TemplateLibrary, TemplateVersion, TemplateUse, Retention, SystemStatus, WorkflowVersion } from "@nomos/shared";
 import { z } from "zod";
 import { newId } from "../new-id.ts";
 import { ApiError, type NomosApi } from "./nomos-api.ts";
@@ -40,7 +40,8 @@ export function createHttpApi(origin = ""): NomosApi {
     library: {
       rename: (id, name, from) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/name`, { method: "PATCH", body: { name, from } }),
       get: () => call(TemplateLibrary, "/templates"),
-      publish: (draft) => call(TemplateLibrary, "/templates", { method: "POST", body: draft }),
+      create: (input) => call(TemplateVersion, "/templates", { method: "POST", body: input }),
+      revise: (id, changes) => call(TemplateVersion, `/templates/${encodeURIComponent(id)}/versions`, { method: "POST", body: changes }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
       setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
       remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),

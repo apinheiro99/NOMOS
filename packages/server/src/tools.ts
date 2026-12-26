@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, TemplateDraft, WorkflowDocument, WorkflowName, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -90,6 +90,8 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
     }));
   server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(async () => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_set_draft_template", "Point an artifact of a workflow draft at a library template version, add one (no artifact_id), or take one out (template null). NOMOS fills in the sections, field rules and Agent Instructions.",
+    { project_id, actor: acting, version, revision: version.describe("Revision you read"), artifact_id: z.string().optional(), template: DraftTemplate.shape.template }, (a) => answer(async () => workflows.setDraftTemplate(a.project_id, a.version, { revision: a.revision, artifactId: a.artifact_id, template: a.template }, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_rename_workflow", "Name a workflow version, in force or not. The workflow itself does not change.",
     { project_id, actor: acting, version, name: WorkflowName.shape.name.describe("null: no name") }, (a) => answer(async () => workflows.rename(a.project_id, a.version, { name: a.name }, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_delete_version", "Delete a workflow version for good, draft or published. The version in force and the default for new projects cannot be deleted.",
@@ -124,7 +126,19 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       return audit.list(a.project_id, AuditFilter.parse(a));
     }));
 
-  setting("nomos_publish_template", "Publish a new version of a template, or the first one of a new template.", { template: TemplateDraft }, (a) => templates.publish(a.template));
+  server.tool("nomos_get_template", "Read one template version, to check what it says. Without version, the newest.", { id: z.string(), version: z.string().optional() }, (a) => answer(() => templates.version(a.id, a.version)));
+  server.tool("nomos_search_templates", "The newest version of each template whose name, text or Agent Instructions have the words.", { query: z.string().describe("Words to look for; empty lists them all") }, (a) => answer(() => templates.search(a.query)));
+  const changes = {
+    id: z.string(), base_version: z.string().describe("The newest version, as you read it"), text: z.string().optional().describe("Template Text: each section is a **heading** on its own line with its instructions under it"),
+    agent_instructions: TemplateChanges.shape.agentInstructions.describe("Guidance for the agent that writes. Left out: unchanged"),
+    requirements: TemplateChanges.shape.requirements.describe("Requirement by heading. Left out: unchanged"),
+    level: TemplateChanges.shape.level.describe("Kind of change. Left out: minor when headings or rules changed, else patch"),
+  };
+  type Changes = z.output<z.ZodObject<typeof changes>>;
+  const change = ({ base_version, text, agent_instructions, requirements, level }: Changes) => ({ baseVersion: base_version, text, agentInstructions: agent_instructions, requirements, level });
+  server.tool("nomos_preview_template", "What nomos_revise_template would publish: validates, reconciles the field rules with the headings, says whether anything changed and the version number. It writes nothing.", changes, (a) => answer(() => templates.preview(a.id, change(a))));
+  setting("nomos_revise_template", "Publish the changes to the newest version of a template as one new version. NOMOS calculates its number. It fails if a newer version exists or nothing changed.", changes, (a) => templates.revise(a.id as string, change(a as Changes)));
+  setting("nomos_create_template", "Create a template at version 1.0.0, or duplicate one with from. NOMOS gives it its id and a free name.", NewTemplate.shape, ({ type, name, from }) => templates.create({ type, name, from }));
   setting("nomos_rename_template", "Rename a template, on every version. from: the name you read.", { id: z.string(), name: z.string(), from: z.string() }, ({ id, name, from }) => templates.rename(id as string, { name, from }));
   setting("nomos_set_template_starts_round", "Say whether writing this template starts a new round.", { id: z.string(), starts_round: z.boolean() }, (a) => templates.setStartsRound(a.id as string, { startsRound: a.starts_round }));
   setting("nomos_delete_template", "Delete one version of a template, or the whole template when version is left out. It can be restored while retention keeps it. A template in use needs a replacement.",

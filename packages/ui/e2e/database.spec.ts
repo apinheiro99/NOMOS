@@ -161,16 +161,17 @@ test("#200: rules and instructions published from the screen are read back from 
   await expect(title).toBeVisible();
   const own = async () => rows("SELECT version, field_rules, agent_instructions FROM template_versions WHERE name = 'Delivery Blueprint copy' ORDER BY published_at");
   await expect.poll(async () => (await own()).length).toBe(1);
-  await page.getByText("Template Settings").click();
+  await page.locator("summary", { hasText: "Agent Instructions" }).click();
+  await page.locator("summary", { hasText: "Template Settings" }).click();
   await page.getByRole("combobox", { name: "Risks / traps", exact: true }).selectOption({ label: "Required" });
   await page.getByRole("textbox", { name: "Agent Instructions" }).fill("AUTHOR_ONLY_200");
   // A publication that fails keeps what was written. The answer is unreadable, so the browser logs nothing of its own.
-  await page.route("**/api/v1/templates", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : route.continue()));
+  await page.route("**/api/v1/templates/*/versions", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : route.continue()));
   await page.getByRole("button", { name: "Publish 1.0.1" }).click();
   await expect(page.getByRole("button", { name: "Publish 1.0.1" })).toBeEnabled();
   await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("AUTHOR_ONLY_200");
   expect((await own()).length).toBe(1);
-  await page.unroute("**/api/v1/templates");
+  await page.unroute("**/api/v1/templates/*/versions");
   await page.getByRole("button", { name: "Publish 1.0.1" }).click();
   await expect.poll(async () => (await own()).map((r) => r.version)).toEqual(["1.0.0", "1.0.1"]);
   const [first, second] = await own();
@@ -180,7 +181,7 @@ test("#200: rules and instructions published from the screen are read back from 
 
   await page.reload();
   await page.getByRole("button", { name: "Delivery Blueprint copy", exact: true }).click();
-  await page.getByText("Template Settings").click();
+  await page.locator("summary", { hasText: "Agent Instructions" }).click();
   await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("AUTHOR_ONLY_200");
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.0.0");
   await expect(page.locator(".live.diff")).toBeVisible();
