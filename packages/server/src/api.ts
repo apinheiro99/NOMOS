@@ -87,6 +87,11 @@ export const ROUTES: Route[] = [
     const revision = ifMatch(req);
     return use.workflows.saveDraft(id, Number(number), await readBody(req), revision, AUTHOR);
   }],
+  ["PUT", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/in-force$/, 200, async (use, { req, params: [id, number] }) => {
+    const revision = ifMatch(req);
+    // It changes what governs the moves: signed by the person, as a move of the screen is.
+    return use.workflows.saveInForce(id, Number(number), await readBody(req), revision, (await use.actors.human(id)).name);
+  }],
   ["PATCH", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, async (use, { req, params: [id, number] }) => use.workflows.rename(id, Number(number), await readBody(req), AUTHOR)],
   ["DELETE", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})$/, 200, (use, { params: [id, number] }) => use.workflows.deleteVersion(id, Number(number), AUTHOR)],
   ["POST", /^\/projects\/([^/]+)\/workflow-versions\/([1-9]\d{0,8})\/publish$/, 200, async (use, { req, params: [id, number] }) => use.workflows.publish(id, Number(number), (await readBody(req) as { release?: unknown }).release, ifMatch(req), AUTHOR)],

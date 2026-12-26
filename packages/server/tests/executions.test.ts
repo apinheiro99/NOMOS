@@ -319,6 +319,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
   assert.equal(state.writes, 0);
 
   for (const tool of ["nomos_create_draft", "nomos_save_draft"]) assert.equal((await call(tool, { project_id: id, actor: "Claude", version: 1, revision: 1, document: DEFAULT_WORKFLOW })).code, "permission-denied", tool);
+  assert.equal((await call("nomos_save_draft", { project_id: id, actor: "Claude", version: 1, revision: 2, document: DEFAULT_WORKFLOW, in_force: true })).code, "permission-denied");
   await allow("Claude", ["read", "execute", "administrator"]);
   const draft = await call("nomos_create_draft", { project_id: id, actor: "Claude" });
   const activate = (actor: string) => call("nomos_activate_workflow", { project_id: id, actor, version: draft.number, revision: 1, idempotency_key: "v2" });
@@ -1590,4 +1591,107 @@ test("#187: no effect keeps the assignee, an explicit or default actor is the Wo
   await setDefaults("gpt");
   assert.equal((await move(1, "Human Decision", "t-default")).decision, "ALLOW");
   assert.equal(holder(tables.tasks[0]), "gpt");
+}));
+
+test("the workflow in force is edited in the same version: the next move obeys it and the journal says who changed what", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, stateOf, move } = await governed(pool);
+  const before = await use.workflows.get(id, 1);
+  const document = { ...before.document, transitions: before.document.transitions.filter((t) => t.id !== "to-do--in-progress") };
+  // A plain draft save never reaches it: someone may have put in force the draft an autosave is still writing.
+  await assert.rejects(use.workflows.saveDraft(id, 1, document, before.revision, "Ana"), { code: "version-immutable" });
+  const saved = await use.workflows.saveInForce(id, 1, document, before.revision, "Ana");
+  assert.deepEqual([saved.number, saved.release, saved.status, saved.activatedAt, saved.revision, saved.author], [1, before.release, "active", before.activatedAt, before.revision + 1, "Ana"]);
+  assert.equal((await use.workflows.versions(id)).length, 1);
+  const moved = await move(1, "in progress");
+  assert.deepEqual([moved.decision, stateOf(1)], ["DENY", "To Do"]);
+  assert.match(moved.reason, /no Transition/);
+  const event = (await use.audit.list(id, { type: "configuration" })).items[0];
+  assert.deepEqual([event.actor, event.summary, event.workflowVersion], ["Ana", `Workflow ${before.release} edited in force: To Do → In Progress`, 1]);
+  assert.match(event.steps[0].detail, /removed/);
+}));
+
+test("an edit of the version in force that cannot be put in force, or that read an older revision, writes nothing", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state } = await governed(pool);
+  const before = await use.workflows.get(id, 1);
+  const events = (await use.audit.list(id, {})).items;
+  const [first, second, ...rest] = before.document.states;
+  const save = (states: typeof before.document.states, revision = before.revision) => use.workflows.saveInForce(id, 1, { ...before.document, states }, revision, "Ana");
+  await assert.rejects(save([first, { ...second, name: first.name }, ...rest]), { code: "workflow-invalid" });
+  // The same rule as activation: NOMOS does not write the column in the Connector.
+  await assert.rejects(save([{ ...first, name: "Backlog" }, second, ...rest]), { code: "connector-writes-unsupported" });
+  await assert.rejects(save(before.document.states, before.revision + 1), { code: "revision-conflict" });
+  assert.deepEqual(await use.workflows.get(id, 1), before);
+  assert.deepEqual((await use.audit.list(id, {})).items, events);
+  assert.equal(state.writes, 0);
+}));
+
+test("a move in progress finishes under one document: the version in force cannot be edited in the middle of it", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, state, real, move, stateOf } = await governed(pool);
+  const before = await use.workflows.get(id, 1);
+  const save = () => use.workflows.saveInForce(id, 1, { ...before.document, settings: { ...before.document.settings, maxActiveTasks: 2 } }, before.revision, "Ana");
+  const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  state.move = async (...args) => { writing.resolve(); await release.promise; return real.moveTask(...args); };
+  const moving = move(1, "in progress");
+  await writing.promise;
+  await assert.rejects(save(), { code: "busy" });
+  release.resolve();
+  assert.deepEqual([(await moving).decision, stateOf(1)], ["ALLOW", "In Progress"]);
+  assert.equal((await save()).revision, before.revision + 1);
+}));
+
+test("in the version in force an effect can gain or lose an actor, never one that left the project", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use } = await governed(pool);
+  const before = await use.workflows.get(id, 1);
+  const actor = (await use.actors.get(id)).actors.find((a) => a.name === "Claude")!.id;
+  const to = (value: string | null) => ({ ...before.document, transitions: before.document.transitions.map((t) => (t.id !== "to-do--in-progress" ? t : { ...t, effects: value === null ? [] : [{ ...t.effects[0], params: { actor: value } }] })) });
+  await assert.rejects(use.workflows.saveInForce(id, 1, to("nobody"), before.revision, "Ana"), { code: "workflow-invalid" });
+  const added = await use.workflows.saveInForce(id, 1, to(actor), before.revision, "Ana");
+  assert.equal((await use.workflows.saveInForce(id, 1, to(null), added.revision, "Ana")).revision, before.revision + 2);
+}));
+
+test("of two saves of the version in force from one revision only one wins, and a version that left force refuses", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use } = await governed(pool);
+  const before = await use.workflows.get(id, 1);
+  const save = (maxActiveTasks: number, revision = before.revision) => use.workflows.saveInForce(id, 1, { ...before.document, settings: { ...before.document.settings, maxActiveTasks } }, revision, "Ana");
+  const both = await Promise.allSettled([save(2), save(3)]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(String((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason.code), /^(busy|revision-conflict)$/);
+  assert.equal((await use.audit.list(id, { type: "configuration" })).items.filter((e) => e.summary.includes("edited in force")).length, 1);
+  const draft = await use.workflows.createDraft(id, before.document, 1, "Ana");
+  await use.activations.activate(id, draft.number, draft.revision, "v2", "test");
+  await assert.rejects(save(4, before.revision + 1), { code: "version-not-in-force" });
+}));
+
+test("an edit of the version in force through the HTTP route is signed by the person of the directory, never by the browser", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use } = await governed(pool);
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), () => createNomosServer(), undefined, use);
+  const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const before = await use.workflows.get(id, 1);
+  const put = async (maxActiveTasks: number, revision: number) => {
+    const body = { ...before.document, settings: { ...before.document.settings, maxActiveTasks }, actor: "Claude" };
+    const r = await fetch(`${origin}/api/v1/projects/${id}/workflow-versions/1/in-force`, { method: "PUT", headers: { origin, "content-type": "application/json", "if-match": `"${revision}"`, "x-actor": "Claude" }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const state = async () => ({ version: await use.workflows.get(id, 1), events: (await use.audit.list(id, { type: "configuration" })).items.filter((e) => e.summary.includes("edited in force")) });
+  const saveActors = async (change: (a: Awaited<ReturnType<typeof use.actors.get>>["actors"]) => Awaited<ReturnType<typeof use.actors.get>>["actors"]) => {
+    const { revision, actors, defaults } = await use.actors.get(id);
+    await use.actors.save(id, { actors: change(actors), defaults }, revision, "test");
+  };
+  try {
+    const saved = await put(2, before.revision);
+    assert.deepEqual([saved.status, saved.body.number, saved.body.release, saved.body.status, saved.body.revision, saved.body.author], [200, 1, before.release, "active", before.revision + 1, "Product Owner"]);
+    assert.deepEqual((await state()).events.map((e) => e.actor), ["Product Owner"]);
+
+    const quiet = await state();
+    const original = (await use.actors.get(id)).actors;
+    await saveActors((a) => a.map((x) => (x.kind === "person" ? { ...x, permissions: ["read", "execute"] } : x)));
+    const none = await put(3, saved.body.revision);
+    await saveActors(() => [...original, { id: "second", name: "Second", kind: "person", account: "second", permissions: ["read", "execute", "administrator"] }]);
+    const many = await put(3, saved.body.revision);
+    for (const r of [none, many]) assert.deepEqual([r.status, r.body.code], [409, "ambiguous-human-identity"]);
+    assert.deepEqual(await state(), quiet);
+  } finally {
+    http.close();
+    http.closeAllConnections();
+  }
 }));

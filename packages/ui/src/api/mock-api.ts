@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, TemplateDraft, freeName, planVersion, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, diffWorkflows, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, TemplateDraft, freeName, planVersion, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { ASSIGNED_VARIABLES, WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
@@ -114,6 +114,17 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
   const refuseInvalid = (p: ProjectData, document: WorkflowDocument) => {
     const problems = validateWorkflow(document, contextOf(p));
     if (hasErrors(problems)) throw problem(422, "workflow-invalid", "The workflow has errors", problems.filter((x) => x.severity === "error").map((x) => x.message).join(" "));
+  };
+  /** One revision check for both saves; "conflict" loses the first of them to another person. */
+  const write = (version: WorkflowVersion, document: WorkflowDocument, revision: number, check?: () => void) => {
+    if (conflictPending) {
+      conflictPending = false;
+      version.revision += 1;
+      version.author = "Another person";
+    }
+    checkRevision(version.revision, revision);
+    check?.();
+    return Object.assign(version, { document, revision: revision + 1, author: "You", updatedAt: now() });
   };
   const plan = (p: ProjectData, number: number) => planActivation(findVersion(p, number), p.versions.find((v) => v.status === "active"), p.statuses, p.storyStatuses);
 
@@ -250,13 +261,24 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       saveDraft: (projectId, number, document, revision) => answer(() => {
         const version = findVersion(find(projectId), number);
         if (version.status !== "draft") throw problem(409, "version-immutable", "This version cannot change", "Only drafts can be edited. Create a new draft from it.");
-        if (conflictPending) {
-          conflictPending = false;
-          version.revision += 1;
-          version.author = "Another person";
-        }
-        checkRevision(version.revision, revision);
-        return Object.assign(version, { document: WorkflowDocument.parse(document), revision: revision + 1, author: "You", updatedAt: now() });
+        return write(version, WorkflowDocument.parse(document), revision);
+      }),
+      saveInForce: (projectId, number, document, revision) => answer(() => {
+        const p = find(projectId);
+        const version = findVersion(p, number);
+        if (version.status !== "active") throw problem(409, "version-not-in-force", "This version is not in force", "Only the version in force is changed in place. Read the versions again.");
+        const before = version.document, next = WorkflowDocument.parse(document);
+        const saved = write(version, next, revision, () => {
+          refuseInvalid(p, next);
+          const { connectorWrites } = planActivation({ ...version, document: next }, version, p.statuses, p.storyStatuses);
+          if (connectorWrites.length > 0) throw problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${connectorWrites.join("; ")}.`);
+        });
+        const changes = diffWorkflows(before, next);
+        record(p, {
+          type: "configuration", summary: `Workflow ${version.release} edited in force: ${changes.map((c) => c.subject).join(", ") || "layout"}`,
+          steps: changes.length === 0 ? [{ name: "Layout", outcome: "done", detail: "Only positions on the canvas." }] : changes.map((c) => ({ name: c.subject, outcome: "done" as const, detail: `${c.kind}: ${c.detail}` })),
+        });
+        return saved;
       }),
       createDraft: (projectId, document, basedOn) => answer(() => addVersion(find(projectId), document, basedOn)),
       rename: (projectId, number, name) => answer(() => {

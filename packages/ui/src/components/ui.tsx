@@ -10,6 +10,9 @@ export const Button = ({ weight = "secondary", className = "", ...props }: Butto
 );
 
 /** Every delete and remove in NOMOS looks like this. */
+/** A switch: the pill of a tool, pressed while it is on. */
+export const ToggleButton = ({ pressed, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { pressed: boolean }) => <button type="button" className="tool" aria-pressed={pressed} {...props} />;
+
 export const DeleteButton = ({ label, title = label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) => (
   <Button weight="destructive" className="icon-button" aria-label={label} title={title} {...props}><Icon name="trash" /></Button>
 );

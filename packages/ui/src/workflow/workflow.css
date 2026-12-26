@@ -49,3 +49,7 @@ button.tool.git, .pill-card.git strong { color: var(--c-git); }
 .palette .tool > span { overflow: hidden; text-overflow: ellipsis; }
 .tool.soon { border-color: var(--c-control); background: var(--c-soon); }
 .editor.no-drawer { grid-template-rows: auto auto minmax(0, 1fr); }
+
+.lock { display: contents; }
+.flowbar .tool[aria-pressed="false"] { border-style: solid; color: var(--c-text); }
+.lock:disabled .tool { opacity: 0.45; cursor: default; }
