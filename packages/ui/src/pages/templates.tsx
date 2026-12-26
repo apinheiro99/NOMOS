@@ -1,6 +1,6 @@
 import { UsersPopover } from "../components/users-popover.tsx";
-import { headings, latestVersions, compareReleases, resolveDraft, sectionRules, type CardTemplates, type TemplateDraft, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateChanges, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { keys, useApi, useLibrary } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
@@ -9,10 +9,9 @@ import { Icon } from "../components/icons.tsx";
 import { SidePane } from "../components/side-pane.tsx";
 import { useToast } from "../components/toast.tsx";
 import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui.tsx";
-import { PublishBar, VersionStrip } from "../components/versioning.tsx";
+import { PublishBar, VersionStrip, type Level } from "../components/versioning.tsx";
 import { useEscape } from "../components/use-escape.ts";
 import { lineDiff } from "../line-diff.ts";
-import { newId } from "../new-id.ts";
 import { useLeaveGuard } from "../router.ts";
 
 const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
@@ -21,9 +20,6 @@ const labelOf = (requirement: Requirement) => REQUIREMENTS.find(([value]) => val
 const usedBy = (n: number) => (n === 0 ? "Not used" : `Used by ${n}`);
 const KINDS = { artifact: "For moves", description: "For cards" } as const;
 type Requirement = (typeof REQUIREMENTS)[number][0];
-
-/** The rule of each heading of a text: the requirement comes from the choice made, the instructions from the text itself. */
-const rulesFor = (text: string, requirementOf: (name: string) => Requirement) => Object.fromEntries(Object.entries(sectionRules(text)).map(([name, rule]) => [name, { ...rule, requirement: requirementOf(name) }]));
 
 /** Null: nothing checks the description of this type of item yet. */
 const CARDS = [["epic", "Epics", false], ["story", "Stories", true], ["task", "Tasks", true], ["issue", "Issues", false]] as const;
@@ -39,12 +35,13 @@ function Library({ library }: { library: TemplateLibrary }) {
   const toast = useToast();
   const change = useMutation({
     mutationFn: (write: () => Promise<TemplateLibrary>) => write(),
-    // A deletion can change workflows too.
-    onSuccess: (saved) => { queries.setQueryData(keys.library, saved); return queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.library[0] }); },
+    // A deletion can change workflows too. A preview is never asked again: its key changes with the version it was made from.
+    onSuccess: (saved) => { queries.setQueryData(keys.library, saved); return queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.library[0] && q.queryKey[0] !== "template-preview" }); },
     onError: (error) => toast(messageOf(error)),
   });
   const [open, setOpen] = useState({ id: "implementation-blueprint", version: "" });
   const [reset, setReset] = useState(0);
+  const [level, setLevel] = useState<Level | null>(null);
   const [compare, setCompare] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   /** The requirements chosen and not published yet, by heading. */
@@ -59,7 +56,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   const older = versions.find((v) => v.version === compare);
   useEscape(() => setCompare(""));
   const text = draft ?? current?.text ?? "";
-  const forget = () => { setDraft(null); setChosenRules({}); setNotes(null); };
+  const forget = () => { setDraft(null); setChosenRules({}); setNotes(null); setLevel(null); };
   const show = (id: string, version: string) => { setOpen({ id, version }); forget(); setTyped(null); setCompare(""); };
   const discard = () => { forget(); setReset(reset + 1); };
   // Only the newest version is written on: a new one is published from it.
@@ -99,18 +96,17 @@ function Library({ library }: { library: TemplateLibrary }) {
   const retention = useQuery({ queryKey: ["retention"], queryFn: async () => await api.retention.get(), staleTime: 0 }).data?.days ?? 0;
   const usersOf = (templateId: string, version?: string) => [...new Set(uses.filter((u) => u.templateId === templateId && (version === undefined || u.version === version)).map((u) => u.where))];
   const ask = (what: "version" | "template") => { setReplacement(""); setDeleting(what); };
-  const free = (wanted: string) => {
-    let name = wanted;
-    for (let n = 2; newest.some((t) => t.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${wanted} ${n}`;
-    return name;
-  };
   const rename = () => {
     const name = typed?.trim();
     if (!current || !name || name === current.name) return setTyped(null);
     change.mutate(() => api.library.rename(current.id, name, current.name), { onSuccess: () => { setTyped(null); }, onError: () => setTyped(null) });
   };
-  const publish = (template: TemplateDraft) => change.mutate(() => api.library.publish(template), { onSuccess: () => show(template.id, template.version) });
-  const create = (type: TemplateVersion["type"], from?: TemplateVersion) => publish({ id: newId(), type, name: free(from ? `${from.name} copy` : "New template"), version: "1.0.0", text: from?.text ?? "**First heading**\nWhat to write here.", ...(from && { fieldRules: rulesFor(from.text, (n) => resolveDraft({ ...from, fieldRules: undefined }, from).fieldRules[n].requirement), agentInstructions: from.agentInstructions }) });
+  /** NOMOS answers with the version it wrote; the screen reads the library again and opens it. */
+  const open_ = (make: () => Promise<TemplateVersion>) => {
+    let made: TemplateVersion | undefined;
+    change.mutate(async () => { made = await make(); return api.library.get(); }, { onSuccess: () => show(made!.id, made!.version) });
+  };
+  const create = (type: TemplateVersion["type"], from?: TemplateVersion) => open_(() => api.library.create({ type, ...(from && { from: { id: from.id, version: from.version } }) }));
   const remove = () => {
     const version = deleting === "version" ? current.version : undefined;
     const to = choices.find((t) => `${t.id}@${t.version}` === replacement);
@@ -141,6 +137,9 @@ function Library({ library }: { library: TemplateLibrary }) {
       </section>
     </SidePane>
   );
+  const changes: TemplateChanges = { baseVersion: current?.version ?? "", text, agentInstructions: written, requirements: Object.fromEntries(sections.map((n) => [n, requirement(n)])), ...(level && { level }) };
+  // The number is NOMOS's to calculate: the same answer an agent gets over MCP.
+  const proposal = useQuery({ queryKey: ["template-preview", id, changes], queryFn: () => api.library.preview(id!, changes), enabled: current !== undefined && !readOnly, placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false });
   if (!current) return <div className="library">{list}<section className="library-editor" aria-label="No template"><h2>No template</h2><p className="muted">The library is empty.</p></section></div>;
   // Deleting the only version deletes the template.
   const whole = deleting === "template" || versions.length === 1;
@@ -148,7 +147,6 @@ function Library({ library }: { library: TemplateLibrary }) {
   const choices = library.versions.filter((t) => t.type === current.type && (whole ? t.id !== current.id : t.id === current.id && t.version !== current.version))
     .sort((a, b) => a.name.localeCompare(b.name) || compareReleases(b.version, a.version));
   const chosen = choices.find((t) => `${t.id}@${t.version}` === replacement);
-  const suggested = draft && headings(draft).join() !== headings(current.text).join() ? "minor" : "patch";
   return (
     <>
       <div className="library">
@@ -165,6 +163,29 @@ function Library({ library }: { library: TemplateLibrary }) {
               <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
             </div>
           </div>
+          <details className="box settings">
+            <summary>Agent Instructions</summary>
+            <div className="settings-body">
+              <textarea aria-label="Agent Instructions" rows={8} maxLength={50_000} readOnly={readOnly} value={written ?? ""} onChange={(e) => setNotes(e.target.value)} />
+              <p className="muted small">{written === null ? "Agent Instructions are not available for this version." : "Agent Instructions guide the agent that writes. They are never part of the card or the artifact."}</p>
+            </div>
+          </details>
+          <details className="box text-box" open>
+            <summary>Template Text</summary>
+            {older && (
+              <section className="setting-changes" aria-label="Changes in settings" tabIndex={0}>
+                {ruleChanges.length === 0 && !notesChanged && <p className="muted small">Field rules and Agent Instructions are the same.</p>}
+                {ruleChanges.length > 0 && <ul>{ruleChanges.map((change) => <li key={change}>{change}</li>)}</ul>}
+                {notesChanged && <>
+                  <p className="small">Agent Instructions: {known(older.agentInstructions) === known(written) ? "changed" : `${known(older.agentInstructions)} → ${known(written)}`}</p>
+                  {lineDiff(older.agentInstructions ?? "", written ?? "").filter((l) => l.change !== "same" && l.text !== "").map((l, i) => <div key={i} className={l.change}>{l.change === "gone" ? "−" : "+"} {l.text}</div>)}
+                </>}
+              </section>
+            )}
+            {older
+              ? <div className="live diff" tabIndex={0}>{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
+              : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={write} readOnly={readOnly} />}
+          </details>
           <details className="box settings">
             <summary>Template Settings</summary>
             <div className="settings-body">
@@ -184,32 +205,14 @@ function Library({ library }: { library: TemplateLibrary }) {
                   </label>
                 ))}
               </fieldset>
-              <Field label="Agent Instructions">
-                {(c) => <textarea {...c} rows={8} maxLength={50_000} readOnly={readOnly} value={written ?? ""} onChange={(e) => setNotes(e.target.value)} />}
-              </Field>
-              <p className="muted small">{written === null ? "Agent Instructions are not available for this version." : "Agent Instructions guide the agent that writes. They are never part of the card or the artifact."} No insertable fields for this template.</p>
+              <p className="muted small">No insertable fields for this template.</p>
             </div>
-          </details>
-          <details className="box text-box" open>
-            <summary>Template Text</summary>
-            {older && (
-              <section className="setting-changes" aria-label="Changes in settings" tabIndex={0}>
-                {ruleChanges.length === 0 && !notesChanged && <p className="muted small">Field rules and Agent Instructions are the same.</p>}
-                {ruleChanges.length > 0 && <ul>{ruleChanges.map((change) => <li key={change}>{change}</li>)}</ul>}
-                {notesChanged && <>
-                  <p className="small">Agent Instructions: {known(older.agentInstructions) === known(written) ? "changed" : `${known(older.agentInstructions)} → ${known(written)}`}</p>
-                  {lineDiff(older.agentInstructions ?? "", written ?? "").filter((l) => l.change !== "same" && l.text !== "").map((l, i) => <div key={i} className={l.change}>{l.change === "gone" ? "−" : "+"} {l.text}</div>)}
-                </>}
-              </section>
-            )}
-            {older
-              ? <div className="live diff" tabIndex={0}>{lineDiff(older.text, text).map((l, i) => <div key={i} className={l.change === "same" ? undefined : l.change}>{l.change === "gone" ? `− ${l.text}` : l.change === "new" ? `+ ${l.text}` : l.text || "\u00a0"}</div>)}</div>
-              : <LiveMarkdown key={`${current.id}@${current.version}@${reset}`} value={text} onChange={write} readOnly={readOnly} />}
           </details>
           {readOnly
             ? <p className="muted small">Read only. Open version {versions[0].version} to change this template.</p>
-            : <PublishBar latest={versions[0].version} suggested={suggested} disabled={!dirty || change.isPending} onPublish={(version) => publish({ id: current.id, type: current.type, name: current.name, version, text, fieldRules: rulesFor(text, requirement), agentInstructions: written })}>
+            : <PublishBar latest={versions[0].version} suggested={proposal.data?.level ?? "patch"} proposed={proposal.data?.version ?? ""} level={level} onLevel={setLevel} disabled={!dirty || change.isPending || proposal.isPlaceholderData} onPublish={(_, choice) => open_(() => api.library.revise(current.id, { ...changes, ...choice }))}>
                 {current.type === "artifact" && <label className="check"><input type="checkbox" checked={current.startsRound} onChange={(e) => { const starts = e.target.checked; change.mutate(() => api.library.setStartsRound(current.id, starts)); }} />Starts a round of work</label>}
+                {proposal.error && <span className="error">{messageOf(proposal.error)}</span>}
                 {dirty && <Button weight="tertiary" onClick={discard}>Discard changes</Button>}
               </PublishBar>}
         </section>

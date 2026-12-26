@@ -72,6 +72,8 @@ For local server tests, `npm test -w @nomos/server` requires `DATABASE_URL` for 
 
 ## Templates
 
+Over MCP: create or duplicate with `nomos_create_template`, check with `nomos_preview_template`, publish one new version with `nomos_revise_template` (send `base_version`; NOMOS numbers it, or takes a `version` above the newest chosen by hand, as the screen does), and point a workflow draft at it with `nomos_set_draft_template`. Do not copy template content into `nomos_save_draft` by hand: it is refused when it differs from the library.
+
 Edit source templates only under `templates/` and bootstrap seeds under `defaults/`. `npm run build -w @nomos/shared` validates/regenerates derived shared content. Editing a source template does not mutate already-persisted workflows/presets.
 
 ## Source traceability

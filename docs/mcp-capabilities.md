@@ -4,6 +4,10 @@ Which capability has which tool, who may call it, how a retry behaves and why so
 
 ## Who may call
 
+## Templates
+
+`nomos_list_templates`, `nomos_search_templates` and `nomos_get_template` (any version) read. `nomos_create_template` creates or duplicates; `nomos_preview_template` validates, reconciles the field rules and says the next number without writing; `nomos_revise_template` publishes that as one version; rename, starts-a-round, card types and delete have their own tools. NOMOS gives the id and calculates the number from the kind of change; as on the screen, a `version` above the newest may be chosen by hand instead. The caller always sends `base_version`, so an edit of an older version is refused. `nomos_set_draft_template` adds, repoints or removes a template in a workflow draft and fills in what it says.
+
 The agent is the holder of the token. With the shared token, send `actor`.
 
 - Project read: `read` permission in that project. Project write: `administrator` of that project. A move follows the workflow.

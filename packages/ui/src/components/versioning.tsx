@@ -15,19 +15,28 @@ export function VersionStrip({ versions, current, onPick, shown, tip }: StripPro
   );
 }
 
-/** The next number: from the kind of change (suggested, the person may switch) or typed by hand, never lower than the latest. */
-export function PublishBar({ latest, suggested, disabled, onPublish, children }: { latest: string; suggested: string; disabled?: boolean; onPublish: (version: string) => void; children?: ReactNode }) {
-  const [level, setLevel] = useState<string | null>(null);
+export type Level = "patch" | "minor" | "major";
+/** What the person chose by hand. Empty: the number is the proposed one. */
+type Choice = { level?: Level; version?: string };
+
+/**
+ * The next number: from the kind of change (suggested, the person may switch) or typed by hand, never lower than the latest.
+ * `proposed` is the number NOMOS calculated, empty until it answers; without it the screen bumps `latest` itself.
+ */
+export function PublishBar({ latest, suggested, proposed, level: chosen, onLevel, disabled, onPublish, children }: { latest: string; suggested: Level; proposed?: string; level?: Level | null; onLevel?: (level: Level | null) => void; disabled?: boolean; onPublish: (version: string, choice: Choice) => void; children?: ReactNode }) {
+  const [own, setOwn] = useState<Level | null>(null);
+  const level = chosen ?? own;
+  const setLevel = onLevel ?? setOwn;
   const [typed, setTyped] = useState<string | null>(null);
-  const next = typed ?? bump(latest, level ?? suggested);
+  const next = typed ?? proposed ?? bump(latest, level ?? suggested);
   const valid = Release.safeParse(next).success && compareReleases(next, latest) > 0;
   return (
     <div className="row">
-      <Button weight="primary" disabled={disabled || !valid} onClick={() => { onPublish(next); setLevel(null); setTyped(null); }}>Publish {next}</Button>
+      <Button weight="primary" disabled={disabled || !valid} onClick={() => { onPublish(next, { ...(level && { level }), ...(typed !== null && { version: typed }) }); setLevel(null); setTyped(null); }}>Publish {next}</Button>
       {typed === null
-        ? <select className="level" aria-label="Kind of change" value={level ?? suggested} onChange={(e) => (e.target.value === "typed" ? setTyped(next) : setLevel(e.target.value))}><option value="patch">Wording only</option><option value="minor">Headings or rules changed</option><option value="major">Breaks old texts</option><option value="typed">Type the number…</option></select>
+        ? <select className="level" aria-label="Kind of change" value={level ?? suggested} onChange={(e) => (e.target.value === "typed" ? setTyped(next) : setLevel(e.target.value as Level))}><option value="patch">Wording only</option><option value="minor">Headings or rules changed</option><option value="major">Breaks old texts</option><option value="typed">Type the number…</option></select>
         : <><input className="level" aria-label="Version number" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} /><Button className="icon-button" weight="tertiary" aria-label="Back to the suggested number" title="Back to the suggested number" onClick={() => setTyped(null)}>×</Button></>}
-      {!valid && <span className="error">Use a number above {latest}</span>}
+      {!valid && next !== "" && <span className="error">Use a number above {latest}</span>}
       {children}
     </div>
   );

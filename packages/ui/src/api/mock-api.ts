@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, TemplateDraft, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, TemplateDraft, freeName, planVersion, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { ASSIGNED_VARIABLES, WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
@@ -161,13 +161,32 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
     },
     library: {
       get: () => answer(() => library),
-      publish: (input) => answer(() => {
-        const draft = TemplateDraft.parse(input);
-        const latest = latestVersions(library.versions.filter((v) => v.id === draft.id))[0];
-        if (latest && compareReleases(draft.version, latest.version) <= 0) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
-        if (latestVersions(library.versions).some((v) => v.id !== draft.id && v.name.toLowerCase() === draft.name.toLowerCase())) throw problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
-        library.versions.push({ ...draft, ...resolveDraft(draft, latest), startsRound: latest?.startsRound ?? false });
-        return library;
+      create: (input) => answer(() => {
+        const { type, name, from } = NewTemplate.parse(input);
+        const source = from && named(from.id, from.version);
+        const taken = latestVersions(library.versions).map((v) => v.name);
+        const draft = TemplateDraft.parse({ id: `template-${library.versions.length + 1}`, type, name: freeName(name ?? (source ? `${source.name} copy` : "New template"), taken), version: "1.0.0", text: source?.text ?? NEW_TEMPLATE_TEXT, ...(source && { fieldRules: resolveDraft({ ...source, fieldRules: undefined }, source).fieldRules, agentInstructions: source.agentInstructions }) });
+        const made = { ...draft, ...resolveDraft(draft), startsRound: false };
+        library.versions.push(made);
+        return made;
+      }),
+      preview: (id, changes) => answer(() => {
+        const latest = latestVersions(library.versions.filter((v) => v.id === id))[0];
+        if (!latest) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const { level, draft } = planVersion(latest, TemplateChanges.parse(changes));
+        return { version: draft.version, level };
+      }),
+      revise: (id, changes) => answer(() => {
+        const latest = latestVersions(library.versions.filter((v) => v.id === id))[0];
+        if (!latest) throw problem(404, "template-not-found", "Template not found", "There is no template with this id.");
+        const asked = TemplateChanges.parse(changes);
+        if (latest.version !== asked.baseVersion) throw problem(409, "template-version-moved", "A newer version exists", `The newest version is ${latest.version}.`);
+        const { draft } = planVersion(latest, asked);
+        if (compareReleases(draft.version, latest.version) <= 0) throw problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
+        TemplateDraft.parse(draft);
+        const made = { ...draft, startsRound: latest.startsRound };
+        library.versions.push(made);
+        return made;
       }),
       rename: (id, wanted, from) => answer(() => {
         const own = library.versions.filter((v) => v.id === id);

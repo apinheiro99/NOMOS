@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import type pg from "pg";
-import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, headings, latestVersions, compareReleases, resolveDraft, type DescriptionContract, type TemplateUse } from "@nomos/shared";
+import { CardTemplates, DEFAULT_TEMPLATE, ProjectTemplate, StoredTemplate, TemplateDraft, TemplateLibrary, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, freeName, headings, planVersion, latestVersions, compareReleases, resolveDraft, type DescriptionContract, type TemplateUse, type TemplateVersion } from "@nomos/shared";
 import { z } from "zod";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, parseInput, revisionConflict } from "../problem.js";
@@ -80,22 +81,84 @@ export function createTemplates(pool: pg.Pool) {
 
   const unknown = () => new Problem(404, "template-not-found", "Template not found", "There is no template with this id.");
 
+  /** Writes one version, under the lock. */
+  function assertAbove(next: string, latest: string) {
+    if (compareReleases(next, latest) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest}.`);
+  }
+
+  async function insert(client: pg.PoolClient, draft: TemplateDraft) {
+    const rows = (await client.query('SELECT id, type, name, version, field_rules AS "fieldRules", agent_instructions AS "agentInstructions" FROM template_versions')).rows;
+    const own = rows.filter((r) => r.id === draft.id);
+    const latest = latestVersions(own)[0];
+    if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
+    if (latest) assertAbove(draft.version, latest.version);
+    if (!latest && latestVersions(rows).some((r) => r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
+    // The name belongs to the template and only a rename changes it: a screen that still shows the old one cannot split the versions.
+    await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, ...resolveDraft(draft, latest) });
+  }
+
+  /** One version; without a number, the newest. */
+  async function version(id: string, number?: string): Promise<TemplateVersion> {
+    const own = (await library()).versions.filter((v) => v.id === id);
+    const found = number === undefined ? latestVersions(own)[0] : own.find((v) => v.version === number);
+    if (!found) throw unknown();
+    return found;
+  }
+
+  /** What the changes would publish over the newest version: validated, with its rules and its number. */
+  async function plan(id: string, input: unknown) {
+    const changes = parseInput(TemplateChanges, input, "template");
+    const latest = await version(id);
+    if (latest.version !== changes.baseVersion) throw new Problem(409, "template-version-moved", "A newer version exists", `The newest version is ${latest.version}. Read it and redo your change.`);
+    const planned = planVersion(latest, changes);
+    if (planned.unknown.length > 0) throw new Problem(422, "invalid-template", "The template is not valid", `The text has no heading ${planned.unknown.join(", ")}.`);
+    parseInput(TemplateDraft, planned.draft, "template");
+    assertAbove(planned.draft.version, latest.version);
+    return planned;
+  }
+
   return {
     library,
     usage: () => usage(),
-    /** A new version of a template, or the first one of a new template. */
+    version,
+    /** The newest version of every template whose name, text or instructions have the words. */
+    async search(query: string): Promise<TemplateVersion[]> {
+      const wanted = query.trim().toLowerCase();
+      return latestVersions((await library()).versions).filter((v) => [v.name, v.text, v.agentInstructions ?? ""].some((t) => t.toLowerCase().includes(wanted)));
+    },
+    async create(input: unknown): Promise<TemplateVersion> {
+      const { type, name, from } = parseInput(NewTemplate, input, "template");
+      const source = from && (await version(from.id, from.version));
+      if (source && source.type !== type) throw new Problem(422, "invalid-template", "The template is not valid", "A copy keeps the type.");
+      const id = randomBytes(10).toString("hex");
+      await locked(async (client) => {
+        const taken = latestVersions((await client.query("SELECT id, name, version FROM template_versions")).rows).map((r) => r.name);
+        await insert(client, parseInput(TemplateDraft, {
+          id, type, name: freeName(name ?? (source ? `${source.name} copy` : "New template"), taken), version: "1.0.0", text: source?.text ?? NEW_TEMPLATE_TEXT,
+          ...(source && { fieldRules: resolveDraft({ ...source, fieldRules: undefined }, source).fieldRules, agentInstructions: source.agentInstructions }),
+        }, "template"));
+      });
+      return version(id);
+    },
+    async preview(id: string, input: unknown) {
+      const { changed, level, draft } = await plan(id, input);
+      return { changed, level, ...draft };
+    },
+    /** Publishes the changes as one new version. Of two edits of the same version, the second finds its number taken or its base moved. */
+    async revise(id: string, input: unknown): Promise<TemplateVersion> {
+      const { changed, draft } = await plan(id, input);
+      if (!changed) throw new Problem(409, "template-unchanged", "Nothing changed", "The newest version already says this.");
+      await locked(async (client) => {
+        const newest = latestVersions((await client.query("SELECT id, version FROM template_versions WHERE id = $1", [id])).rows)[0];
+        if (newest?.version !== (input as TemplateChanges).baseVersion) throw new Problem(409, "template-version-moved", "A newer version exists", "Read it and redo your change.");
+        await insert(client, draft);
+      });
+      return version(id, draft.version);
+    },
+    /** A version given whole, as the files NOMOS ships and the tests write them. People and agents use create and revise. */
     async publish(input: unknown): Promise<TemplateLibrary> {
       const draft = parseInput(TemplateDraft, input, "template");
-      await locked(async (client) => {
-        const rows = (await client.query('SELECT id, type, name, version, field_rules AS "fieldRules", agent_instructions AS "agentInstructions" FROM template_versions')).rows;
-        const own = rows.filter((r) => r.id === draft.id);
-        const latest = latestVersions(own)[0];
-        if (latest && latest.type !== draft.type) throw new Problem(422, "invalid-template", "The template is not valid", "A template keeps its type.");
-        if (latest && compareReleases(draft.version, latest.version) <= 0) throw new Problem(409, "template-version-taken", "Version not above the latest", `Use a number above ${latest.version}.`);
-        if (!latest && latestVersions(rows).some((r) => r.name.toLowerCase() === draft.name.toLowerCase())) throw new Problem(409, "template-name-taken", "Name already used", `Another template is called "${draft.name}".`);
-        // The name belongs to the template and only a rename changes it: a screen that still shows the old one cannot split the versions.
-        await insertVersion(client, { ...draft, name: latest?.name ?? draft.name, startsRound: false, ...resolveDraft(draft, latest) });
-      });
+      await locked((client) => insert(client, draft));
       return library();
     },
     /** Deletes the rows of one version, or of the whole template. What is used needs a replacement, so the last template of a kind in use stays. */

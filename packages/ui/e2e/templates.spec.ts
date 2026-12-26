@@ -318,8 +318,24 @@ test("#165: comparing marks lines that changed places and each lost copy, where 
   await expect(page.locator(".diff")).toHaveCount(0);
 });
 
+/** Opens one of the editor's collapsible sections by its title. */
+const section = (page: Page, title: string) => page.locator("summary", { hasText: title }).click();
+
+test("#222: Agent Instructions, Template Text and Template Settings are independent, in this order", async ({ page }) => {
+  await expect(page.locator("details.box > summary")).toHaveText(["Agent Instructions", "Template Text", "Template Settings"]);
+  await expect(page.locator("details.box[open] > summary")).toHaveText(["Template Text"]);
+  await section(page, "Template Text");
+  await section(page, "Agent Instructions");
+  const box = (await page.locator("details.box[open]").boundingBox())!;
+  const notes = (await page.getByRole("textbox", { name: "Agent Instructions" }).boundingBox())!;
+  // The typing box takes the section: only the title and the note are left out of it.
+  expect(notes.height).toBeGreaterThan(box.height - 90);
+  await expectAccessible(page);
+});
+
 const settings = async (page: Page) => {
-  await page.getByText("Template Settings").click();
+  await section(page, "Agent Instructions");
+  await section(page, "Template Settings");
   return {
     rule: (name: string) => page.getByRole("combobox", { name, exact: true }),
     notes: page.getByRole("textbox", { name: "Agent Instructions" }),
@@ -354,7 +370,6 @@ test("#200: a rule or an instruction alone can be published, discarded and kept 
   await rule("Risks / traps").selectOption({ label: "Required" });
   await expect(publish).toHaveText("Publish 1.4.3");
   await page.getByRole("button", { name: "Discard changes" }).click();
-  await page.getByText("Template Settings").isVisible();
   await expect(rule("Risks / traps")).toHaveValue("required_allow_none");
   await expect(publish).toBeDisabled();
 
@@ -505,12 +520,14 @@ test("#200: comparing tells added and removed headings, and no instructions from
   await notes.fill("x");
   await notes.fill("");
   await expect(publish).toBeDisabled();
+  // The button is also disabled while it saves: the new version on screen is what says the save is over.
+  const saved = (number: string) => expect(version(page, number)).toHaveAttribute("aria-current", "true");
   await notes.fill("Say it");
   await publish.click();
-  await expect(publish).toBeDisabled();
+  await saved("1.1.1");
   await notes.fill("");
   await publish.click();
-  await expect(publish).toBeDisabled();
+  await saved("1.1.2");
   await compareWith(page, "1.1.0");
   await expect(changes(page)).toContainText("Agent Instructions: not available → none");
   await compareWith(page, "1.1.1");

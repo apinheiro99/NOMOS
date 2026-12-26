@@ -23,6 +23,8 @@ test.describe("with a real Taiga", () => {
   test.describe.configure({ retries: 0 });
 
   test("Taiga is connected from Connectors, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
+    // Two projects, one of them created in Taiga: alone it takes most of the default 30 seconds.
+    test.setTimeout(120_000);
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
     await page.goto("/#/connectors");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
@@ -61,7 +63,10 @@ test.describe("with a real Taiga", () => {
     await page.goto("/#/connectors");
     await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
+    // The project of this run, chosen by name: the one selected by default is the oldest, whose first page is no longer about activation.
+    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: name });
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
     await expect(page.getByText(/activated/i).first()).toBeVisible();
 
     // NOMOS creates this one in Taiga. Activation reads the real statuses there, so it only passes if they were all created.
@@ -140,15 +145,17 @@ test("an agent is in two projects with one token, and only leaving the last one 
 
 // A template of its own, deleted at the end: the shared card defaults are never touched.
 test("a template keeps its field rules and agent instructions, and the card never gets them", async ({ page }) => {
-  const id = `e2e-200-${process.env.NOMOS_E2E_PROJECT}`;
   const headers = { origin: process.env.NOMOS_STAGING_URL! };
-  const fieldRules = { Goal: { requirement: "optional", instructions: "Say it." } };
-  const published = await page.request.post("/api/v1/templates", { headers, data: { id, name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact", version: "1.0.0", text: "**Goal**\nSay it.", fieldRules, agentInstructions: "E2E author only." } });
-  expect(published.status(), await published.text()).toBe(201);
+  const created = await page.request.post("/api/v1/templates", { headers, data: { name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, type: "artifact" } });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = await created.json() as { id: string };
+  const revised = await page.request.post(`/api/v1/templates/${id}/versions`, { headers, data: { baseVersion: "1.0.0", text: "**Goal**\nSay it.", requirements: { Goal: "optional" }, agentInstructions: "E2E author only." } });
+  expect(revised.status(), await revised.text()).toBe(201);
   try {
     await page.goto("/#/templates");
     await page.getByRole("button", { name: `E2E ${process.env.NOMOS_E2E_PROJECT} rules`, exact: true }).click();
-    await page.getByText("Template Settings").click();
+    await page.locator("summary", { hasText: "Agent Instructions" }).click();
+    await page.locator("summary", { hasText: "Template Settings" }).click();
     await expect(page.getByRole("combobox", { name: "Goal", exact: true })).toHaveValue("optional");
     await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("E2E author only.");
     await expect(page.getByRole("textbox", { name: "Text" })).not.toContainText("E2E author only.");
