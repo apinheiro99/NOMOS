@@ -94,6 +94,7 @@ test("the draft keeps the pinned version when a newer one is published, and only
 
   await page.goto(`${base}/#/templates`);
   await page.getByRole("button", { name: "Delivery Blueprint", exact: true }).click();
+  await page.locator("details.text-box > summary").click();
   await page.getByRole("region", { name: "Delivery Blueprint" }).locator(".live").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Newer words.");
@@ -184,6 +185,7 @@ test("#200: rules and instructions published from the screen are read back from 
   await page.locator("summary", { hasText: "Agent Instructions" }).click();
   await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("AUTHOR_ONLY_200");
   await page.getByRole("combobox", { name: "Compare with" }).selectOption("1.0.0");
+  await page.locator("details.text-box > summary").click();
   await expect(page.locator(".live.diff")).toBeVisible();
   await page.getByRole("button", { name: "× Stop comparing" }).click();
   await page.getByRole("button", { name: /^1\.0\.0/ }).click();

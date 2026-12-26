@@ -88,8 +88,8 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
       const { number, document } = await workflows.get(a.project_id, a.based_on);
       return workflows.createDraft(a.project_id, document, number, author);
     }));
-  server.tool("nomos_save_draft", "Replace the document of a workflow draft. It fails if the draft changed after the revision you read: read it again and redo your change.",
-    { project_id, actor: acting, version, revision: version.describe("Revision you read"), document: WorkflowDocument }, (a) => answer(async () => workflows.saveDraft(a.project_id, a.version, a.document, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
+  server.tool("nomos_save_draft", "Replace the document of a workflow draft, or with in_force true that of the version in force (same number, in force at once: checked as an activation is and recorded in the audit). It fails if the version changed after the revision you read: read it again and redo your change.",
+    { project_id, actor: acting, version, revision: version.describe("Revision you read"), document: WorkflowDocument, in_force: z.boolean().optional().describe("true: change the version in force") }, (a) => answer(async () => workflows[a.in_force ? "saveInForce" : "saveDraft"](a.project_id, a.version, a.document, a.revision, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_set_draft_template", "Point an artifact of a workflow draft at a library template version, add one (no artifact_id), or take one out (template null). NOMOS fills in the sections, field rules and Agent Instructions.",
     { project_id, actor: acting, version, revision: version.describe("Revision you read"), artifact_id: z.string().optional(), template: DraftTemplate.shape.template }, (a) => answer(async () => workflows.setDraftTemplate(a.project_id, a.version, { revision: a.revision, artifactId: a.artifact_id, template: a.template }, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_rename_workflow", "Name a workflow version, in force or not. The workflow itself does not change.",

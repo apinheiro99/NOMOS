@@ -6,7 +6,7 @@ import { recordEvent } from "../audit/audit.js";
 import { inTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, revisionConflict } from "../problem.js";
 import type { createProjects } from "../projects/projects.js";
-import { workflowInvalid, type createWorkflows } from "../workflows/workflows.js";
+import { connectorUnwritable, workflowInvalid, type createWorkflows } from "../workflows/workflows.js";
 
 type Deps = { projects: ReturnType<typeof createProjects>; workflows: ReturnType<typeof createWorkflows>; actors: ReturnType<typeof createActors> };
 
@@ -46,7 +46,8 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
         const invalid = workflowInvalid(version.document, context);
         if (invalid) throw invalid;
         const { connectorWrites, replaces } = planActivation(version, active, statuses, storyStatuses);
-        if (connectorWrites.length > 0) throw new Problem(422, "connector-writes-unsupported", "NOMOS cannot change the Connector yet", `Do this in the Connector first, map the States to the result and try again: ${connectorWrites.join("; ")}.`);
+        const unwritable = connectorUnwritable(connectorWrites);
+        if (unwritable) throw unwritable;
         await client.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND status = 'active'", [project.id]);
         // A save does not take the project row: naming the revision keeps an unchecked document from slipping in here.
         const { rowCount } = await client.query("UPDATE workflow_versions SET status = 'active', activated_at = now(), release = coalesce(release, $4) WHERE project_id = $1 AND number = $2 AND revision = $3", [project.id, number, revision, nextRelease(all)]);

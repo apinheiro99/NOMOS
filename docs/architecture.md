@@ -935,9 +935,9 @@ O schema físico evolui por migrations; esta lista define ownership conceitual e
 
 ### 8.3 Versionamento
 
-Workflow ativo é imutável.
+A versão em vigor só muda pelo botão **Edit** da página Workflow ou pela operação explícita equivalente (`PUT .../workflow-versions/:n/in-force`, MCP `nomos_save_draft` com `in_force: true`); o número continua o mesmo. Versões publicadas e arquivadas fora de vigor não mudam: editá-las cria um draft novo.
 
-Editar cria draft/revision nova.
+Com Edit ligado, a edição fica só na página (atualizar a página descarta) e nada muda em vigor. Ao desligar, o documento passa pelas mesmas conferências de uma ativação (`validateWorkflow` e nenhuma escrita no Connector): recusado, nada é gravado; aceito, vale na hora, com revision + 1 e um evento `configuration` na auditoria (quem, quando e o que mudou). O salvamento usa o mesmo lock dos movimentos: um movimento em andamento termina sob um único documento, e o salvamento recebe `busy`. O salvamento comum de draft recusa a versão em vigor, para que o autosave de um draft que acabou de entrar em vigor nunca a altere.
 
 Uma activation pina explicitamente:
 
@@ -1490,7 +1490,7 @@ Os Templates (contratos de seções de artifacts e descrições, identificados p
 
 Cada versão publicada em `template_versions` guarda `body`, `field_rules` e `agent_instructions` (texto opcional; `NULL` significa histórico desconhecido e string vazia significa instruções explicitamente vazias). A migração aditiva `0027_templates_agent_instructions.sql` recupera as instruções históricas somente quando `id`, tipo, versão, corpo e regras coincidem exatamente com os 21 registros de origem verificados; não altera versões personalizadas nem ressuscita versões apagadas. O gerador de templates e o mock usam a mesma recuperação condicionada. O texto de instruções ao agente nunca é gravado no artefato ou na descrição escrita.
 
-Na página Templates, **Template Settings** (fechado inicialmente) separa identidade imutável (`id`, tipo, versão), regra de cada seção (`required`, `required_allow_none`, `optional`) e instruções gerais ao agente; **Template Text** (aberto inicialmente) edita o corpo. A versão antiga é somente leitura. A publicação cria versão nova; mudar apenas regras ou instruções também constitui mudança. Regras são derivadas do texto por nome exato da seção, com instruções por seção derivadas do corpo; seções removidas perdem a regra e novas recebem `required_allow_none` por padrão. `Execution Type`, quando presente em template de descrição, permanece `required`. Nomes `constructor`/`toString` são tratados como chaves próprias, não propriedades herdadas; novos templates recusam `__proto__`.
+Na página Templates, **Template Settings** (fechado inicialmente) separa identidade imutável (`id`, tipo, versão), regra de cada seção (`required`, `required_allow_none`, `optional`) e instruções gerais ao agente; **Template Text** edita o corpo. Os blocos da página começam todos fechados. A versão antiga é somente leitura. A publicação cria versão nova; mudar apenas regras ou instruções também constitui mudança. Regras são derivadas do texto por nome exato da seção, com instruções por seção derivadas do corpo; seções removidas perdem a regra e novas recebem `required_allow_none` por padrão. `Execution Type`, quando presente em template de descrição, permanece `required`. Nomes `constructor`/`toString` são tratados como chaves próprias, não propriedades herdadas; novos templates recusam `__proto__`.
 
 No Workflow, a referência persistida continua sendo somente `templateId` + `version`; a hidratação usa essa versão exata, inclusive suas regras e instruções ao agente. Uma `WorkflowVersion` ativada guarda o modelo resolvido daquela versão; mudar a biblioteca não altera workflows ativos. A validação de artifacts segue `required` (não aceita `None`), `required_allow_none` (aceita `None`) e `optional` (pode omitir); a escrita inclui somente as seções efetivamente fornecidas. Modelos legados sem regras preservam a compatibilidade anterior. `nomos_get_transitions`, `nomos_get_task_context` e o inspector expõem instruções ao autor separadamente do texto escrito.
 
@@ -1539,7 +1539,7 @@ Toda escrita de descrição por Task ou Story (`create` e `update` que enviam `d
 
 Workflows e Templates usam o mesmo número `MAJOR.MINOR.PATCH`, com um só dono em `@nomos/shared` (`version.ts`: formato, comparação e próximo número). Um número novo é sempre maior que o último publicado.
 
-- **Workflow.** Uma versão nasce `draft` (editável; só o formato do documento é conferido ao salvar). **Publicar** valida o documento (`validateWorkflow`, sobre o Connector e os atores do projeto), recusa a lista de erros e, se passar, dá o número: o documento não muda mais. **Pôr em vigor** é outro passo, confere de novo e arquiva a anterior; um draft ativado direto recebe o próximo minor. Só uma versão que deixou de ser draft pode ser o Default de novos projetos.
+- **Workflow.** Uma versão nasce `draft` (editável; só o formato do documento é conferido ao salvar). **Publicar** valida o documento (`validateWorkflow`, sobre o Connector e os atores do projeto), recusa a lista de erros e, se passar, dá o número: o documento não muda mais, a não ser a versão em vigor pelo Edit (seção 8.3). **Pôr em vigor** é outro passo, confere de novo e arquiva a anterior; um draft ativado direto recebe o próximo minor. Só uma versão que deixou de ser draft pode ser o Default de novos projetos.
 - **Template.** Cada publicação é uma versão que não se edita na biblioteca (mesmo id, número maior, nome único sem diferenciar maiúsculas). Não há draft nem "em vigor": o contrato de card usa a versão mais nova, e o Workflow copia o Artifact Model para o draft (seção 6.3).
 
 ### 14.2 Apagar Templates e versões de Workflow

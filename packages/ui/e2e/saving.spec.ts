@@ -27,6 +27,7 @@ test("a refused rename puts the old name back and keeps the text being written",
   await page.goto("/#/templates");
   const name = page.getByRole("textbox", { name: "Name" });
   const body = page.getByRole("region", { name: "Implementation Blueprint" });
+  await body.locator("details.text-box > summary").click();
   await body.locator(".live").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Unsaved words.");

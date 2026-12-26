@@ -3,6 +3,11 @@ import { expect, expectAccessible, test } from "./support.ts";
 
 const library = (page: Page) => page.getByRole("region", { name: "Templates" });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Text" });
+/** Every block starts closed (André): open the text to work on it. */
+const openText = async (page: Page) => {
+  const box = page.locator("details.text-box");
+  if ((await box.getAttribute("open")) === null) await box.locator("summary").click();
+};
 /** The editor draws only the lines in view: go to the end before reading it. */
 const toEnd = async (page: Page) => {
   await editor(page).click();
@@ -15,6 +20,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Implementation Blueprint" })).toBeVisible();
+  await openText(page);
 });
 
 test("the library lists both kinds and opens a template", async ({ page }) => {
@@ -322,9 +328,9 @@ test("#165: comparing marks lines that changed places and each lost copy, where 
 const section = (page: Page, title: string) => page.locator("summary", { hasText: title }).click();
 
 test("#222: Agent Instructions, Template Text and Template Settings are independent, in this order", async ({ page }) => {
+  await page.reload();
   await expect(page.locator("details.box > summary")).toHaveText(["Agent Instructions", "Template Text", "Template Settings"]);
-  await expect(page.locator("details.box[open] > summary")).toHaveText(["Template Text"]);
-  await section(page, "Template Text");
+  await expect(page.locator("details.box[open] > summary")).toHaveCount(0);
   await section(page, "Agent Instructions");
   const box = (await page.locator("details.box[open]").boundingBox())!;
   const notes = (await page.getByRole("textbox", { name: "Agent Instructions" }).boundingBox())!;
