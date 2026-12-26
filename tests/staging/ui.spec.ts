@@ -158,7 +158,11 @@ test("a template keeps its field rules and agent instructions, and the card neve
     await page.locator("summary", { hasText: "Template Settings" }).click();
     await expect(page.getByRole("combobox", { name: "Goal", exact: true })).toHaveValue("optional");
     await expect(page.getByRole("textbox", { name: "Agent Instructions" })).toHaveValue("E2E author only.");
-    await expect(page.getByRole("textbox", { name: "Text" })).not.toContainText("E2E author only.");
+    await page.locator("summary", { hasText: "Template Text" }).click();
+    const text = page.getByRole("textbox", { name: "Text" });
+    await expect(text).toBeVisible();
+    await expect(text).toContainText("Say it.");
+    await expect(text).not.toContainText("E2E author only.");
   } finally {
     expect((await page.request.delete(`/api/v1/templates/${id}`, { headers, data: {} })).ok()).toBe(true);
   }
